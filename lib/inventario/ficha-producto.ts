@@ -7,7 +7,7 @@ import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 // Zilonix OS): foto, costo, venta y proveedor. Solo lectura, sin
 // migración y sin llamar a Mercado Libre.
 //
-// FOTO: primero la propia del producto (skus.foto_url, migración 0062,
+// FOTO: primero la propia del producto (skus.foto_url, migración 0063,
 // la que sube la persona en «Crear producto»); si no tiene, la de la
 // venta más reciente del SKU (pedido_items.imagen_url, miniatura de ML).
 export type FichaProducto = {

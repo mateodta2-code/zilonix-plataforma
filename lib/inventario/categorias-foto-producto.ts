@@ -1,5 +1,5 @@
 // Issue #280 — categoría y foto propia de cada producto (columnas
-// skus.categoria y skus.foto_url, migración 0062). Archivo PURO (sin
+// skus.categoria y skus.foto_url, migración 0063). Archivo PURO (sin
 // base ni secretos): lo usan el servidor (crear/editar/carga masiva)
 // y también el navegador (CampoFotoProducto valida el link antes de
 // guardar, solo para avisar: el servidor vuelve a validar siempre).

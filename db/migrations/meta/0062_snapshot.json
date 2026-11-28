@@ -1,5 +1,5 @@
 {
-  "id": "b5492ae3-ad23-44f1-a443-335227412bf4",
+  "id": "14f37c35-7290-4980-b6ae-b1574216278b",
   "prevId": "6be28a6e-20f7-4ab0-9049-68c393ea6037",
   "version": "7",
   "dialect": "postgresql",
@@ -2753,6 +2753,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "imagen_url": {
+          "name": "imagen_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sku_id": {
           "name": "sku_id",
           "type": "uuid",
@@ -2975,6 +2981,10 @@
         "devoluciones_inventario_producto_no_vacio": {
           "name": "devoluciones_inventario_producto_no_vacio",
           "value": "btrim(\"devoluciones_inventario\".\"producto\") <> '' and char_length(\"devoluciones_inventario\".\"producto\") <= 300"
+        },
+        "devoluciones_inventario_imagen_https": {
+          "name": "devoluciones_inventario_imagen_https",
+          "value": "\"devoluciones_inventario\".\"imagen_url\" is null or (\"devoluciones_inventario\".\"imagen_url\" ~ '^https://' and char_length(\"devoluciones_inventario\".\"imagen_url\") <= 500)"
         },
         "devoluciones_inventario_tienda_otra_largo": {
           "name": "devoluciones_inventario_tienda_otra_largo",
@@ -11804,18 +11814,6 @@
           "notNull": true,
           "default": false
         },
-        "categoria": {
-          "name": "categoria",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "foto_url": {
-          "name": "foto_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "creado_ts": {
           "name": "creado_ts",
           "type": "timestamp with time zone",
@@ -11874,16 +11872,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "skus_categoria_valida": {
-          "name": "skus_categoria_valida",
-          "value": "\"skus\".\"categoria\" is null or \"skus\".\"categoria\" in ('hogar', 'salud', 'belleza', 'mascotas', 'moda', 'tecnologia', 'cocina', 'deportes', 'vehiculos', 'juguetes', 'herramientas', 'bienestar', 'calzado', 'otros')"
-        },
-        "skus_foto_url_valida": {
-          "name": "skus_foto_url_valida",
-          "value": "\"skus\".\"foto_url\" is null or (\"skus\".\"foto_url\" like 'https://%' and char_length(\"skus\".\"foto_url\") <= 2000)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.stock_bodega": {

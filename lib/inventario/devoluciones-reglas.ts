@@ -13,13 +13,23 @@ export function diaBogotaDe(iso: string | null, ahora: Date): string {
   return new Date(base - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-export type LineaVentaGuardada = { linea: number; skuId: string | null; titulo: string; cantidad: number };
+export type LineaVentaGuardada = { linea: number; skuId: string | null; titulo: string; cantidad: number; imagenUrl?: string | null };
+
+// Lo que se leyó del producto en ML al traer (28-nov, misma lectura que
+// Posventa): foto, y nombre y cantidad para cuando la venta no está en
+// Zilonix. skuId = el de la publicación de ML enlazada a un SKU, si hay.
+export type ProductoDevolucionMl = { foto: string | null; titulo: string | null; cantidad: number | null; skuId: string | null };
+
+// Solo fotos https: se pintan como <img> y la base exige lo mismo.
+export function fotoSegura(url: string | null | undefined): string | null {
+  return url && /^https:\/\//.test(url) && url.length <= 500 ? url : null;
+}
 
 // Las filas a crear por una devolución de ML: una por línea de la venta
-// guardada. Si la venta no está en Zilonix, una sola fila «por revisar»
-// (sin SKU: se elige al recibir).
+// guardada. Si la venta no está en Zilonix, una sola fila con el nombre y
+// la cantidad que dijo ML (o «por revisar» si ML tampoco los dio).
 export function filasDeDevolucionMl(
-  devolucion: { reclamoId: string; ordenId: string | null; fecha: string; estadoEnvio: string | null; cuentaMlId: string },
+  devolucion: { reclamoId: string; ordenId: string | null; fecha: string; estadoEnvio: string | null; cuentaMlId: string; productoMl?: ProductoDevolucionMl | null },
   lineasVenta: LineaVentaGuardada[]
 ): {
   reclamoIdMl: string;
@@ -31,7 +41,9 @@ export function filasDeDevolucionMl(
   skuId: string | null;
   producto: string;
   cantidad: number;
+  imagenUrl: string | null;
 }[] {
+  const ml = devolucion.productoMl ?? null;
   const base = {
     reclamoIdMl: devolucion.reclamoId,
     pedidoIdExterno: devolucion.ordenId,
@@ -40,13 +52,15 @@ export function filasDeDevolucionMl(
     cuentaMlId: devolucion.cuentaMlId,
   };
   if (lineasVenta.length === 0) {
+    const titulo = ml?.titulo?.trim();
     return [
       {
         ...base,
         lineaPedido: 0,
-        skuId: null,
-        producto: devolucion.ordenId ? `Orden ${devolucion.ordenId} (la venta no está en Zilonix)` : `Reclamo ${devolucion.reclamoId}`,
-        cantidad: 1,
+        skuId: ml?.skuId ?? null,
+        producto: titulo ? titulo.slice(0, 300) : devolucion.ordenId ? `Orden ${devolucion.ordenId} (la venta no está en Zilonix)` : `Reclamo ${devolucion.reclamoId}`,
+        cantidad: ml?.cantidad && ml.cantidad > 0 ? Math.floor(ml.cantidad) : 1,
+        imagenUrl: fotoSegura(ml?.foto),
       },
     ];
   }
@@ -56,5 +70,7 @@ export function filasDeDevolucionMl(
     skuId: l.skuId,
     producto: l.titulo.slice(0, 300),
     cantidad: Math.max(1, l.cantidad),
+    // La de ML (la misma de Posventa) y, si no vino, la de la venta.
+    imagenUrl: fotoSegura(ml?.foto) ?? fotoSegura(l.imagenUrl),
   }));
 }

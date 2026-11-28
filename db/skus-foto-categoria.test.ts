@@ -8,7 +8,7 @@ import { crearBodega } from "../lib/inventario/bodegas";
 import { crearProducto, editarProducto, ProductoInvalidoError } from "../lib/inventario/crear-producto";
 import { leerFichasProducto } from "../lib/inventario/ficha-producto";
 
-// Issue #280 — categoría y foto propia del SKU (migración 0062) contra
+// Issue #280 — categoría y foto propia del SKU (migración 0063) contra
 // Postgres real con app_user: los CHECK de la base, el alta/edición con
 // lib/inventario/crear-producto.ts y el aislamiento entre empresas.
 

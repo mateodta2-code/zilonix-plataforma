@@ -2054,6 +2054,10 @@ export const devolucionesInventario = pgTable(
     // Estado del envío de vuelta según ML («en camino», «entregado»…),
     // solo para mostrar; se refresca al volver a traer.
     estadoEnvioMl: text("estado_envio_ml"),
+    // Foto del producto (28-nov): la del ítem en ML al traer la devolución
+    // (la misma de Posventa) o, si no vino, la de la venta guardada. Solo
+    // https (se pinta como <img>).
+    imagenUrl: text("imagen_url"),
     // Vacío si la venta no tenía SKU: se elige al recibir.
     skuId: uuid("sku_id"),
     producto: text("producto").notNull(),
@@ -2094,6 +2098,7 @@ export const devolucionesInventario = pgTable(
     }).onDelete("cascade"),
     cantidadPositiva: check("devoluciones_inventario_cantidad_positiva", sql`${t.cantidad} > 0`),
     productoNoVacio: check("devoluciones_inventario_producto_no_vacio", sql`btrim(${t.producto}) <> '' and char_length(${t.producto}) <= 300`),
+    imagenHttps: check("devoluciones_inventario_imagen_https", sql`${t.imagenUrl} is null or (${t.imagenUrl} ~ '^https://' and char_length(${t.imagenUrl}) <= 500)`),
     tiendaOtraLargo: check("devoluciones_inventario_tienda_otra_largo", sql`${t.tiendaOtra} is null or char_length(${t.tiendaOtra}) between 1 and 60`),
     // Recibida = tiene estado del producto, bodega, SKU y fecha; si no, ninguno.
     recibidaCompleta: check(
