@@ -6,7 +6,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { patronBusquedaLike } from "@/lib/filtros-listado";
 import { esUuid, validarCantidad } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx, SkuNoValidoParaStockError } from "@/lib/inventario/movimientos";
-import { filasDeDevolucionMl, type LineaVentaGuardada, type ProductoDevolucionMl } from "@/lib/inventario/devoluciones-reglas";
+import { ENVIO_ML_ENTREGADO, filasDeDevolucionMl, type LineaVentaGuardada, type ProductoDevolucionMl } from "@/lib/inventario/devoluciones-reglas";
 
 // Productos → Devoluciones (28-nov). Lo que pidió el usuario: fecha, SKU,
 // nombre, cantidad, estado (averiado o bueno), tienda, y que las de
@@ -323,7 +323,8 @@ export type FilaDevolucionInventario = {
   imagenUrl: string | null;
 };
 
-// Las por llegar primero, luego por fecha. Buscador por SKU, producto,
+// Primero las «por revisar» (ML ya las entregó), luego las por llegar, y
+// después por fecha. Buscador por SKU, producto,
 // orden o tienda: un patrón ILIKE escapado, nunca texto del usuario en SQL.
 export async function listarDevoluciones(empresaId: string, buscar?: string | null): Promise<FilaDevolucionInventario[]> {
   const patron = patronBusquedaLike(buscar ?? null);
@@ -363,7 +364,12 @@ export async function listarDevoluciones(empresaId: string, buscar?: string | nu
               )
         )
       )
-      .orderBy(sql`(${devolucionesInventario.estado} = 'por_llegar') desc`, desc(devolucionesInventario.fecha), desc(devolucionesInventario.creadoTs))
+      .orderBy(
+        sql`(${devolucionesInventario.estado} = 'por_llegar' and ${devolucionesInventario.estadoEnvioMl} = ${ENVIO_ML_ENTREGADO}) desc`,
+        sql`(${devolucionesInventario.estado} = 'por_llegar') desc`,
+        desc(devolucionesInventario.fecha),
+        desc(devolucionesInventario.creadoTs)
+      )
       .limit(500)
   );
 }
