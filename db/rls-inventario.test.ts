@@ -17,6 +17,7 @@ import {
   stockBodega,
   syncStockMl,
   devolucionesInventario,
+  publicaciones,
 } from "./schema";
 import { crearDosEmpresas, type ContextoDosEmpresas } from "./test-utils/aislamiento";
 import { crearCuentaMlDePrueba } from "./test-utils/venta";
@@ -417,6 +418,26 @@ describe("inventario (RLS, issue #280)", () => {
     const skuCod = await crearSku(c.empresaAId, "DEV-COD");
     expect(await guardarDevolucionesMl(c.empresaAId, c.usuarioAId, [aviso])).toMatchObject({ nuevas: 0, actualizadas: 1 });
     expect((await listarDevoluciones(c.empresaAId, orden))[0]).toMatchObject({ skuId: skuCod, skuCodigo: "DEV-COD" });
+  });
+
+  it("Devoluciones: venta ausente toma nombre y foto de ML y el SKU de la publicación enlazada; la foto se completa al volver a traer", async () => {
+    const cuentaMlId = await crearCuentaMlDePrueba(c.empresaAId);
+    const skuPub = await crearSku(c.empresaAId, "DEV-PUB");
+    const item = `MCO${Math.floor(Math.random() * 1e9)}`;
+    await dbComoEmpresa(c.empresaAId, (tx) =>
+      tx.insert(publicaciones).values({ empresaId: c.empresaAId, cuentaMlId, publicacionIdExterno: item, titulo: "Publicación", precio: "1000.00", stock: 1, skuId: skuPub })
+    );
+    const orden = `orden-ausente-${randomUUID().slice(0, 8)}`;
+    const aviso = { reclamoId: `9200${Math.floor(Math.random() * 1e6)}`, ordenId: orden, fecha: "2026-11-27", estadoEnvio: "En camino", cuentaMlId, itemIdMl: item };
+    // Primero ML no dio foto.
+    await guardarDevolucionesMl(c.empresaAId, c.usuarioAId, [{ ...aviso, productoMl: { foto: null, titulo: "Mochila de ML", cantidad: 2 } }]);
+    expect((await listarDevoluciones(c.empresaAId, orden))[0]).toMatchObject({ producto: "Mochila de ML", cantidad: 2, skuId: skuPub, imagenUrl: null });
+    // Al volver a traer con foto, se completa; una foto que no es https nunca entra.
+    expect(await guardarDevolucionesMl(c.empresaAId, c.usuarioAId, [{ ...aviso, productoMl: { foto: "https://http2.mlstatic.com/D_ml-I.jpg", titulo: "Mochila de ML", cantidad: 2 } }])).toMatchObject({ actualizadas: 1 });
+    expect((await listarDevoluciones(c.empresaAId, orden))[0].imagenUrl).toBe("https://http2.mlstatic.com/D_ml-I.jpg");
+    await expect(
+      dbComoEmpresa(c.empresaAId, (tx) => tx.update(devolucionesInventario).set({ imagenUrl: "javascript:alert(1)" }).where(eq(devolucionesInventario.pedidoIdExterno, orden)))
+    ).rejects.toThrow();
   });
 });
 
