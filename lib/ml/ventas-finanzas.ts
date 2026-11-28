@@ -24,7 +24,7 @@ import {
   type OrdenMl,
   type PublicacionVentaMl,
 } from "@/lib/finanzas/venta-ml";
-import { LimiteMercadoLibreError, PATRON_ID_PRODUCTO_O_ITEM, pedirLecturaMl, type RespuestaLecturaMl } from "@/lib/ml/cliente";
+import { LimiteMercadoLibreError, MlNoDisponibleError, MlSinPermisoAppError, PATRON_ID_PRODUCTO_O_ITEM, pedirLecturaMl, type RespuestaLecturaMl } from "@/lib/ml/cliente";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { sincronizarDespacho } from "@/lib/ml/despachos";
 import { sincronizarLiberacion, type ResultadoLiberacion } from "@/lib/ml/liberacion";
@@ -61,9 +61,24 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
   const resultado = new Map<string, PublicacionVentaMl>();
   for (let i = 0; i < validos.length; i += TAMANO_LOTE_ITEMS) {
     const lote = validos.slice(i, i + TAMANO_LOTE_ITEMS);
-    const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes`, esperar);
-    // Sin foto no es un error: la venta se guarda igual con imagen vacía.
-    if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
+    // Sin foto no es un error: la venta se guarda igual con imagen vacía
+    // (y con el SKU de la orden; el de la publicación solo es respaldo).
+    //
+    // Bug real (staging, 28-nov, cuenta MTTIENDA): 69 de 331 ventas no se
+    // guardaban. pedirLecturaMl no devuelve {ok:false} ante un 403 o un
+    // 5xx: LANZA MlSinPermisoAppError / MlNoDisponibleError, y aquí solo
+    // se miraba resp.ok, así que el 403 de /items tumbaba la venta entera
+    // («Mercado Libre no le da permiso a esta aplicación para esta
+    // consulta.», logs de Railway). Esos dos se toleran como «sin
+    // publicación»; el 429 (corta la cuenta) y el 401 (conexión vencida,
+    // falla todo lo demás) se siguen propagando.
+    try {
+      const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes`, esperar);
+      if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
+    } catch (error) {
+      if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
+      console.warn(`[ventas-finanzas] no se pudieron leer las publicaciones ${lote.join(",")}; la venta se guarda sin foto:`, error.message);
+    }
   }
   return resultado;
 }
