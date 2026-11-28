@@ -15,6 +15,7 @@ export const RECARGO_PRECIO_NORMAL = 25_000;
 export const DIAS_OFERTA = 30;
 export const MAX_TITULO = 60;
 export const MAX_IMAGENES = 8;
+export const MIN_IMAGENES = 2;
 export const BODEGA_ENVIO = "Bodega_envio_01";
 // CÓDIGO de operador de Colombia en BusinessUnit (docs/products/productcreate).
 export const OPERADOR_COLOMBIA = "faco";
@@ -75,6 +76,24 @@ export function formatearFechaOferta(fecha: Date): string {
   return colombia.toISOString().slice(0, 19).replace("T", " ");
 }
 
+// Falabella solo acepta png, jpg y jpeg (hasta 5 MB). Las URLs de Cloudinary se
+// piden siempre como .jpg (Cloudinary convierte el formato al vuelo); con otro
+// servidor no se puede convertir, así que se avisa.
+export function normalizarImagenUrl(url: string): string {
+  const limpia = url.trim();
+  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(limpia)) {
+    const [sinQuery, query] = limpia.split("?");
+    const convertida = sinQuery.replace(/\.[A-Za-z0-9]{2,5}$/, "") + ".jpg";
+    return query ? `${convertida}?${query}` : convertida;
+  }
+  return limpia;
+}
+
+export function formatoImagenNoAceptado(url: string): boolean {
+  const ext = url.split("?")[0].match(/\.([A-Za-z0-9]{2,5})$/)?.[1]?.toLowerCase();
+  return !!ext && !["png", "jpg", "jpeg"].includes(ext);
+}
+
 const PATRON_EXCLUIDO = /\bx\s?[23]\b|\b[23]\s?x\s?1\b|\bpack\b|\bcombo\b|\bpaquete\b|suplement/i;
 
 export function construirBorrador(entrada: EntradaBorradorFalabella): BorradorFalabella {
@@ -104,14 +123,16 @@ export function construirBorrador(entrada: EntradaBorradorFalabella): BorradorFa
 
   // Sin repetidas, en el orden dado: la primera es la portada.
   const vistas = new Set<string>();
-  const unicas = entrada.imagenes.map((u) => u.trim()).filter((u) => u && !vistas.has(u) && vistas.add(u));
+  const unicas = entrada.imagenes.map((u) => normalizarImagenUrl(u)).filter((u) => u && !vistas.has(u) && vistas.add(u));
   if (unicas.length !== entrada.imagenes.filter((u) => u.trim()).length) avisos.push("Se quitaron imágenes repetidas.");
   if (unicas.length === 0) problemas.push("Falta al menos una imagen (la primera es la portada).");
   const imagenes = unicas.slice(0, MAX_IMAGENES);
   if (unicas.length > MAX_IMAGENES) avisos.push(`Falabella acepta ${MAX_IMAGENES} imágenes; se usaron las primeras ${MAX_IMAGENES}.`);
   for (const url of imagenes) {
     if (!/^https:\/\//i.test(url)) problemas.push("Las imágenes deben ser URLs https públicas.");
+    else if (formatoImagenNoAceptado(url)) problemas.push("Falabella solo acepta imágenes png, jpg o jpeg; hay una en otro formato.");
   }
+  if (unicas.length > 0 && imagenes.length < MIN_IMAGENES) problemas.push(`Falabella exige al menos ${MIN_IMAGENES} imágenes (la primera es la portada); hay ${imagenes.length}.`);
 
   const medidas = { ...MEDIDAS_POR_DEFECTO, ...entrada.medidas };
   const hasta = new Date(ahora.getTime() + DIAS_OFERTA * 24 * 60 * 60 * 1000);

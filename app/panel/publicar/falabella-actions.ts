@@ -10,7 +10,7 @@ import { aplanarHojas, obtenerArbolCategorias, obtenerAtributosCategoria, type A
 import { construirBorrador, type BorradorFalabella, type EntradaBorradorFalabella } from "@/lib/falabella/publicar-reglas";
 import type { ProductoFalabella } from "@/lib/falabella/producto";
 import { BorradorConProblemasError } from "@/lib/falabella/publicar";
-import { aprobarYCrear, avanzar, corregirRechazado, descartar, estadoRealPublicacion } from "@/lib/falabella/publicaciones";
+import { aprobarYCrear, avanzar, corregirRechazado, descartar, estadoRealPublicacion, reenviarImagenes } from "@/lib/falabella/publicaciones";
 import { obtenerConexionIAParaModulo } from "@/lib/ia/conexion";
 import { llamarIA } from "@/lib/ia/proveedores";
 import { leerRespuestaCategorias, preseleccionarCategorias, promptCategoriaFalabella } from "@/lib/falabella/categorias-sugeridas";
@@ -167,5 +167,14 @@ export async function estadoRealFalabellaAction(id: string): Promise<Resultado<P
   return envolver(async () => {
     const empresaId = await empresaConPermiso("consultar", id);
     return estadoRealPublicacion(empresaId, id);
+  });
+}
+
+// «Reenviar imágenes»: repara un producto ya creado que quedó sin fotos en Falabella.
+export async function reenviarImagenesFalabellaAction(id: string): Promise<Resultado<null>> {
+  return envolver(async () => {
+    const empresaId = await empresaConPermiso("modificar", id);
+    await reenviarImagenes(empresaId, id);
+    return null;
   });
 }
