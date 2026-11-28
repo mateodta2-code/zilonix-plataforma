@@ -1,0 +1,1 @@
+- Productos → Devoluciones: cuando Mercado Libre ya entregó el envío de vuelta, la devolución sale «Por revisar» (ámbar) en vez de «Por llegar», y esas van primero en la lista. Es solo cómo se muestra: sigue pendiente hasta recibirla.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { devolucionPorLlegar, diaBogotaDe, filasDeDevolucionMl, fotoSegura } from "./devoluciones-reglas";
+import { devolucionPorLlegar, diaBogotaDe, estadoVisibleDevolucion, filasDeDevolucionMl, fotoSegura } from "./devoluciones-reglas";
 
 describe("Devoluciones — reglas puras (28-nov)", () => {
   it("solo avisa las que vienen en camino o ya se entregaron", () => {
@@ -44,6 +44,15 @@ describe("Devoluciones — reglas puras (28-nov)", () => {
     expect(filasDeDevolucionMl(base, [linea])[0].imagenUrl).toBe("https://venta/x.jpg");
     expect(fotoSegura("javascript:alert(1)")).toBeNull();
     expect(fotoSegura("http://inseguro/x.jpg")).toBeNull();
+  });
+
+  it("«Por revisar» cuando ML ya la entregó; recibida y anulada no cambian", () => {
+    // Que el rótulo de «delivered» sea este texto se prueba en lib/ml/devoluciones.test.ts.
+    expect(estadoVisibleDevolucion("por_llegar", "Entregado")).toBe("por_revisar");
+    expect(estadoVisibleDevolucion("por_llegar", "En camino")).toBe("por_llegar");
+    expect(estadoVisibleDevolucion("por_llegar", null)).toBe("por_llegar");
+    expect(estadoVisibleDevolucion("recibida", "Entregado")).toBe("recibida");
+    expect(estadoVisibleDevolucion("anulada", "Entregado")).toBe("anulada");
   });
 });
 
