@@ -158,6 +158,7 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
 
       <input type="hidden" name="falabella_categoria" value={categoria?.id ?? ""} />
       <input type="hidden" name="falabella_atributos" value={JSON.stringify(valores)} />
+      <input type="hidden" name="falabella_sistema" value={JSON.stringify((atributos ?? []).filter((a) => a.esSistema).map((a) => a.nombre))} />
 
       <p className="zx-etiqueta" style={{ marginTop: 16 }}>
         Categoría de Falabella
@@ -225,6 +226,18 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
                   {opcionales.map((a) => campo(a))}
                 </>
               )}
+              <details style={{ marginTop: 12 }}>
+                <summary style={{ fontSize: 12, color: "var(--texto-suave)", cursor: "pointer" }}>Ver todos los atributos que Falabella devuelve para esta categoría ({atributos.length})</summary>
+                <ul style={{ fontSize: 12, margin: "6px 0", paddingLeft: 18 }}>
+                  {atributos.map((a) => (
+                    <li key={a.nombre}>
+                      <strong>{a.nombre}</strong> ({a.etiqueta}) · {a.obligatorio ? "obligatorio" : "opcional"}
+                      {a.esSistema ? " · sistema" : ""}
+                      {a.opciones.length > 0 ? ` · ${a.opciones.length} opciones` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </>
           )}
         </>

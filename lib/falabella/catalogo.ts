@@ -22,6 +22,8 @@ export type AtributoCategoria = {
   tipo: string; // tipo de input (texto, lista, número...)
   opciones: string[];
   esVariacion: boolean;
+  // AttributeType "system": va fuera de ProductData, a nivel del producto.
+  esSistema: boolean;
 };
 
 function comoLista<T>(valor: T | T[] | undefined | null): T[] {
@@ -64,6 +66,8 @@ type NodoAtributo = {
   isMandatory?: string | number | boolean;
   InputType?: string;
   GroupName?: string;
+  AttributeType?: string;
+  attributeType?: string;
   Options?: { Option?: { Name?: string } | { Name?: string }[] } | "";
 };
 
@@ -76,6 +80,7 @@ export function leerAtributos(body: unknown): AtributoCategoria[] {
     tipo: String(a.InputType ?? "texto"),
     opciones: a.Options && typeof a.Options === "object" ? comoLista(a.Options.Option).map((o) => String(o?.Name ?? "")).filter(Boolean) : [],
     esVariacion: String(a.GroupName ?? "").toLowerCase() === "variation",
+    esSistema: String(a.AttributeType ?? a.attributeType ?? "").toLowerCase() === "system",
   })).filter((a) => a.nombre);
 }
 

@@ -195,6 +195,13 @@ async function guardarBorradoresFalabella(formData: FormData, empresaId: string,
   } catch {
     atributos = {};
   }
+  let atributosSistema: string[] = [];
+  try {
+    const crudo = JSON.parse(String(formData.get("falabella_sistema") ?? "[]"));
+    if (Array.isArray(crudo)) atributosSistema = crudo.filter((n): n is string => typeof n === "string");
+  } catch {
+    atributosSistema = [];
+  }
   const { Modelo: modelo = "", ...otrosAtributos } = atributos;
   const galeria = String(formData.get("imagenes") ?? "").split("\n");
   // Un borrador por cuenta: cada una tiene su título, descripción y portada
@@ -212,6 +219,7 @@ async function guardarBorradoresFalabella(formData: FormData, empresaId: string,
       imagenes: portada ? [portada, ...galeria] : galeria,
       medidas,
       atributos: otrosAtributos,
+      atributosSistema,
     });
     await guardarBorradorFalabella(empresaId, { cuentaFalabellaId, borrador, usuarioId });
   }
