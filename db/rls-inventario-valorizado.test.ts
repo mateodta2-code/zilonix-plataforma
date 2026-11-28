@@ -80,7 +80,8 @@ describe("inventario valorizado (RLS, issue #422)", () => {
     // Recibir 4 de la OC sumó 4 a la Principal: 3 + 4 = 7 unidades × 1000.
     expect(a.totales).toEqual({
       total: "9000.00",
-      porUbicacion: { bodegas: "7000.00", full: "2000.00", falabella: null },
+      porUbicacion: { bodegas: "7000.00", full: "2000.00", falabella: null, averiados: "0.00" },
+      unidadesAveriadas: 0,
       skusSinCosto: 1,
       unidadesSinCosto: 4,
       saldosNegativos: 0,
