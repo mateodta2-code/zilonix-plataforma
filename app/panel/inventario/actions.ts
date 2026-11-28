@@ -14,6 +14,7 @@ import {
   type FilaHistorialProducto,
 } from "@/lib/inventario/vista-inventario";
 import { editarProducto, esErrorDeProducto, obtenerSkuParaEditar, validarNombreProducto } from "@/lib/inventario/crear-producto";
+import { validarCategoria, validarFotoUrl } from "@/lib/inventario/categorias-foto-producto";
 import { guardarCostoSku, leerCostoSku } from "@/lib/costos-sku";
 import { validarMonto } from "@/lib/finanzas/montos";
 
@@ -207,7 +208,20 @@ export async function editarDatosProductoAction(formData: FormData): Promise<Res
     const precioVenta = tocaCostos ? validarMonto(String(formData.get("precioVenta") ?? ""), "Precio de venta") : null;
 
     const cambiaNombre = !sku.esKit && nombre !== sku.nombre;
-    if (cambiaNombre) await editarProducto(empresaId, usuarioId, { skuId: sku.id, nombre });
+    // Categoría y foto: solo si el formulario las trae (no en kits). Se
+    // validan acá para comparar, y editarProducto las vuelve a validar.
+    const categoria = !sku.esKit && formData.has("categoria") ? validarCategoria(String(formData.get("categoria") ?? "")) : undefined;
+    const fotoUrl = !sku.esKit && formData.has("fotoUrl") ? validarFotoUrl(String(formData.get("fotoUrl") ?? "")) : undefined;
+    const cambiaCategoria = categoria !== undefined && categoria !== sku.categoria;
+    const cambiaFoto = fotoUrl !== undefined && fotoUrl !== sku.fotoUrl;
+    if (cambiaNombre || cambiaCategoria || cambiaFoto) {
+      await editarProducto(empresaId, usuarioId, {
+        skuId: sku.id,
+        nombre,
+        ...(cambiaCategoria ? { categoria } : {}),
+        ...(cambiaFoto ? { fotoUrl } : {}),
+      });
+    }
 
     let cambiaCostos = false;
     if (tocaCostos) {
@@ -217,7 +231,7 @@ export async function editarDatosProductoAction(formData: FormData): Promise<Res
         await guardarCostoSku({ empresaId, usuarioId, skuCodigo: sku.codigo, datos: { nombreProducto: nombre, costo, precioVenta }, fuente: "manual" });
       }
     }
-    if (!cambiaNombre && !cambiaCostos) return { ok: true, mensaje: "No había nada que cambiar." };
+    if (!cambiaNombre && !cambiaCategoria && !cambiaFoto && !cambiaCostos) return { ok: true, mensaje: "No había nada que cambiar." };
   } catch (error) {
     if (esErrorDeProducto(error)) return { ok: false, mensaje: error.message };
     const mensaje = mensajeParaPersona(error);

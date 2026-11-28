@@ -5,14 +5,18 @@ import { useRouter } from "next/navigation";
 import { Boton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { editarDatosProductoAction, moverStockProductoAction, type ResultadoModal } from "@/app/panel/inventario/actions";
+import { CampoFotoProducto } from "./CampoFotoProducto";
 import { ModalInventario } from "./ModalInventario";
+import { SelectCategoriaProducto } from "./SelectCategoriaProducto";
 import styles from "./ModalInventario.module.css";
 
 export type BodegaModal = { id: string; nombre: string; esPrincipal: boolean };
 
 // Issue #280 — «Modificar» de cada fila: (1) ingreso o salida de stock
 // (vía aplicarMovimientos, nota obligatoria; nunca en un kit) y (2)
-// nombre, costo y precio. El CÓDIGO del SKU no se edita acá.
+// nombre, costo, precio, categoría y foto propia. El CÓDIGO del SKU no
+// se edita acá. Categoría y foto no se editan en un kit (se administran
+// en SKU, como su nombre).
 export function ModalModificarProducto({
   skuId,
   codigo,
@@ -22,6 +26,8 @@ export function ModalModificarProducto({
   bodegas,
   costo,
   precioVenta,
+  categoria,
+  fotoPropiaUrl,
   veCostos,
   cambiaCostos,
   onCerrar,
@@ -34,6 +40,8 @@ export function ModalModificarProducto({
   bodegas: BodegaModal[];
   costo: string | null;
   precioVenta: string | null;
+  categoria: string | null;
+  fotoPropiaUrl: string | null; // solo la propia (nunca la de la última venta)
   // finanzas.consultar / finanzas.modificar del rol (la acción lo
   // vuelve a revisar: esto solo decide qué se pinta).
   veCostos: boolean;
@@ -154,9 +162,18 @@ export function ModalModificarProducto({
               </>
             )}
           </div>
+          {!esKit && (
+            <div className={styles.grid}>
+              <div className={styles.ancho}>
+                <SelectCategoriaProducto valorInicial={categoria} />
+              </div>
+              <div className={styles.ancho}>
+                <CampoFotoProducto valorInicial={fotoPropiaUrl} />
+              </div>
+            </div>
+          )}
           {veCostos && !cambiaCostos && <p className={styles.nota}>Tu rol puede ver el costo y el precio, pero no cambiarlos.</p>}
           {esKit && <p className={styles.nota}>El nombre de un kit se cambia en la pantalla de SKU.</p>}
-          <p className={styles.nota}>La categoría se podrá editar después de la migración.</p>
           <div className={styles.acciones}>
             <Boton type="submit" disabled={pendiente}>
               Guardar datos

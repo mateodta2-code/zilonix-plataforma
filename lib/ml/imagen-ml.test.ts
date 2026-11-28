@@ -18,4 +18,11 @@ describe("urlFotoGrandeMl", () => {
   it("sin sufijo de tamaño reconocible, devuelve la URL tal cual (nunca rompe ni inventa una)", () => {
     expect(urlFotoGrandeMl("https://http2.mlstatic.com/sin-sufijo.jpg")).toBe("https://http2.mlstatic.com/sin-sufijo.jpg");
   });
+
+  // Issue #280 — foto propia del producto (Cloudinary u otro host).
+  it("fuera de mlstatic devuelve la misma URL (el «-a.jpg» es parte del nombre real)", () => {
+    expect(urlFotoGrandeMl("https://res.cloudinary.com/demo/image/upload/v1/linterna-a.jpg")).toBe("https://res.cloudinary.com/demo/image/upload/v1/linterna-a.jpg");
+    expect(urlFotoGrandeMl("https://evil-mlstatic.com/foto-I.jpg")).toBe("https://evil-mlstatic.com/foto-I.jpg");
+    expect(urlFotoGrandeMl("no es una url-I.jpg")).toBe("no es una url-I.jpg");
+  });
 });

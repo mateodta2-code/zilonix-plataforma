@@ -206,6 +206,8 @@ export default async function InventarioPage({ searchParams }: { searchParams: R
                       bodegas={bodegasModal}
                       costo={veFinanzas ? (ficha?.costo ?? null) : null}
                       precioVenta={veFinanzas ? (ficha?.precioVenta ?? null) : null}
+                      categoria={ficha?.categoria ?? null}
+                      fotoPropiaUrl={ficha?.fotoPropiaUrl ?? null}
                       puedeModificar={puedeMover}
                       veCostos={veFinanzas}
                       cambiaCostos={cambiaFinanzas}

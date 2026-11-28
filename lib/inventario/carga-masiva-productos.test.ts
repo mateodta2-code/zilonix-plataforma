@@ -19,7 +19,7 @@ describe("carga masiva de productos", () => {
   it("separador ; con montos 2.500,50", () => {
     const r = parsearTexto("A-1;Linterna;2.500,50;12.900;10");
     expect(r.errores).toEqual([]);
-    expect(r.filas).toEqual([{ numeroLinea: 1, codigo: "A-1", nombre: "Linterna", costo: "2500.5", precioVenta: "12900", stockInicial: 10 }]);
+    expect(r.filas).toEqual([{ numeroLinea: 1, codigo: "A-1", nombre: "Linterna", costo: "2500.5", precioVenta: "12900", stockInicial: 10, categoria: null, fotoUrl: null }]);
   });
 
   it("separador coma con montos 2500.50", () => {
@@ -33,9 +33,9 @@ describe("carga masiva de productos", () => {
   });
 
   it("con encabezado mapea por nombre y avisa las columnas de más", () => {
-    const r = parsearTexto("nombre;stock_inicial;precio_venta;sku;categoria\nLinterna;4;9.900;L1;hogar");
-    expect(r.columnasIgnoradas).toEqual(["categoria"]);
-    expect(r.filas).toEqual([{ numeroLinea: 2, codigo: "L1", nombre: "Linterna", costo: null, precioVenta: "9900", stockInicial: 4 }]);
+    const r = parsearTexto("nombre;stock_inicial;precio_venta;sku;marca\nLinterna;4;9.900;L1;Acme");
+    expect(r.columnasIgnoradas).toEqual(["marca"]);
+    expect(r.filas).toEqual([{ numeroLinea: 2, codigo: "L1", nombre: "Linterna", costo: null, precioVenta: "9900", stockInicial: 4, categoria: null, fotoUrl: null }]);
   });
 
   it("sin encabezado: columnas de más se ignoran con aviso", () => {
@@ -73,7 +73,7 @@ describe("carga masiva de productos", () => {
       [3, "stock"],
       [4, "stock"],
     ]);
-    expect(r.filas).toEqual([{ numeroLinea: 5, codigo: "A5", nombre: "Cinco", costo: null, precioVenta: null, stockInicial: 0 }]);
+    expect(r.filas).toEqual([{ numeroLinea: 5, codigo: "A5", nombre: "Cinco", costo: null, precioVenta: null, stockInicial: 0, categoria: null, fotoUrl: null }]);
   });
 
   it("el máximo de stock sí entra", () => {
@@ -112,8 +112,42 @@ describe("carga masiva de productos", () => {
       },
     ];
     const r = parsearCargaMasivaProductos(filas);
-    expect(r.filas).toEqual([{ numeroLinea: 1, codigo: "X1", nombre: "Linterna", costo: "5000", precioVenta: "12900.5", stockInicial: 7 }]);
+    expect(r.filas).toEqual([{ numeroLinea: 1, codigo: "X1", nombre: "Linterna", costo: "5000", precioVenta: "12900.5", stockInicial: 7, categoria: null, fotoUrl: null }]);
     expect(r.errores.map((e) => e.columna)).toEqual(["costo", "stock"]);
+  });
+
+  it("con encabezado lee categoría y foto; las malas marcan solo esa línea", () => {
+    const r = parsearTexto(
+      [
+        "sku;nombre;costo;precio;stock;categoría;foto",
+        "C1;Linterna;5000;12900;1;Tecnología;https://http2.mlstatic.com/D_1-O.jpg",
+        "C2;Lámpara;;;;xyz;",
+        "C3;Toalla;;;;hogar;https://drive.google.com/file/d/1/view",
+        "C4;Vela;;;;;",
+      ].join("\n")
+    );
+    expect(r.filas.map((f) => [f.codigo, f.categoria, f.fotoUrl])).toEqual([
+      ["C1", "tecnologia", "https://http2.mlstatic.com/D_1-O.jpg"],
+      ["C4", null, null],
+    ]);
+    expect(r.errores.map((e) => [e.numeroLinea, e.columna])).toEqual([
+      [3, "categoria"],
+      [4, "foto"],
+    ]);
+    expect(r.errores[0].mensaje).toMatch(/La categoría "xyz" no existe/);
+    expect(r.errores[1].mensaje).toMatch(/no se puede mostrar en Zilonix/);
+    expect(r.columnasIgnoradas).toEqual([]);
+  });
+
+  it("alias de foto y categoría (imagen, link_foto, categoria_producto)", () => {
+    const r = parsearTexto("nombre;categoria_producto;imagen\nLinterna;Vehículos;https://res.cloudinary.com/x/image/upload/a.jpg");
+    expect(r.filas[0]).toMatchObject({ categoria: "vehiculos", fotoUrl: "https://res.cloudinary.com/x/image/upload/a.jpg" });
+  });
+
+  it("sin encabezado, una sexta columna no se lee como categoría", () => {
+    const r = parsearTexto("A1;Linterna;;;;hogar");
+    expect(r.filas[0]).toMatchObject({ categoria: null, fotoUrl: null });
+    expect(r.columnasIgnoradas).toEqual(["columna 6"]);
   });
 
   it("sin líneas: rechazo claro", () => {

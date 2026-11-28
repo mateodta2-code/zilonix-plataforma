@@ -18,6 +18,8 @@ export function AccionesFilaInventario(props: {
   bodegas: BodegaModal[];
   costo: string | null;
   precioVenta: string | null;
+  categoria: string | null;
+  fotoPropiaUrl: string | null;
   puedeModificar: boolean;
   veCostos: boolean;
   cambiaCostos: boolean;
@@ -50,6 +52,8 @@ export function AccionesFilaInventario(props: {
           bodegas={props.bodegas}
           costo={props.costo}
           precioVenta={props.precioVenta}
+          categoria={props.categoria}
+          fotoPropiaUrl={props.fotoPropiaUrl}
           veCostos={props.veCostos}
           cambiaCostos={props.cambiaCostos}
           onCerrar={cerrar}

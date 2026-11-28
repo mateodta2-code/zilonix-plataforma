@@ -55,6 +55,9 @@ export async function crearProductoAction(formData: FormData) {
       precioVenta: precio.valor,
       stockInicial,
       bodegaId: stockInicial > 0 ? String(formData.get("bodegaId") ?? "") : null,
+      // Texto tal cual: crearProducto valida (lista fija y hosts del CSP).
+      categoria: String(formData.get("categoria") ?? ""),
+      fotoUrl: String(formData.get("fotoUrl") ?? ""),
       operacionId: String(formData.get("operacionId") ?? ""),
     });
   } catch (error) {
@@ -102,6 +105,9 @@ export async function editarProductoAction(formData: FormData) {
   const skuId = String(formData.get("skuId") ?? "");
   const rutaEdicion = UUID_RE.test(skuId) ? `${RUTA}?editar=${skuId}` : RUTA;
   const codigo = formData.get("codigo");
+  // Campo ausente = no se toca (undefined); vacío = se borra.
+  const categoria = formData.get("categoria");
+  const fotoUrl = formData.get("fotoUrl");
   let resultado;
   let mensajeError: string | null = null;
   try {
@@ -109,6 +115,8 @@ export async function editarProductoAction(formData: FormData) {
       skuId,
       nombre: String(formData.get("nombre") ?? ""),
       codigo: codigo === null ? null : String(codigo),
+      categoria: categoria === null ? undefined : String(categoria),
+      fotoUrl: fotoUrl === null ? undefined : String(fotoUrl),
     });
   } catch (error) {
     mensajeError = avisoDeError(error);
