@@ -510,6 +510,14 @@ export function FormularioPublicar({
                         onChange={(e) => actualizarCuenta(c.id, "descripcion", e.target.value)}
                       />
                     </Campo>
+                    {(() => {
+                      const palabras = (datosPorCuenta[c.id]?.descripcion ?? "").trim().split(/\s+/).filter(Boolean).length;
+                      return (
+                        <p style={{ fontSize: 12, color: palabras < 50 ? "var(--kpi-peligro-texto)" : "var(--texto-suave)", marginTop: 4 }}>
+                          {palabras} palabras · Falabella da más puntos de calidad con 50 o más
+                        </p>
+                      );
+                    })()}
                     <input type="hidden" name={`portada_${c.id}`} value={datosPorCuenta[c.id]?.portadaUrl ?? ""} />
                   </div>
                 </div>

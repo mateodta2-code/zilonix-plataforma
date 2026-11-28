@@ -1,0 +1,1 @@
+- Falabella: el formulario muestra los atributos opcionales de la categoría (suben el puntaje de calidad; 71+ se aprueba sola) y un contador de palabras de la descripción (50+).
