@@ -16,15 +16,16 @@ import type { SubitemNav } from "@/components/marco/tipos";
 // cambiaron de nombre: las rutas quedan igual para no romper enlaces
 // (la tabla de Inventario lleva a /panel/inventario/kardex?sku=…).
 // Devoluciones, Inventario Full y Proyección están en construcción.
-// «Crear producto (SKU)» va última, después de SKU: alta con costo,
-// precio, stock inicial y carga masiva (/panel/sku/crear).
+// «Crear producto (SKU)» va PRIMERA y es el único ítem de SKU (pedido
+// de Franky, 28-nov): /panel/sku es el módulo unificado (alta con
+// costo, precio y stock, carga masiva, kits, lista y publicaciones sin
+// SKU). El viejo ítem «SKU» se quitó; /panel/sku/crear redirige acá.
 export const SECCIONES_PRODUCTOS: SubitemNav[] = [
+  { etiqueta: "Crear producto (SKU)", href: "/panel/sku" },
   { etiqueta: "Registro de compras", href: "/panel/inventario/compras" },
   { etiqueta: "Inventario", href: "/panel/inventario" },
   { etiqueta: "Trazabilidad de inventario", href: "/panel/inventario/kardex" },
   { etiqueta: "Devoluciones", href: "/panel/inventario/devoluciones" },
   { etiqueta: "Inventario Full", href: "/panel/inventario/full" },
   { etiqueta: "Proyección de inventarios", href: "/panel/inventario/proyeccion" },
-  { etiqueta: "SKU", href: "/panel/sku" },
-  { etiqueta: "Crear producto (SKU)", href: "/panel/sku/crear" },
 ];

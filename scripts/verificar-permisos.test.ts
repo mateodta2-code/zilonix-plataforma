@@ -100,6 +100,9 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/conectar-ml/confirmar-transferencia/page.tsx",
   "app/panel/conectar-ml/actions.ts",
   "app/panel/avisos-ml/page.tsx",
+  // Módulo unificado «Crear producto (SKU)»: ver, inventario.consultar;
+  // crear, inventario.crear; editar y «Definir kit» (actions.ts),
+  // inventario.modificar.
   "app/panel/sku/page.tsx",
   "app/panel/sku/actions.ts",
   // Issue #280 (WMS Fase 1) — ver pide inventario.consultar; crear
@@ -133,9 +136,9 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/sku/sin-vincular/page.tsx",
   "app/panel/sku/sin-vincular/actions.ts",
   "app/panel/sku/importar/page.tsx",
-  // Issue #280 — Crear producto (SKU): ver pide inventario.consultar;
-  // crear, inventario.crear; editar, inventario.modificar.
-  "app/panel/sku/crear/page.tsx",
+  // Issue #280 — Crear producto (SKU): las acciones de alta, edición y
+  // carga masiva (crear, inventario.crear; editar, inventario.modificar)
+  // siguen en esta carpeta; la pantalla es /panel/sku (arriba).
   "app/panel/sku/crear/actions.ts",
   "app/panel/pedidos/page.tsx",
   "app/panel/pedidos/[id]/page.tsx",
@@ -423,6 +426,8 @@ const RUTAS_EXENTAS: Record<string, string> = {
   // ancla de la sección): nunca leen ni escriben nada — siguen
   // existiendo solo para no romper un link viejo guardado (el botón de
   // Investigación, un bookmark, una notificación ya mandada).
+  "app/panel/sku/crear/page.tsx":
+    "se retiró a un simple redirect hacia /panel/sku (el módulo unificado «Crear producto (SKU)», reenviando la query: q, editar, pagina) — nunca lee ni escribe nada, el permiso real se revisa en /panel/sku",
   "app/panel/publicar/nuevo/page.tsx": "se retiró a un simple redirect hacia /panel/publicar#formulario-publicar (reenviando titulo/precio/foto) — nunca lee ni escribe nada, el permiso real se revisa en /panel/publicar",
   // El módulo de Clip se retiró por completo (pedido de Mateo) — el
   // redirect sigue existiendo solo por compatibilidad con un link

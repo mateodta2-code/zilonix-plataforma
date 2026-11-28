@@ -7,7 +7,7 @@ import { crearDosEmpresas, type ContextoDosEmpresas } from "./test-utils/aislami
 import { crearBodega } from "../lib/inventario/bodegas";
 import { aplicarMovimientos } from "../lib/inventario/movimientos";
 import { CodigoBloqueadoError, crearProducto, editarProducto, listarSkusCreados } from "../lib/inventario/crear-producto";
-import { SkuCodigoDuplicadoError } from "../lib/ml/sku";
+import { definirKit, SkuCodigoDuplicadoError } from "../lib/ml/sku";
 
 // Issue #280 — «Crear producto (SKU)» contra Postgres real con app_user:
 // stock inicial al kardex, doble clic, SKU repetido y aislamiento.
@@ -93,6 +93,22 @@ describe("crear producto (issue #280)", () => {
       CodigoBloqueadoError
     );
     expect(await editarProducto(c.empresaAId, c.usuarioAId, { skuId: creado.skuId, nombre: "Nombre nuevo", codigo: "EDIT-2" })).toEqual({ codigo: "EDIT-2" });
+  });
+
+  it("producto base se guarda y se edita; un kit se puede renombrar; el filtro Tipo separa kits", async () => {
+    const base = await crearProducto(c.empresaAId, c.usuarioAId, { codigo: "VAR-ROJA", nombre: "Camiseta roja", nombreBase: " Camiseta ", operacionId: randomUUID() });
+    const kit = await crearProducto(c.empresaAId, c.usuarioAId, { codigo: "KIT-1", nombre: "Kit viejo", operacionId: randomUUID() });
+    await definirKit(c.empresaAId, c.usuarioAId, kit.skuId, [{ skuComponenteId: base.skuId, cantidad: 2 }]);
+
+    const [fila] = await dbComoEmpresa(c.empresaAId, (tx) => tx.select().from(skus).where(eq(skus.id, base.skuId)));
+    expect(fila.nombreBase).toBe("Camiseta");
+    await editarProducto(c.empresaAId, c.usuarioAId, { skuId: base.skuId, nombre: "Camiseta roja", nombreBase: "" });
+    const [sinBase] = await dbComoEmpresa(c.empresaAId, (tx) => tx.select().from(skus).where(eq(skus.id, base.skuId)));
+    expect(sinBase.nombreBase).toBeNull();
+
+    expect(await editarProducto(c.empresaAId, c.usuarioAId, { skuId: kit.skuId, nombre: "Kit nuevo", codigo: "KIT-2" })).toEqual({ codigo: "KIT-2" });
+    const kits = await listarSkusCreados(c.empresaAId, { tipo: "kit" });
+    expect(kits.filas.map((f) => [f.codigo, f.nombre])).toEqual([["KIT-2", "Kit nuevo"]]);
   });
 
   it("empresa B: contador propio, no choca con los códigos de A y no ve sus SKU", async () => {
