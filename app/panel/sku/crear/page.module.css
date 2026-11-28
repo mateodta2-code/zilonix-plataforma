@@ -1,6 +1,6 @@
 /* Issue #280 — «Crear producto (SKU)». Solo tokens de app/globals.css;
    las tarjetas son <Tarjeta> (fondo oscuro, borde plata-azul) y la fila
-   de búsqueda copia .filtros de app/panel/sku/page.module.css para que
+   de búsqueda copia .filtros de app/panel/pedidos/page.module.css para que
    se vea igual en tema claro y oscuro. */
 
 .columnas {

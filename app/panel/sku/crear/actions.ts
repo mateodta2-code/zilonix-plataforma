@@ -18,7 +18,9 @@ import {
 
 // Issue #280 — «Crear producto (SKU)». Cada acción revisa su permiso
 // acá (crear / crear / modificar / crear / crear), además de la página.
-const RUTA = "/panel/sku/crear";
+// La pantalla es el módulo unificado /panel/sku (/panel/sku/crear solo
+// redirige ahí); estas acciones siguen en esta carpeta.
+const RUTA = "/panel/sku";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Errores de la persona → aviso; cualquier otro sube tal cual.
@@ -51,6 +53,7 @@ export async function crearProductoAction(formData: FormData) {
     resultado = await crearProducto(empresaId, usuarioId, {
       codigo: String(formData.get("sku") ?? ""),
       nombre: String(formData.get("nombre") ?? ""),
+      nombreBase: String(formData.get("nombreBase") ?? ""),
       costo: costo.valor,
       precioVenta: precio.valor,
       stockInicial,
@@ -102,6 +105,7 @@ export async function editarProductoAction(formData: FormData) {
   const skuId = String(formData.get("skuId") ?? "");
   const rutaEdicion = UUID_RE.test(skuId) ? `${RUTA}?editar=${skuId}` : RUTA;
   const codigo = formData.get("codigo");
+  const nombreBase = formData.get("nombreBase");
   let resultado;
   let mensajeError: string | null = null;
   try {
@@ -109,6 +113,7 @@ export async function editarProductoAction(formData: FormData) {
       skuId,
       nombre: String(formData.get("nombre") ?? ""),
       codigo: codigo === null ? null : String(codigo),
+      nombreBase: nombreBase === null ? undefined : String(nombreBase),
     });
   } catch (error) {
     mensajeError = avisoDeError(error);

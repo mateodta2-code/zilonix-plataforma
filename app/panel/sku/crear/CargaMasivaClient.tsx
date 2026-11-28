@@ -202,7 +202,7 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
           {cargando ? "Revisando…" : "Ver vista previa"}
         </Boton>
         <Link href="/panel/sku/importar" className={styles.enlace}>
-          ¿Solo tienes SKU y cantidad? Usa Importar CSV
+          ¿Solo tienes SKU, bodega y cantidad (sin costo ni precio)? Usa Importar CSV
         </Link>
       </div>
     </form>
