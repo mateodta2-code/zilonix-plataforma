@@ -278,9 +278,9 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas, onCargar }:
                       </a>
                     ) : (
                       <>
-                        Falabella aún no da el link público (suele aparecer cuando termina la revisión).{" "}
-                        <a href={`https://www.falabella.com.co/falabella-co/search?Ntt=${encodeURIComponent(p.titulo)}`} target="_blank" rel="noreferrer">
-                          Buscarlo en Falabella ↗
+                        Falabella aún no da el link público: el producto sigue en revisión de contenido y no está visible.{" "}
+                        <a href="https://sellercenter.falabella.com/product" target="_blank" rel="noreferrer">
+                          Abrirlo en Seller Center ↗
                         </a>
                       </>
                     )}

@@ -1,0 +1,1 @@
+- Historial de Publicar: las filas de Mercado Libre llevan su etiqueta, y si Falabella aún no da el link público el detalle lo explica y enlaza al Seller Center.
