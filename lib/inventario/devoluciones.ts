@@ -115,12 +115,27 @@ export async function guardarDevolucionesMl(
       ordenes.length === 0
         ? []
         : await tx
-            .select({ orden: pedidos.pedidoIdExterno, linea: pedidoItems.linea, skuId: pedidoItems.skuId, titulo: pedidoItems.titulo, cantidad: pedidoItems.cantidad })
+            .select({ orden: pedidos.pedidoIdExterno, linea: pedidoItems.linea, skuId: pedidoItems.skuId, skuCodigo: pedidoItems.skuCodigo, titulo: pedidoItems.titulo, cantidad: pedidoItems.cantidad })
             .from(pedidoItems)
             .innerJoin(pedidos, and(eq(pedidos.empresaId, pedidoItems.empresaId), eq(pedidos.id, pedidoItems.pedidoId)))
             .where(and(eq(pedidos.empresaId, empresaId), inArray(pedidos.pedidoIdExterno, ordenes)));
+    // 28-nov: la venta guarda el CÓDIGO del SKU que vino de ML; su sku_id
+    // queda vacío si el SKU no existía al guardar la venta. Se busca por
+    // código ahora (ya normalizado en mayúscula al guardar la venta).
+    const codigosSinEnlace = [...new Set(lineas.filter((l) => !l.skuId && l.skuCodigo).map((l) => l.skuCodigo as string))];
+    const skuPorCodigo =
+      codigosSinEnlace.length === 0
+        ? new Map<string, string>()
+        : new Map(
+            (await tx.select({ id: skus.id, codigo: skus.codigo, esKit: skus.esKit }).from(skus).where(and(eq(skus.empresaId, empresaId), inArray(skus.codigo, codigosSinEnlace))))
+              .filter((k) => !k.esKit)
+              .map((k) => [k.codigo, k.id])
+          );
     const porOrden = new Map<string, LineaVentaGuardada[]>();
-    for (const l of lineas) porOrden.set(l.orden, [...(porOrden.get(l.orden) ?? []), { linea: l.linea, skuId: l.skuId, titulo: l.titulo, cantidad: l.cantidad }]);
+    for (const l of lineas) {
+      const skuId = l.skuId ?? (l.skuCodigo ? (skuPorCodigo.get(l.skuCodigo) ?? null) : null);
+      porOrden.set(l.orden, [...(porOrden.get(l.orden) ?? []), { linea: l.linea, skuId, titulo: l.titulo, cantidad: l.cantidad }]);
+    }
 
     let nuevas = 0;
     let actualizadas = 0;
@@ -138,16 +153,21 @@ export async function guardarDevolucionesMl(
           nuevas++;
           continue;
         }
+        // Refresca el envío y, si ya se encontró, completa el SKU que
+        // faltaba (nunca cambia uno ya elegido).
         const refrescadas = await tx
           .update(devolucionesInventario)
-          .set({ estadoEnvioMl: f.estadoEnvioMl })
+          .set({ estadoEnvioMl: f.estadoEnvioMl, skuId: sql`coalesce(${devolucionesInventario.skuId}, ${f.skuId}::uuid)` })
           .where(
             and(
               eq(devolucionesInventario.empresaId, empresaId),
               eq(devolucionesInventario.reclamoIdMl, f.reclamoIdMl),
               eq(devolucionesInventario.lineaPedido, f.lineaPedido),
               eq(devolucionesInventario.estado, "por_llegar"),
-              sql`${devolucionesInventario.estadoEnvioMl} is distinct from ${f.estadoEnvioMl}`
+              or(
+                sql`${devolucionesInventario.estadoEnvioMl} is distinct from ${f.estadoEnvioMl}`,
+                sql`${devolucionesInventario.skuId} is null and ${f.skuId}::uuid is not null`
+              )
             )
           )
           .returning({ id: devolucionesInventario.id });
@@ -257,6 +277,9 @@ export type FilaDevolucionInventario = {
   pedidoIdExterno: string | null;
   estadoEnvioMl: string | null;
   bodega: string | null;
+  // Foto del producto de esa venta (pedido_items.imagen_url); vacía en
+  // las registradas a mano.
+  imagenUrl: string | null;
 };
 
 // Las por llegar primero, luego por fecha. Buscador por SKU, producto,
@@ -279,6 +302,7 @@ export async function listarDevoluciones(empresaId: string, buscar?: string | nu
         pedidoIdExterno: devolucionesInventario.pedidoIdExterno,
         estadoEnvioMl: devolucionesInventario.estadoEnvioMl,
         bodega: bodegas.nombre,
+        imagenUrl: sql<string | null>`(select ${pedidoItems.imagenUrl} from ${pedidoItems} join ${pedidos} on ${pedidos.empresaId} = ${pedidoItems.empresaId} and ${pedidos.id} = ${pedidoItems.pedidoId} where ${pedidos.empresaId} = ${devolucionesInventario.empresaId} and ${pedidos.pedidoIdExterno} = ${devolucionesInventario.pedidoIdExterno} and ${pedidoItems.linea} = ${devolucionesInventario.lineaPedido} limit 1)`,
       })
       .from(devolucionesInventario)
       .leftJoin(skus, and(eq(skus.empresaId, devolucionesInventario.empresaId), eq(skus.id, devolucionesInventario.skuId)))
