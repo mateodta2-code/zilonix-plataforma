@@ -12,7 +12,7 @@ const borrador = construirBorrador({
   precioOferta: 100000,
   stock: 3,
   categoriaId: 10,
-  imagenes: ["https://x.com/1.jpg"],
+  imagenes: ["https://x.com/1.jpg", "https://x.com/2.jpg"],
 });
 
 function ok(body: unknown, head: unknown = {}) {

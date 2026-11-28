@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { construirBorrador, construirEan, formatearFechaOferta, xmlImagenes, xmlProductCreate } from "./publicar-reglas";
+import { construirBorrador, construirEan, formatearFechaOferta, formatoImagenNoAceptado, normalizarImagenUrl, xmlImagenes, xmlProductCreate } from "./publicar-reglas";
 
 const base = {
   sku: "FULPun6322",
@@ -125,5 +125,21 @@ describe("XML", () => {
 describe("formatearFechaOferta", () => {
   it("resta 5 horas (Colombia)", () => {
     expect(formatearFechaOferta(new Date("2026-01-01T03:00:00Z"))).toBe("2025-12-31 22:00:00");
+  });
+});
+
+describe("imágenes para Falabella", () => {
+  it("Cloudinary se pide como jpg", () => {
+    expect(normalizarImagenUrl("https://res.cloudinary.com/demo/image/upload/v1/foto.webp")).toBe("https://res.cloudinary.com/demo/image/upload/v1/foto.jpg");
+    expect(normalizarImagenUrl("https://x.com/a.png")).toBe("https://x.com/a.png");
+  });
+  it("detecta formatos no aceptados fuera de Cloudinary", () => {
+    expect(formatoImagenNoAceptado("https://x.com/a.webp")).toBe(true);
+    expect(formatoImagenNoAceptado("https://x.com/a.JPG?x=1")).toBe(false);
+    expect(formatoImagenNoAceptado("https://x.com/a")).toBe(false);
+  });
+  it("exige al menos 2 imágenes", () => {
+    const b = construirBorrador({ ...base, imagenes: ["https://x.com/1.jpg"] });
+    expect(b.problemas.join(" ")).toMatch(/al menos 2 imágenes/);
   });
 });
