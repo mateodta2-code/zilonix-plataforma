@@ -4,6 +4,7 @@ import { tienePermiso } from "@/lib/roles";
 import { normalizarParametro } from "@/lib/filtros-listado";
 import { listarBodegas } from "@/lib/inventario/bodegas";
 import { listarDevoluciones, listarTiendasDevolucion, NOMBRE_BODEGA_AVERIADOS } from "@/lib/inventario/devoluciones";
+import { estadoVisibleDevolucion } from "@/lib/inventario/devoluciones-reglas";
 import { fechaCorta, hoyBogota } from "@/lib/inventario/registro-compras";
 import { listarSkusConStock } from "@/lib/inventario/stock";
 import { anularDevolucionAction, recibirDevolucionAction, registrarDevolucionAction, traerDevolucionesMlAction } from "./actions";
@@ -50,7 +51,9 @@ export default async function DevolucionesInventarioPage({ searchParams }: { sea
   // «Bueno» entra a una bodega normal; Averiados se elige sola.
   const bodegasBuenas = bodegasActivas.filter((b) => b.nombre !== NOMBRE_BODEGA_AVERIADOS);
   const principal = bodegasBuenas.find((b) => b.esPrincipal)?.id ?? bodegasBuenas[0]?.id;
-  const porLlegar = filas.filter((f) => f.estado === "por_llegar").length;
+  const visibles = filas.map((f) => estadoVisibleDevolucion(f.estado, f.estadoEnvioMl));
+  const porRevisar = visibles.filter((e) => e === "por_revisar").length;
+  const porLlegar = visibles.filter((e) => e === "por_llegar").length;
 
   return (
     <>
@@ -164,7 +167,14 @@ export default async function DevolucionesInventarioPage({ searchParams }: { sea
                 </CeldaTabla>
                 <CeldaTabla className={styles.numero}>{f.cantidad}</CeldaTabla>
                 <CeldaTabla>
-                  {f.estado === "por_llegar" ? (
+                  {/* 28-nov: si ML ya la entregó, «por revisar» (está en la bodega
+                      esperando que alguien la reciba). */}
+                  {estadoVisibleDevolucion(f.estado, f.estadoEnvioMl) === "por_revisar" ? (
+                    <>
+                      <span className={styles.chipRevisar}>por revisar</span>
+                      <div className={styles.detalle}>ML: entregado</div>
+                    </>
+                  ) : f.estado === "por_llegar" ? (
                     <>
                       <Chip estado="aviso">por llegar</Chip>
                       {f.estadoEnvioMl && <div className={styles.detalle}>{f.estadoEnvioMl}</div>}
@@ -234,7 +244,7 @@ export default async function DevolucionesInventarioPage({ searchParams }: { sea
             ))}
           </Tabla>
           <p className={styles.detalle} style={{ marginTop: 8 }}>
-            {filas.length} {filas.length === 1 ? "devolución" : "devoluciones"} · {porLlegar} por llegar. Si llegó bueno, elige la bodega; si llegó averiado, entra sola a «{NOMBRE_BODEGA_AVERIADOS}».
+            {filas.length} {filas.length === 1 ? "devolución" : "devoluciones"} · {porRevisar} por revisar · {porLlegar} por llegar. Si llegó bueno, elige la bodega; si llegó averiado, entra sola a «{NOMBRE_BODEGA_AVERIADOS}».
           </p>
         </>
       )}
