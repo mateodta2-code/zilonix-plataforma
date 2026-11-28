@@ -6,7 +6,7 @@ import { Boton } from "@/components/marco/Boton";
 import { Chip } from "@/components/marco/Chip";
 import { CeldaTabla, FilaTabla } from "@/components/marco/Tabla";
 import type { BorradorFalabella, EstadoPublicacionFalabella } from "@/lib/falabella/publicar-reglas";
-import { aprobarFalabellaAction, atributosFalabellaAction, avanzarFalabellaAction, corregirFalabellaAction, descartarFalabellaAction, estadoRealFalabellaAction } from "./falabella-actions";
+import { aprobarFalabellaAction, atributosFalabellaAction, avanzarFalabellaAction, corregirFalabellaAction, descartarFalabellaAction, estadoRealFalabellaAction, reenviarImagenesFalabellaAction } from "./falabella-actions";
 import { camposAcorregir, traducirErrorFalabella } from "@/lib/falabella/errores";
 import type { ProductoFalabella } from "@/lib/falabella/producto";
 import { formatearFechaBogota } from "./formulario-logica";
@@ -291,6 +291,29 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas, onCargar }:
                 </button>
               </div>
             )}
+            <p style={{ fontSize: 12, margin: "4px 0" }}>
+              Imágenes enviadas:{" "}
+              {b.imagenes.map((u, i) => (
+                <a key={u} href={u} target="_blank" rel="noreferrer" style={{ marginRight: 6 }}>
+                  {i === 0 ? "portada" : i + 1}
+                </a>
+              ))}
+              {p.estado === "publicado" && (
+                <Boton
+                  type="button"
+                  variante="secundario"
+                  disabled={h.pendiente}
+                  onClick={async () => {
+                    h.setMensaje(null);
+                    const r = await reenviarImagenesFalabellaAction(p.id);
+                    if (!r.ok) h.setMensaje(r.error);
+                    h.refrescar();
+                  }}
+                >
+                  Reenviar imágenes a Falabella
+                </Boton>
+              )}
+            </p>
             {b.avisos.map((a) => (
               <p key={a} style={{ fontSize: 12, margin: "2px 0" }}>
                 Aviso: {a}
