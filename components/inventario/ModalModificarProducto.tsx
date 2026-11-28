@@ -15,8 +15,7 @@ export type BodegaModal = { id: string; nombre: string; esPrincipal: boolean };
 // Issue #280 — «Modificar» de cada fila: (1) ingreso o salida de stock
 // (vía aplicarMovimientos, nota obligatoria; nunca en un kit) y (2)
 // nombre, costo, precio, categoría y foto propia. El CÓDIGO del SKU no
-// se edita acá. Categoría y foto no se editan en un kit (se administran
-// en SKU, como su nombre).
+// se edita acá. En un kit también se editan categoría y foto.
 export function ModalModificarProducto({
   skuId,
   codigo,
@@ -162,16 +161,14 @@ export function ModalModificarProducto({
               </>
             )}
           </div>
-          {!esKit && (
-            <div className={styles.grid}>
-              <div className={styles.ancho}>
-                <SelectCategoriaProducto valorInicial={categoria} />
-              </div>
-              <div className={styles.ancho}>
-                <CampoFotoProducto valorInicial={fotoPropiaUrl} />
-              </div>
+          <div className={styles.grid}>
+            <div className={styles.ancho}>
+              <SelectCategoriaProducto valorInicial={categoria} />
             </div>
-          )}
+            <div className={styles.ancho}>
+              <CampoFotoProducto valorInicial={fotoPropiaUrl} />
+            </div>
+          </div>
           {veCostos && !cambiaCostos && <p className={styles.nota}>Tu rol puede ver el costo y el precio, pero no cambiarlos.</p>}
           {esKit && <p className={styles.nota}>El nombre de un kit se cambia en la pantalla de SKU.</p>}
           <div className={styles.acciones}>

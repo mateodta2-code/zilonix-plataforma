@@ -350,6 +350,8 @@ export function HistorialPublicaciones({
                   ) : (
                     tituloTexto
                   )}
+                  {" "}
+                  <Chip>Mercado Libre</Chip>
                   {enlaces.length > 1 && (
                     <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 2 }}>
                       {enlaces.map((e, i) => (

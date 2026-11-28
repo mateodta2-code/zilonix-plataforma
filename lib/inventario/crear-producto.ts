@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, like, ne, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { auditoria, bodegas, costosSku, kardexMovimientos, skus, stockBodega } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -10,7 +10,7 @@ import { SkuCodigoDuplicadoError } from "@/lib/ml/sku";
 
 // Issue #280 — «Crear producto (SKU)»: la función OFICIAL para dar de
 // alta un producto (SKU + costo/precio en costos_sku + stock inicial al
-// kardex). La usan el formulario de /panel/sku/crear y la carga masiva;
+// kardex). La usan el formulario de /panel/sku y la carga masiva;
 // Registro de compras tiene que reutilizar crearProductoTx en vez de
 // copiar esta lógica. Sin migración: el stock inicial entra con origen
 // "manual" y nota «Inventario inicial» (el enum del kardex no tiene un
@@ -163,6 +163,15 @@ export function validarNombreProducto(texto: string): string {
   return nombre;
 }
 
+// «Producto base» (opcional): agrupa variantes, ej. «Camiseta». Vacío
+// = sin producto base (null), nunca una cadena vacía en la base.
+export function validarNombreBase(texto: string | null | undefined): string | null {
+  const nombre = String(texto ?? "").trim().replace(/\s+/g, " ");
+  if (!nombre) return null;
+  if (nombre.length > LARGO_MAXIMO_NOMBRE) throw new ProductoInvalidoError(`El producto base puede tener hasta ${LARGO_MAXIMO_NOMBRE} caracteres.`);
+  return nombre;
+}
+
 export function validarStockInicial(cantidad: number): number {
   if (!Number.isSafeInteger(cantidad) || cantidad < 0 || cantidad > CANTIDAD_INICIAL_MAXIMA) {
     throw new ProductoInvalidoError(`El stock inicial tiene que ser un número entero entre 0 y ${CANTIDAD_INICIAL_MAXIMA.toLocaleString("es-CO")}.`);
@@ -236,6 +245,7 @@ export async function tieneMovimientosSku(tx: Tx, empresaId: string, skuId: stri
 export type DatosProducto = {
   codigo?: string; // vacío = se genera (FUL + 3 letras + 4 números)
   nombre: string;
+  nombreBase?: string | null; // opcional: agrupa variantes
   costo?: string | null; // ya validado como monto (texto, hasta 2 decimales)
   precioVenta?: string | null;
   stockInicial?: number;
@@ -257,6 +267,7 @@ export type ProductoCreado = { skuId: string; codigo: string; codigoGenerado: bo
 export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: string, datos: DatosProducto): Promise<ProductoCreado> {
   if (!/^[0-9A-Za-z:-]{1,120}$/.test(datos.operacionId)) throw new ProductoInvalidoError("El formulario está vencido: recarga la página.");
   const nombre = validarNombreProducto(datos.nombre);
+  const nombreBase = validarNombreBase(datos.nombreBase);
   const stockInicial = validarStockInicial(datos.stockInicial ?? 0);
   const bodegaId = datos.bodegaId?.trim() || null;
   if (stockInicial > 0 && !bodegaId) throw new ProductoInvalidoError("Elige la bodega donde entra el stock inicial.");
@@ -278,7 +289,7 @@ export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: stri
     // Savepoint: si choca el índice único, el tx del que llama sigue
     // usable (el reintento o el aviso no dejan la transacción abortada).
     const [fila] = await tx.transaction((sp) =>
-      sp.insert(skus).values({ empresaId, codigo, nombre, categoria, fotoUrl }).returning({ id: skus.id })
+      sp.insert(skus).values({ empresaId, codigo, nombre, nombreBase, categoria, fotoUrl }).returning({ id: skus.id })
     );
     skuId = fila.id;
   } catch (error) {
@@ -327,7 +338,7 @@ export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: stri
     entidadId: skuId,
     detalle: `Creó el producto ${codigo} (${nombre})${stockInicial > 0 ? ` con ${stockInicial} unidad(es) de inventario inicial` : ""}.`,
     // operacionId va primero: buscarAltaPorOperacionTx lo busca así.
-    valorNuevo: JSON.stringify({ operacionId: datos.operacionId, codigo, nombre, costo, precioVenta, stockInicial, bodegaId, categoria, fotoUrl }),
+    valorNuevo: JSON.stringify({ operacionId: datos.operacionId, codigo, nombre, nombreBase, costo, precioVenta, stockInicial, bodegaId, categoria, fotoUrl }),
   });
 
   return { skuId, codigo, codigoGenerado };
@@ -381,13 +392,24 @@ export async function crearProducto(empresaId: string, usuarioId: string, datos:
 
 // ---------- Editar ----------
 
-// categoria / fotoUrl: undefined = no se tocan; null o vacío = se
-// borran; texto = se valida y se guarda.
-export type DatosEdicion = { skuId: string; nombre: string; codigo?: string | null; categoria?: string | null; fotoUrl?: string | null };
+// nombreBase, categoria y fotoUrl: undefined = no se tocan; "" o null =
+// se quitan; texto = se valida y se guarda. Los kits también se editan
+// (nombre, producto base, categoría y foto siempre; el código, con la
+// misma regla que un SKU simple: solo sin movimientos).
+export type DatosEdicion = {
+  skuId: string;
+  nombre: string;
+  codigo?: string | null;
+  nombreBase?: string | null;
+  categoria?: string | null;
+  fotoUrl?: string | null;
+};
 
 export async function editarProducto(empresaId: string, usuarioId: string, datos: DatosEdicion): Promise<{ codigo: string }> {
   if (!UUID_RE.test(datos.skuId)) throw new ProductoInvalidoError("Ese SKU no existe en tu empresa.");
   const nombre = validarNombreProducto(datos.nombre);
+  const cambiaNombreBase = datos.nombreBase !== undefined;
+  const nombreBasePedido = cambiaNombreBase ? validarNombreBase(datos.nombreBase) : null;
   const tocaCategoria = datos.categoria !== undefined;
   const tocaFoto = datos.fotoUrl !== undefined;
   const categoriaNueva = tocaCategoria ? validarCategoria(datos.categoria) : null;
@@ -395,11 +417,11 @@ export async function editarProducto(empresaId: string, usuarioId: string, datos
   try {
     return await dbComoEmpresa(empresaId, async (tx) => {
       const [actual] = await tx
-        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, esKit: skus.esKit, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
+        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
         .from(skus)
         .where(and(eq(skus.empresaId, empresaId), eq(skus.id, datos.skuId)));
       if (!actual) throw new ProductoInvalidoError("Ese SKU no existe en tu empresa.");
-      if (actual.esKit) throw new ProductoInvalidoError("Los kits se administran en SKU.");
+      const nombreBase = cambiaNombreBase ? nombreBasePedido : actual.nombreBase;
 
       const codigoAnterior = actual.codigo.trim().toUpperCase();
       let codigo = codigoAnterior;
@@ -422,6 +444,7 @@ export async function editarProducto(empresaId: string, usuarioId: string, datos
       const cambiosSku = {
         codigo,
         nombre,
+        nombreBase,
         ...(tocaCategoria ? { categoria: categoriaNueva } : {}),
         ...(tocaFoto ? { fotoUrl: fotoNueva } : {}),
       };
@@ -448,6 +471,7 @@ export async function editarProducto(empresaId: string, usuarioId: string, datos
         valorAnterior: JSON.stringify({
           codigo: actual.codigo,
           nombre: actual.nombre,
+          nombreBase: actual.nombreBase,
           ...(tocaCategoria ? { categoria: actual.categoria } : {}),
           ...(tocaFoto ? { fotoUrl: actual.fotoUrl } : {}),
         }),
@@ -467,6 +491,7 @@ export type SkuCreado = {
   id: string;
   codigo: string;
   nombre: string;
+  nombreBase: string | null;
   esKit: boolean;
   categoria: string | null;
   fotoUrl: string | null;
@@ -479,12 +504,49 @@ export type SkuCreado = {
 
 export type ResultadoSkusCreados = { filas: SkuCreado[]; total: number; pagina: number; totalPaginas: number };
 
-export async function listarSkusCreados(empresaId: string, filtro: { q?: string; pagina?: number | string } = {}): Promise<ResultadoSkusCreados> {
+// Orden de la lista del módulo unificado (/panel/sku): por defecto, lo
+// más reciente primero; además los órdenes del SKU viejo. Lista blanca:
+// un ?orden= desconocido cae al default, nunca llega a la consulta.
+export const ORDENES_SKUS_CREADOS = [
+  { valor: "fecha_desc", etiqueta: "Más recientes" },
+  { valor: "codigo_asc", etiqueta: "Código (A-Z)" },
+  { valor: "codigo_desc", etiqueta: "Código (Z-A)" },
+  { valor: "nombre_asc", etiqueta: "Nombre (A-Z)" },
+  { valor: "nombre_desc", etiqueta: "Nombre (Z-A)" },
+] as const;
+export type OrdenSkusCreados = (typeof ORDENES_SKUS_CREADOS)[number]["valor"];
+
+export function ordenSkusCreadosValido(orden: string | undefined): OrdenSkusCreados {
+  return ORDENES_SKUS_CREADOS.some((o) => o.valor === orden) ? (orden as OrdenSkusCreados) : "fecha_desc";
+}
+
+export type FiltroSkusCreados = { q?: string; tipo?: string; orden?: string; pagina?: number | string };
+
+function ordenDeLista(orden: OrdenSkusCreados) {
+  switch (orden) {
+    case "codigo_asc":
+      return [asc(skus.codigo), asc(skus.id)];
+    case "codigo_desc":
+      return [desc(skus.codigo), desc(skus.id)];
+    case "nombre_asc":
+      return [asc(skus.nombre), asc(skus.id)];
+    case "nombre_desc":
+      return [desc(skus.nombre), desc(skus.id)];
+    default:
+      return [desc(skus.creadoTs), desc(skus.id)];
+  }
+}
+
+export async function listarSkusCreados(empresaId: string, filtro: FiltroSkusCreados = {}): Promise<ResultadoSkusCreados> {
   const condiciones = [eq(skus.empresaId, empresaId)];
   const patron = patronBusquedaLike(filtro.q);
   const busqueda = patron ? or(ilike(skus.codigo, patron), ilike(skus.nombre, patron)) : undefined;
   if (busqueda) condiciones.push(busqueda);
+  // Mismos valores que TIPOS_SKU_FILTRO de lib/ml/sku.ts.
+  if (filtro.tipo === "kit") condiciones.push(eq(skus.esKit, true));
+  if (filtro.tipo === "simple") condiciones.push(eq(skus.esKit, false));
   const donde = and(...condiciones);
+  const orden = ordenSkusCreadosValido(filtro.orden);
 
   return dbComoEmpresa(empresaId, async (tx) => {
     const [{ total }] = await tx.select({ total: sql<number>`count(*)::int` }).from(skus).where(donde);
@@ -496,6 +558,7 @@ export async function listarSkusCreados(empresaId: string, filtro: { q?: string;
         id: skus.id,
         codigo: skus.codigo,
         nombre: skus.nombre,
+        nombreBase: skus.nombreBase,
         esKit: skus.esKit,
         categoria: skus.categoria,
         fotoUrl: skus.fotoUrl,
@@ -506,7 +569,7 @@ export async function listarSkusCreados(empresaId: string, filtro: { q?: string;
       .from(skus)
       .leftJoin(costosSku, and(eq(costosSku.empresaId, skus.empresaId), sql`${costosSku.skuCodigo} = upper(btrim(${skus.codigo}))`))
       .where(donde)
-      .orderBy(desc(skus.creadoTs), desc(skus.id))
+      .orderBy(...ordenDeLista(orden))
       .limit(TAMANO_PAGINA)
       .offset((pagina - 1) * TAMANO_PAGINA);
 
@@ -544,7 +607,7 @@ export async function obtenerSkuParaEditar(empresaId: string, skuId: string) {
   if (!UUID_RE.test(skuId)) return null;
   return dbComoEmpresa(empresaId, async (tx) => {
     const [fila] = await tx
-      .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, esKit: skus.esKit, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
+      .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase, esKit: skus.esKit, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
       .from(skus)
       .where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuId)));
     if (!fila) return null;

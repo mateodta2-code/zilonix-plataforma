@@ -208,10 +208,10 @@ export async function editarDatosProductoAction(formData: FormData): Promise<Res
     const precioVenta = tocaCostos ? validarMonto(String(formData.get("precioVenta") ?? ""), "Precio de venta") : null;
 
     const cambiaNombre = !sku.esKit && nombre !== sku.nombre;
-    // Categoría y foto: solo si el formulario las trae (no en kits). Se
-    // validan acá para comparar, y editarProducto las vuelve a validar.
-    const categoria = !sku.esKit && formData.has("categoria") ? validarCategoria(String(formData.get("categoria") ?? "")) : undefined;
-    const fotoUrl = !sku.esKit && formData.has("fotoUrl") ? validarFotoUrl(String(formData.get("fotoUrl") ?? "")) : undefined;
+    // Categoría y foto (también en kits): solo si el formulario las trae.
+    // Se validan acá para comparar, y editarProducto las vuelve a validar.
+    const categoria = formData.has("categoria") ? validarCategoria(String(formData.get("categoria") ?? "")) : undefined;
+    const fotoUrl = formData.has("fotoUrl") ? validarFotoUrl(String(formData.get("fotoUrl") ?? "")) : undefined;
     const cambiaCategoria = categoria !== undefined && categoria !== sku.categoria;
     const cambiaFoto = fotoUrl !== undefined && fotoUrl !== sku.fotoUrl;
     if (cambiaNombre || cambiaCategoria || cambiaFoto) {
