@@ -32,6 +32,10 @@ import { SkuCopiable } from "@/components/marco/SkuCopiable";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { AvisosUrl } from "@/components/inventario/Avisos";
+import { CampoFotoProducto } from "@/components/inventario/CampoFotoProducto";
+import { MiniaturaProducto } from "@/components/inventario/MiniaturaProducto";
+import { SelectCategoriaProducto } from "@/components/inventario/SelectCategoriaProducto";
+import { etiquetaCategoria } from "@/lib/inventario/categorias-foto-producto";
 import styles from "./crear/page.module.css";
 import estilosSku from "./page.module.css";
 
@@ -139,6 +143,8 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                 <input name="nombreBase" maxLength={LARGO_MAXIMO_NOMBRE} defaultValue={enEdicion.nombreBase ?? ""} className="zx-control" />
               </Campo>
             </div>
+            <SelectCategoriaProducto valorInicial={enEdicion.categoria} />
+            <CampoFotoProducto valorInicial={enEdicion.fotoUrl} />
             {enEdicion.tieneMovimientos && (
               <p id="codigo-bloqueado" className={styles.detalle}>
                 El código ya no se puede cambiar porque este SKU tiene movimientos de inventario. El nombre sí.
@@ -204,6 +210,8 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                   )}
                 </Campo>
               </div>
+              <SelectCategoriaProducto />
+              <CampoFotoProducto />
               <p className={styles.detalle}>La bodega solo se usa si el stock inicial es mayor que 0. Costo y precio vacíos = sin dato; 0 = cero real.</p>
               <div className={styles.acciones}>
                 <Boton type="submit">Crear producto</Boton>
@@ -311,6 +319,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
             scroll
             encabezados={[
               "Fecha de creación",
+              "Foto",
               "Código",
               "Nombre",
               "Tipo",
@@ -333,11 +342,20 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                 <FilaTabla key={f.id}>
                   <CeldaTabla>{fechaCreacionBogota(f.creadoTs)}</CeldaTabla>
                   <CeldaTabla>
+                    <MiniaturaProducto src={f.fotoUrl} alt={f.nombre} />
+                  </CeldaTabla>
+                  <CeldaTabla>
                     <SkuCopiable sku={f.codigo} />
                   </CeldaTabla>
                   <CeldaTabla>
                     {f.nombre}
                     {f.nombreBase && <span className={estilosSku.detalleSku}> ({f.nombreBase})</span>}
+                    {f.categoria && (
+                      <>
+                        {" "}
+                        <Chip>{etiquetaCategoria(f.categoria)}</Chip>
+                      </>
+                    )}
                   </CeldaTabla>
                   <CeldaTabla>{f.esKit ? <Chip>Kit</Chip> : <Chip estado="neutro">Simple</Chip>}</CeldaTabla>
                   <CeldaTabla numerica>{mostrarMonto(f.costo)}</CeldaTabla>

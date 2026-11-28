@@ -442,6 +442,13 @@
       "when": 1795905121369,
       "tag": "0062_massive_black_panther",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795906250115,
+      "tag": "0063_fair_thena",
+      "breakpoints": true
     }
   ]
 }

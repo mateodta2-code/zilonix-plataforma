@@ -5,6 +5,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { acotarPagina, parsearPagina, patronBusquedaLike } from "@/lib/filtros-listado";
 import { CANTIDAD_INICIAL_MAXIMA } from "@/lib/importar-csv-skus";
 import { aplicarMovimientosTx } from "@/lib/inventario/movimientos";
+import { ProductoInvalidoError, validarCategoria, validarFotoUrl } from "@/lib/inventario/categorias-foto-producto";
 import { SkuCodigoDuplicadoError } from "@/lib/ml/sku";
 
 // Issue #280 — «Crear producto (SKU)»: la función OFICIAL para dar de
@@ -30,12 +31,9 @@ const TAMANO_PAGINA = 25;
 
 // ---------- Errores de la persona (vuelven como aviso) ----------
 
-export class ProductoInvalidoError extends Error {
-  constructor(mensaje: string) {
-    super(mensaje);
-    this.name = "ProductoInvalidoError";
-  }
-}
+// Vive en categorias-foto-producto.ts (archivo puro, lo importa también
+// el navegador); se reexporta para no cambiar a quien ya lo importa de acá.
+export { ProductoInvalidoError };
 
 export class SkuCodigoInvalidoFormatoError extends Error {
   constructor(mensaje: string) {
@@ -252,6 +250,10 @@ export type DatosProducto = {
   precioVenta?: string | null;
   stockInicial?: number;
   bodegaId?: string | null;
+  // Opcionales (Registro de compras no los pasa): se validan acá con
+  // validarCategoria / validarFotoUrl, nunca se confía en el navegador.
+  categoria?: string | null;
+  fotoUrl?: string | null;
   // Id de la operación (formulario o carga): queda en la auditoría del
   // alta para que un doble clic no cree el producto dos veces.
   operacionId: string;
@@ -269,6 +271,8 @@ export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: stri
   const stockInicial = validarStockInicial(datos.stockInicial ?? 0);
   const bodegaId = datos.bodegaId?.trim() || null;
   if (stockInicial > 0 && !bodegaId) throw new ProductoInvalidoError("Elige la bodega donde entra el stock inicial.");
+  const categoria = validarCategoria(datos.categoria);
+  const fotoUrl = validarFotoUrl(datos.fotoUrl);
 
   const codigoGenerado = !datos.codigo?.trim();
   let codigo: string;
@@ -285,7 +289,7 @@ export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: stri
     // Savepoint: si choca el índice único, el tx del que llama sigue
     // usable (el reintento o el aviso no dejan la transacción abortada).
     const [fila] = await tx.transaction((sp) =>
-      sp.insert(skus).values({ empresaId, codigo, nombre, nombreBase }).returning({ id: skus.id })
+      sp.insert(skus).values({ empresaId, codigo, nombre, nombreBase, categoria, fotoUrl }).returning({ id: skus.id })
     );
     skuId = fila.id;
   } catch (error) {
@@ -334,7 +338,7 @@ export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: stri
     entidadId: skuId,
     detalle: `Creó el producto ${codigo} (${nombre})${stockInicial > 0 ? ` con ${stockInicial} unidad(es) de inventario inicial` : ""}.`,
     // operacionId va primero: buscarAltaPorOperacionTx lo busca así.
-    valorNuevo: JSON.stringify({ operacionId: datos.operacionId, codigo, nombre, nombreBase, costo, precioVenta, stockInicial, bodegaId }),
+    valorNuevo: JSON.stringify({ operacionId: datos.operacionId, codigo, nombre, nombreBase, costo, precioVenta, stockInicial, bodegaId, categoria, fotoUrl }),
   });
 
   return { skuId, codigo, codigoGenerado };
@@ -388,20 +392,32 @@ export async function crearProducto(empresaId: string, usuarioId: string, datos:
 
 // ---------- Editar ----------
 
-// nombreBase: undefined = no se toca; "" o null = se quita. Los kits
-// también se editan (nombre y producto base siempre; el código, con la
+// nombreBase, categoria y fotoUrl: undefined = no se tocan; "" o null =
+// se quitan; texto = se valida y se guarda. Los kits también se editan
+// (nombre, producto base, categoría y foto siempre; el código, con la
 // misma regla que un SKU simple: solo sin movimientos).
-export type DatosEdicion = { skuId: string; nombre: string; codigo?: string | null; nombreBase?: string | null };
+export type DatosEdicion = {
+  skuId: string;
+  nombre: string;
+  codigo?: string | null;
+  nombreBase?: string | null;
+  categoria?: string | null;
+  fotoUrl?: string | null;
+};
 
 export async function editarProducto(empresaId: string, usuarioId: string, datos: DatosEdicion): Promise<{ codigo: string }> {
   if (!UUID_RE.test(datos.skuId)) throw new ProductoInvalidoError("Ese SKU no existe en tu empresa.");
   const nombre = validarNombreProducto(datos.nombre);
   const cambiaNombreBase = datos.nombreBase !== undefined;
   const nombreBasePedido = cambiaNombreBase ? validarNombreBase(datos.nombreBase) : null;
+  const tocaCategoria = datos.categoria !== undefined;
+  const tocaFoto = datos.fotoUrl !== undefined;
+  const categoriaNueva = tocaCategoria ? validarCategoria(datos.categoria) : null;
+  const fotoNueva = tocaFoto ? validarFotoUrl(datos.fotoUrl) : null;
   try {
     return await dbComoEmpresa(empresaId, async (tx) => {
       const [actual] = await tx
-        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase })
+        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
         .from(skus)
         .where(and(eq(skus.empresaId, empresaId), eq(skus.id, datos.skuId)));
       if (!actual) throw new ProductoInvalidoError("Ese SKU no existe en tu empresa.");
@@ -425,7 +441,14 @@ export async function editarProducto(empresaId: string, usuarioId: string, datos
         }
       }
 
-      await tx.update(skus).set({ codigo, nombre, nombreBase }).where(and(eq(skus.empresaId, empresaId), eq(skus.id, actual.id)));
+      const cambiosSku = {
+        codigo,
+        nombre,
+        nombreBase,
+        ...(tocaCategoria ? { categoria: categoriaNueva } : {}),
+        ...(tocaFoto ? { fotoUrl: fotoNueva } : {}),
+      };
+      await tx.update(skus).set(cambiosSku).where(and(eq(skus.empresaId, empresaId), eq(skus.id, actual.id)));
       if (codigo !== codigoAnterior) {
         await tx
           .update(costosSku)
@@ -445,8 +468,14 @@ export async function editarProducto(empresaId: string, usuarioId: string, datos
         entidad: "sku",
         entidadId: actual.id,
         detalle: `Editó el producto ${codigo}.`,
-        valorAnterior: JSON.stringify({ codigo: actual.codigo, nombre: actual.nombre, nombreBase: actual.nombreBase }),
-        valorNuevo: JSON.stringify({ codigo, nombre, nombreBase }),
+        valorAnterior: JSON.stringify({
+          codigo: actual.codigo,
+          nombre: actual.nombre,
+          nombreBase: actual.nombreBase,
+          ...(tocaCategoria ? { categoria: actual.categoria } : {}),
+          ...(tocaFoto ? { fotoUrl: actual.fotoUrl } : {}),
+        }),
+        valorNuevo: JSON.stringify(cambiosSku),
       });
       return { codigo };
     });
@@ -464,6 +493,8 @@ export type SkuCreado = {
   nombre: string;
   nombreBase: string | null;
   esKit: boolean;
+  categoria: string | null;
+  fotoUrl: string | null;
   creadoTs: Date;
   costo: string | null;
   precioVenta: string | null;
@@ -529,6 +560,8 @@ export async function listarSkusCreados(empresaId: string, filtro: FiltroSkusCre
         nombre: skus.nombre,
         nombreBase: skus.nombreBase,
         esKit: skus.esKit,
+        categoria: skus.categoria,
+        fotoUrl: skus.fotoUrl,
         creadoTs: skus.creadoTs,
         costo: costosSku.costo,
         precioVenta: costosSku.precioVenta,
@@ -574,7 +607,7 @@ export async function obtenerSkuParaEditar(empresaId: string, skuId: string) {
   if (!UUID_RE.test(skuId)) return null;
   return dbComoEmpresa(empresaId, async (tx) => {
     const [fila] = await tx
-      .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase, esKit: skus.esKit })
+      .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase, esKit: skus.esKit, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
       .from(skus)
       .where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuId)));
     if (!fila) return null;
