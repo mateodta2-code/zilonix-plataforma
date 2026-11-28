@@ -4,7 +4,7 @@ import { publicacionesFalabella } from "@/db/schema";
 import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { consultarProducto, type ProductoFalabella } from "@/lib/falabella/producto";
 import { consultarFeed, enviarImagenes, enviarProductCreate } from "@/lib/falabella/publicar";
-import type { BorradorFalabella } from "@/lib/falabella/publicar-reglas";
+import { normalizarImagenUrl, type BorradorFalabella } from "@/lib/falabella/publicar-reglas";
 
 // Historial de publicaciones de Falabella (igual idea que productos_ml).
 // Cada transición de estado es un UPDATE condicionado al estado anterior
@@ -95,7 +95,7 @@ export async function avanzar(empresaId: string, id: string): Promise<void> {
       // Las imágenes SOLO se mandan cuando el producto ya existe.
       if (!(await transicion(empresaId, id, "creando", { estado: "imagenes" }))) return;
       try {
-        const feedImagenes = await enviarImagenes(cred, fila.sku, fila.borrador.imagenes);
+        const feedImagenes = await enviarImagenes(cred, fila.sku, fila.borrador.imagenes.map(normalizarImagenUrl));
         await transicion(empresaId, id, "imagenes", { feedImagenesId: feedImagenes });
       } catch (error) {
         await transicion(empresaId, id, "imagenes", { estado: "rechazado", errores: [`El producto se creó pero las imágenes fallaron: ${error instanceof Error ? error.message : "error"}`] });
@@ -144,4 +144,21 @@ export async function estadoRealPublicacion(empresaId: string, id: string): Prom
   const fila = await obtener(empresaId, id);
   if (!fila) return null;
   return consultarProducto(await obtenerCredenciales(empresaId, fila.cuentaFalabellaId), fila.sku);
+}
+
+// Vuelve a mandar las imágenes de algo ya creado (Image reemplaza las anteriores,
+// no duplica). Sirve cuando Falabella dice «Images Missing» o quedó sin fotos.
+export async function reenviarImagenes(empresaId: string, id: string): Promise<void> {
+  const fila = await obtener(empresaId, id);
+  if (!fila) throw new Error("No se encontró esa publicación.");
+  const imagenes = fila.borrador.imagenes.map(normalizarImagenUrl);
+  if (imagenes.length < 2) throw new Error("Falabella exige al menos 2 imágenes; este borrador tiene menos. Usa «Cargar / Reintentar», agrega fotos y vuelve a crearlo.");
+  if (!(await transicion(empresaId, id, "publicado", { estado: "imagenes", feedImagenesId: null, errores: [] }))) throw new Error("Solo se pueden reenviar las imágenes de algo ya publicado.");
+  try {
+    const feed = await enviarImagenes(await obtenerCredenciales(empresaId, fila.cuentaFalabellaId), fila.sku, imagenes);
+    await transicion(empresaId, id, "imagenes", { feedImagenesId: feed });
+  } catch (error) {
+    await transicion(empresaId, id, "imagenes", { estado: "rechazado", errores: [`Las imágenes no se pudieron reenviar: ${error instanceof Error ? error.message : "error"}`] });
+    throw error;
+  }
 }
