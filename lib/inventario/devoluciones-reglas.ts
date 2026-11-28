@@ -1,5 +1,10 @@
 // Productos → Devoluciones (28-nov) — piezas puras, sin base ni Next.
 
+// La bodega donde entran las devoluciones averiadas (se crea sola, sin
+// sumar a lo publicado en ML). Finanzas → Inventario valorizado la
+// muestra aparte, fuera del total de mercancía.
+export const NOMBRE_BODEGA_AVERIADOS = "Averiados";
+
 // Una devolución de ML que vale la pena avisar: su envío de vuelta va en
 // camino o ya fue entregado (todavía no se ha registrado en la bodega).
 export function devolucionPorLlegar(estado: string): boolean {

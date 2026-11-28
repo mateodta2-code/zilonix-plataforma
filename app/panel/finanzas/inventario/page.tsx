@@ -79,12 +79,21 @@ export default async function InventarioValorizadoPage({ searchParams }: { searc
             titulo="Total invertido"
             valor={dinero(totales.total)}
             detalle={[
-              "Bodegas propias y Full. Sin la mercancía en camino ni el inventario de terceros.",
+              "Bodegas propias y Full. Sin la mercancía en camino, la averiada ni el inventario de terceros.",
               ...(totales.skusSinCosto > 0 ? ["No incluye los SKU sin costo."] : []),
             ]}
           />
           <TarjetaKpi titulo="Bodegas propias" valor={dinero(totales.porUbicacion.bodegas)} />
           <TarjetaKpi titulo="Full de Mercado Libre" valor={dinero(totales.porUbicacion.full)} detalle={detalleFull} />
+          {/* 28-nov: lo averiado va aparte y fuera del total invertido. */}
+          <TarjetaKpi
+            titulo="Mercancía averiada"
+            valor={dinero(totales.porUbicacion.averiados)}
+            detalle={[
+              `${totales.unidadesAveriadas} ${totales.unidadesAveriadas === 1 ? "unidad" : "unidades"} en la bodega Averiados (devoluciones dañadas), a su costo.`,
+              "No suma al total invertido.",
+            ]}
+          />
           <TarjetaKpi
             titulo="Fulfillment Falabella"
             textoVacio="Sin datos todavía"
