@@ -109,11 +109,16 @@ export type ResultadoParseoCarga = {
   rechazo: string | null; // la carga entera no se procesa (ej. más de 1000 productos)
 };
 
-type Columna = "sku" | "nombre" | "costo" | "precio" | "stock" | "categoria" | "foto";
+export type Columna = "sku" | "nombre" | "costo" | "precio" | "stock" | "categoria" | "foto";
+// Orden canónico CON encabezado: el de la plantilla Excel
+// (lib/inventario/plantilla-carga-masiva.ts). Un test compara la fila
+// de encabezado de la plantilla con esta lista y con ALIAS, para que el
+// parser y la plantilla no se separen.
+export const COLUMNAS_PLANTILLA: readonly Columna[] = ["sku", "nombre", "costo", "precio", "stock", "categoria", "foto"];
 // Categoría y foto SOLO se leen con encabezado: el orden fijo sin
 // encabezado sigue siendo de 5 columnas (cargas viejas no cambian).
 const ORDEN_SIN_ENCABEZADO: Columna[] = ["sku", "nombre", "costo", "precio", "stock"];
-const ALIAS: Record<string, Columna> = {
+export const ALIAS: Record<string, Columna> = {
   sku: "sku",
   codigo: "sku",
   nombre: "nombre",

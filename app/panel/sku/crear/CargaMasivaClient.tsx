@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BarraCarga } from "@/components/marco/BarraCarga";
-import { Boton } from "@/components/marco/Boton";
+import { Boton, clasesBoton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { Chip } from "@/components/marco/Chip";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
@@ -182,6 +182,10 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
       <p className={styles.detalle}>
         Si usas coma como separador, escribe los montos sin separador de miles (2500 o 2500.50); con ; o tabulación puedes escribir 2.500,50.
       </p>
+      <p className={styles.detalle}>
+        ¿Prefieres Excel? Usa «Descargar plantilla»: trae las columnas en orden, dos filas de ejemplo y una hoja de Instrucciones. Borra las filas
+        de ejemplo (empiezan por «EJEMPLO — ») antes de subirla.
+      </p>
       <Campo etiqueta="Pegar líneas">
         <textarea
           name="texto"
@@ -212,6 +216,10 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
         <Boton type="submit" disabled={cargando}>
           {cargando ? "Revisando…" : "Ver vista previa"}
         </Boton>
+        {/* <a> normal (no Link): es una descarga, no una navegación. */}
+        <a href="/api/sku/plantilla-carga" download className={clasesBoton("secundario", true)}>
+          Descargar plantilla
+        </a>
         <Link href="/panel/sku/importar" className={styles.enlace}>
           ¿Solo tienes SKU, bodega y cantidad (sin costo ni precio)? Usa Importar CSV
         </Link>

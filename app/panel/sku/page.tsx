@@ -22,6 +22,7 @@ import { definirKitAction } from "./actions";
 import { crearProductoAction, editarProductoAction } from "./crear/actions";
 import { BotonSkuAleatorio } from "./crear/BotonSkuAleatorio";
 import { CargaMasivaClient } from "./crear/CargaMasivaClient";
+import { ComponentesKit } from "./ComponentesKit";
 import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { Chip } from "@/components/marco/Chip";
@@ -150,7 +151,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                 El código ya no se puede cambiar porque este SKU tiene movimientos de inventario. El nombre sí.
               </p>
             )}
-            {enEdicion.esKit && <p className={styles.detalle}>Los componentes del kit se cambian en «Definir kit», más abajo.</p>}
+            {enEdicion.esKit && <p className={styles.detalle}>Los componentes del kit se cambian en la tarjeta «Definir kit».</p>}
             <div className={styles.acciones}>
               <Boton type="submit">Guardar cambios</Boton>
               <BotonLink href={RUTA} variante="fantasma">
@@ -161,118 +162,107 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         </Tarjeta>
       )}
 
-      {!puedeCrear ? (
-        <p className={styles.detalle}>Tu rol puede ver los SKU, pero no crearlos.</p>
-      ) : (
+      {!puedeCrear && <p className={styles.detalle}>Tu rol puede ver los SKU, pero no crearlos.</p>}
+      {(puedeCrear || puedeModificar) && (
+        // Crear producto, Carga masiva y Definir kit en la misma grilla:
+        // tarjetas del mismo ancho (en celular, una columna).
         <div className={styles.columnas}>
-          <Tarjeta className={styles.tarjeta}>
-            <h2 className={styles.tituloSeccion}>Crear producto</h2>
-            <form action={crearProductoAction} className={styles.pila}>
-              <input type="hidden" name="operacionId" value={randomUUID()} />
-              <Campo etiqueta="Nombre">
-                <input name="nombre" required maxLength={LARGO_MAXIMO_NOMBRE} placeholder="Linterna recargable" className="zx-control" />
-              </Campo>
-              <Campo etiqueta="SKU (vacío = se genera)">
-                <div className={styles.campoSku}>
-                  <input name="sku" maxLength={LARGO_MAXIMO_CODIGO} placeholder="FULLIN0001 o tu propio código" className="zx-control" />
-                  <BotonSkuAleatorio />
-                </div>
-              </Campo>
-              <Campo etiqueta='Producto base (opcional — agrupa variantes, ej. "Camiseta")'>
-                <input name="nombreBase" maxLength={LARGO_MAXIMO_NOMBRE} className="zx-control" />
-              </Campo>
-              <div className={styles.filaForm}>
-                <Campo etiqueta="Costo inicial">
-                  <input name="costo" inputMode="decimal" placeholder="5.000" className="zx-control" />
-                </Campo>
-                <Campo etiqueta="Precio de venta">
-                  <input name="precioVenta" inputMode="decimal" placeholder="12.900" className="zx-control" />
-                </Campo>
-              </div>
-              <div className={styles.filaForm}>
-                <Campo etiqueta="Stock inicial">
-                  <input name="stockInicial" type="number" min={0} max={CANTIDAD_INICIAL_MAXIMA} step={1} defaultValue={0} className="zx-control" />
-                </Campo>
-                <Campo etiqueta="Bodega">
-                  {bodegas.length === 0 ? (
-                    <span className={styles.detalle}>
-                      Crea una bodega primero en <Link href="/panel/bodegas" className={styles.enlace}>/panel/bodegas</Link>
-                    </span>
-                  ) : (
-                    <select name="bodegaId" className="zx-control" defaultValue={principal}>
-                      {bodegas.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.nombre}
-                          {b.esPrincipal ? " (principal)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Campo>
-              </div>
-              <SelectCategoriaProducto />
-              <CampoFotoProducto />
-              <p className={styles.detalle}>La bodega solo se usa si el stock inicial es mayor que 0. Costo y precio vacíos = sin dato; 0 = cero real.</p>
-              <div className={styles.acciones}>
-                <Boton type="submit">Crear producto</Boton>
-              </div>
-            </form>
-          </Tarjeta>
+          {puedeCrear && (
+            <>
+              <Tarjeta className={styles.tarjeta}>
+                <h2 className={styles.tituloSeccion}>Crear producto</h2>
+                <form action={crearProductoAction} className={styles.pila}>
+                  <input type="hidden" name="operacionId" value={randomUUID()} />
+                  <Campo etiqueta="Nombre">
+                    <input name="nombre" required maxLength={LARGO_MAXIMO_NOMBRE} placeholder="Linterna recargable" className="zx-control" />
+                  </Campo>
+                  <Campo etiqueta="SKU (vacío = se genera)">
+                    <div className={styles.campoSku}>
+                      <input name="sku" maxLength={LARGO_MAXIMO_CODIGO} placeholder="FULLIN0001 o tu propio código" className="zx-control" />
+                      <BotonSkuAleatorio />
+                    </div>
+                  </Campo>
+                  <Campo etiqueta='Producto base (opcional — agrupa variantes, ej. "Camiseta")'>
+                    <input name="nombreBase" maxLength={LARGO_MAXIMO_NOMBRE} className="zx-control" />
+                  </Campo>
+                  <div className={styles.filaForm}>
+                    <Campo etiqueta="Costo inicial">
+                      <input name="costo" inputMode="decimal" placeholder="5.000" className="zx-control" />
+                    </Campo>
+                    <Campo etiqueta="Precio de venta">
+                      <input name="precioVenta" inputMode="decimal" placeholder="12.900" className="zx-control" />
+                    </Campo>
+                  </div>
+                  <div className={styles.filaForm}>
+                    <Campo etiqueta="Stock inicial">
+                      <input name="stockInicial" type="number" min={0} max={CANTIDAD_INICIAL_MAXIMA} step={1} defaultValue={0} className="zx-control" />
+                    </Campo>
+                    <Campo etiqueta="Bodega">
+                      {bodegas.length === 0 ? (
+                        <span className={styles.detalle}>
+                          Crea una bodega primero en <Link href="/panel/bodegas" className={styles.enlace}>/panel/bodegas</Link>
+                        </span>
+                      ) : (
+                        <select name="bodegaId" className="zx-control" defaultValue={principal}>
+                          {bodegas.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.nombre}
+                              {b.esPrincipal ? " (principal)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </Campo>
+                  </div>
+                  <SelectCategoriaProducto />
+                  <CampoFotoProducto />
+                  <p className={styles.detalle}>La bodega solo se usa si el stock inicial es mayor que 0. Costo y precio vacíos = sin dato; 0 = cero real.</p>
+                  <div className={styles.acciones}>
+                    <Boton type="submit">Crear producto</Boton>
+                  </div>
+                </form>
+              </Tarjeta>
 
-          <Tarjeta className={styles.tarjeta}>
-            <h2 className={styles.tituloSeccion}>Carga masiva</h2>
-            <CargaMasivaClient bodegas={bodegas.map((b) => ({ id: b.id, nombre: b.nombre, esPrincipal: b.esPrincipal }))} />
-          </Tarjeta>
-        </div>
-      )}
+              <Tarjeta className={styles.tarjeta}>
+                <h2 className={styles.tituloSeccion}>Carga masiva</h2>
+                <CargaMasivaClient bodegas={bodegas.map((b) => ({ id: b.id, nombre: b.nombre, esPrincipal: b.esPrincipal }))} />
+              </Tarjeta>
+            </>
+          )}
 
-      {puedeModificar && (
-        <Tarjeta className={styles.tarjeta}>
-          <h2 className={styles.tituloSeccion}>Definir kit</h2>
-          {catalogo.length < 2 || simples.length === 0 ? (
-            <p className={styles.detalle}>Para armar un kit necesitas al menos dos SKU: el del kit y uno simple como componente.</p>
-          ) : (
-            <form action={definirKitAction} className={styles.pila}>
-              <p className={styles.detalle}>
-                Elige el SKU que se vende como kit y qué SKU simples lo forman. Si ya era kit, sus componentes se reemplazan por estos. Un kit no tiene stock propio: su
-                disponible es cuántos se pueden armar.
-              </p>
-              <Campo etiqueta="SKU del kit">
-                <select name="skuKitId" required className="zx-control" defaultValue="">
-                  <option value="" disabled>
-                    Elige un SKU
-                  </option>
-                  {catalogo.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.codigo} — {s.nombre}
-                      {s.esKit ? " (ya es kit)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </Campo>
-              {Array.from({ length: LINEAS_KIT }, (_, i) => (
-                <div key={i} className={styles.filaForm}>
-                  <Campo etiqueta={`Componente ${i + 1}${i === 0 ? "" : " (opcional)"}`}>
-                    <select name={`sku_${i}`} required={i === 0} className="zx-control" defaultValue="">
-                      <option value="">—</option>
-                      {simples.map((s) => (
+          {puedeModificar && (
+            <Tarjeta className={styles.tarjeta}>
+              <h2 className={styles.tituloSeccion}>Definir kit</h2>
+              {catalogo.length < 2 || simples.length === 0 ? (
+                <p className={styles.detalle}>Para armar un kit necesitas al menos dos SKU: el del kit y uno simple como componente.</p>
+              ) : (
+                <form action={definirKitAction} className={styles.pila}>
+                  <p className={styles.detalle}>
+                    Elige el SKU que se vende como kit y los SKU simples que lo forman. Si ya era kit, sus componentes se reemplazan. Un kit no tiene stock
+                    propio: su disponible es cuántos se pueden armar.
+                  </p>
+                  <Campo etiqueta="SKU del kit">
+                    <select name="skuKitId" required className="zx-control" defaultValue="">
+                      <option value="" disabled>
+                        Elige un SKU
+                      </option>
+                      {catalogo.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.codigo} — {s.nombre}
+                          {s.esKit ? " (ya es kit)" : ""}
                         </option>
                       ))}
                     </select>
                   </Campo>
-                  <Campo etiqueta="Cantidad">
-                    <input name={`cantidad_${i}`} type="number" min={1} step={1} required={i === 0} defaultValue={i === 0 ? 1 : undefined} className="zx-control" />
-                  </Campo>
-                </div>
-              ))}
-              <div className={styles.acciones}>
-                <Boton type="submit">Guardar kit</Boton>
-              </div>
-            </form>
+                  <ComponentesKit simples={simples.map((s) => ({ id: s.id, codigo: s.codigo, nombre: s.nombre }))} maximo={LINEAS_KIT} />
+                  <div className={styles.acciones}>
+                    <Boton type="submit">Guardar kit</Boton>
+                  </div>
+                </form>
+              )}
+            </Tarjeta>
           )}
-        </Tarjeta>
+        </div>
       )}
 
       <h2 className={styles.tituloSeccion}>SKUs creados</h2>
