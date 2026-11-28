@@ -154,10 +154,16 @@ export function useHistorialFalabella(publicaciones: PublicacionFalabella[]) {
 
 export type EstadoHistorialFalabella = ReturnType<typeof useHistorialFalabella>;
 
-function chipEstado(estado: EstadoPublicacionFalabella) {
-  if (estado === "publicado") return <Chip estado="exito">✅ {ETIQUETA[estado]}</Chip>;
+// «Publicado» de Zilonix solo significa que los envíos terminaron bien. El chip
+// muestra el estado REAL de Falabella cuando ya se consultó: visible al público,
+// en revisión o rechazado por calidad.
+function chipEstado(estado: EstadoPublicacionFalabella, datos: ProductoFalabella | null) {
   if (estado === "rechazado") return <Chip estado="peligro">❌ {ETIQUETA[estado]}</Chip>;
-  return <Chip estado="aviso">{ETIQUETA[estado]}</Chip>;
+  if (estado !== "publicado") return <Chip estado="aviso">{ETIQUETA[estado]}</Chip>;
+  if (!datos) return <Chip estado="aviso">Creado · consultando…</Chip>;
+  if (datos.publicado) return <Chip estado="exito">✅ Publicado</Chip>;
+  if (datos.qcStatus === "rejected") return <Chip estado="peligro">❌ Rechazado por calidad</Chip>;
+  return <Chip estado="aviso">⏳ Creado · en revisión de Falabella</Chip>;
 }
 
 const ETIQUETA_QC: Record<string, string> = { approved: "aprobada", pending: "en revisión", rejected: "rechazada" };
@@ -196,7 +202,7 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas, onCargar }:
           {pesos(b.precioOferta)}
           <div style={{ fontSize: 12, opacity: 0.7 }}>normal {pesos(b.precioNormal)}</div>
         </CeldaTabla>
-        <CeldaTabla>{chipEstado(p.estado)}</CeldaTabla>
+        <CeldaTabla>{chipEstado(p.estado, datos)}</CeldaTabla>
         <CeldaTabla>
           <button
             type="button"
