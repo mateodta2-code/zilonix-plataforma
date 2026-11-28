@@ -181,7 +181,7 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
       )}
 
       <BotonLink href="/panel/sku" variante="fantasma" className={styles.volver}>
-        Volver a SKU
+        Volver a Crear producto (SKU)
       </BotonLink>
     </>
   );

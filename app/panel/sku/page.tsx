@@ -1,133 +1,279 @@
-import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { randomUUID } from "crypto";
 import Link from "next/link";
-import { listarEmpresasDeUsuario } from "@/lib/empresas";
-import { obtenerMiMembresia } from "@/lib/membresias";
-import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
-import { normalizarParametro, normalizarTextoBusqueda } from "@/lib/filtros-listado";
-import { listarPublicacionesSinSku, listarSkusFiltrados, TIPOS_SKU_FILTRO } from "@/lib/ml/sku";
+import { obtenerContextoPanel } from "@/lib/panel-contexto";
+import { tienePermiso } from "@/lib/roles";
+import { normalizarParametro, LARGO_MAXIMO_BUSQUEDA } from "@/lib/filtros-listado";
+import { mostrarMonto } from "@/lib/finanzas/montos";
+import { CANTIDAD_INICIAL_MAXIMA } from "@/lib/importar-csv-skus";
+import { listarBodegas } from "@/lib/inventario/bodegas";
+import {
+  fechaCreacionBogota,
+  LARGO_MAXIMO_CODIGO,
+  LARGO_MAXIMO_NOMBRE,
+  listarSkusCreados,
+  obtenerSkuParaEditar,
+  ORDENES_SKUS_CREADOS,
+  ordenSkusCreadosValido,
+} from "@/lib/inventario/crear-producto";
 import { stockPorBodegaDeSkus } from "@/lib/inventario/stock";
-import { crearSkuAction } from "./actions";
-import { Boton, BotonLink, clasesBoton } from "@/components/marco/Boton";
+import { listarPublicacionesSinSku, listarSkus, TIPOS_SKU_FILTRO } from "@/lib/ml/sku";
+import { definirKitAction } from "./actions";
+import { crearProductoAction, editarProductoAction } from "./crear/actions";
+import { BotonSkuAleatorio } from "./crear/BotonSkuAleatorio";
+import { CargaMasivaClient } from "./crear/CargaMasivaClient";
+import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { Chip } from "@/components/marco/Chip";
-import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
-import { Tarjeta } from "@/components/marco/Tarjeta";
-import styles from "./page.module.css";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
+import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
+import { Tarjeta } from "@/components/marco/Tarjeta";
+import { AvisosUrl } from "@/components/inventario/Avisos";
+import styles from "./crear/page.module.css";
+import estilosSku from "./page.module.css";
 
-type FiltrosNormalizados = { q?: string; estado?: string; orden?: string };
+const RUTA = "/panel/sku";
+// Mismo número que MAXIMO_COMPONENTES_KIT de ./actions.ts.
+const LINEAS_KIT = 6;
 
-const TAMANO_PAGINA_SKU = 25;
-
-// "Anterior"/"Siguiente" preservan el resto de los filtros de la URL y
-// solo cambian ?pagina= — mismo criterio que /panel/pedidos.
-function hrefConPagina(filtros: FiltrosNormalizados, pagina: number): string {
-  const params = new URLSearchParams();
-  if (filtros.q) params.set("q", filtros.q);
-  if (filtros.estado) params.set("estado", filtros.estado);
-  if (filtros.orden) params.set("orden", filtros.orden);
-  if (pagina > 1) params.set("pagina", String(pagina));
-  const qs = params.toString();
-  return qs ? `/panel/sku?${qs}` : "/panel/sku";
-}
-
-// Tarea 2.6 / issue "tabla completa de SKU" — "variantes" son SKUs
-// propios agrupados por nombreBase, no una tabla aparte (ver
-// db/schema.ts). Búsqueda, filtro por tipo (Kit/Simple — el único
-// campo categórico real de la tabla), orden y paginación de 25, todo
-// validado en lib/ml/sku.ts con lib/filtros-listado.ts (compartido con
-// Pedidos/Despachos) — esta página solo lee la URL y pinta el
-// resultado.
+// Pedido de Franky (28-nov, Refs #280) — «Crear producto (SKU)», el
+// ÚNICO módulo de SKU (primero en el menú de Productos). Junta lo de
+// #767 (alta con SKU aleatorio/manual, costo, precio, stock inicial,
+// edición y carga masiva) con lo útil del SKU viejo: producto base,
+// filtros Tipo/Orden, desglose Propia/Full/De terceros, aviso de
+// publicaciones sin SKU y «Definir kit» (definirKit de lib/ml/sku.ts).
+// Ver pide inventario.consultar; crear, inventario.crear; editar y
+// kits, inventario.modificar (también en cada acción).
 export default async function SkuPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const usuario = await obtenerOCrearUsuarioActual();
-  if (!usuario) redirect("/sign-in");
-
-  const propias = await listarEmpresasDeUsuario(usuario.id);
-  const empresaId = cookies().get("empresa_actual")?.value;
-  const empresa = propias.find((e) => e.id === empresaId) ?? propias[0];
-  if (!empresa) redirect("/crear-empresa");
-
+  const { usuario, activa, permisos, rolNombre } = await obtenerContextoPanel();
   try {
-    await requierePermiso(usuario.id, empresa.id, "inventario", "consultar");
+    await requierePermiso(usuario.id, activa.id, "inventario", "consultar");
   } catch (error) {
     if (!(error instanceof SinPermisoError)) throw error;
-    const miMembresia = await obtenerMiMembresia(usuario.id, empresa.id);
-    return <SinAcceso mensaje={`Tu rol (${miMembresia?.rolNombre ?? "sin rol"}) no tiene acceso a esta pantalla.`} />;
+    return <SinAcceso mensaje={`Tu rol (${rolNombre}) no tiene acceso a esta pantalla.`} />;
   }
+  const puedeCrear = tienePermiso(permisos, "inventario", "crear");
+  const puedeModificar = tienePermiso(permisos, "inventario", "modificar");
 
-  const filtros: FiltrosNormalizados = {
-    q: normalizarParametro(searchParams.q),
-    estado: normalizarParametro(searchParams.estado),
-    orden: normalizarParametro(searchParams.orden),
-  };
-  const [resultado, publicacionesSinSku] = await Promise.all([
-    listarSkusFiltrados(empresa.id, { busqueda: filtros.q, estado: filtros.estado, orden: filtros.orden, pagina: normalizarParametro(searchParams.pagina) }),
-    listarPublicacionesSinSku(empresa.id),
+  const q = (normalizarParametro(searchParams.q) ?? "").slice(0, LARGO_MAXIMO_BUSQUEDA);
+  const tipoPedido = normalizarParametro(searchParams.tipo) ?? "";
+  const tipo = TIPOS_SKU_FILTRO.some((t) => t.valor === tipoPedido) ? tipoPedido : "";
+  const orden = ordenSkusCreadosValido(normalizarParametro(searchParams.orden));
+  const editarId = normalizarParametro(searchParams.editar) ?? "";
+  const [bodegas, lista, enEdicion, publicacionesSinSku, catalogo] = await Promise.all([
+    puedeCrear ? listarBodegas(activa.id, { soloActivas: true }) : Promise.resolve([]),
+    listarSkusCreados(activa.id, { q, tipo, orden, pagina: normalizarParametro(searchParams.pagina) }),
+    puedeModificar && editarId ? obtenerSkuParaEditar(activa.id, editarId) : Promise.resolve(null),
+    listarPublicacionesSinSku(activa.id),
+    puedeModificar ? listarSkus(activa.id) : Promise.resolve([]),
   ]);
-  // Issue #280 — stock solo de los 25 SKU de esta página.
+  // Stock solo de los 25 SKU de esta página (nunca de toda la empresa).
   const stock = await stockPorBodegaDeSkus(
-    empresa.id,
-    resultado.skus.map((s) => s.id)
+    activa.id,
+    lista.filas.map((f) => f.id)
   );
-
-  // Un ?q= que queda vacío después de trim no cuenta como filtro: si
-  // no, con cero SKUs reales la pantalla diría "ninguno coincide" en
-  // vez de "todavía no has creado ningún SKU".
-  const hayFiltrosActivos = Boolean(normalizarTextoBusqueda(filtros.q) || filtros.estado || filtros.orden);
-  const desdeFila = (resultado.pagina - 1) * TAMANO_PAGINA_SKU + 1;
-  const hastaFila = Math.min(resultado.pagina * TAMANO_PAGINA_SKU, resultado.total);
+  const principal = bodegas.find((b) => b.esPrincipal)?.id ?? bodegas[0]?.id ?? "";
+  const hayFiltros = Boolean(q || tipo || orden !== "fecha_desc");
+  const enlacePagina = (pagina: number) =>
+    `${RUTA}?${new URLSearchParams({ ...(q ? { q } : {}), ...(tipo ? { tipo } : {}), ...(orden !== "fecha_desc" ? { orden } : {}), pagina: String(pagina) }).toString()}`;
+  const simples = catalogo.filter((s) => !s.esKit);
 
   return (
     <>
       <EncabezadoPagina
-        titulo="SKU"
-        descripcion='"De terceros" son tus bodegas de tipo tercero; el stock del panel de la bodega 3PL todavía no se suma acá.'
+        titulo="Crear producto (SKU)"
+        descripcion="Crea y edita tus productos (SKU, costo, precio y stock inicial), cárgalos en masa o por CSV, arma kits y enlaza tus publicaciones de Mercado Libre. El stock inicial entra al kardex como «Inventario inicial»."
         accion={
           <BotonLink href="/panel/publicar" variante="primario">
             Publicar en Mercado Libre
           </BotonLink>
         }
       />
+      <AvisosUrl searchParams={searchParams} />
 
       {publicacionesSinSku.length > 0 && (
-        <div className={styles.avisoSinVincular}>
+        <div className={estilosSku.avisoSinVincular}>
           {publicacionesSinSku.length} publicación(es) sin SKU todavía.{" "}
-          <Link href="/panel/sku/sin-vincular" className={styles.enlaceAviso}>
-            Enlazarlas
-          </Link>
+          {puedeModificar && (
+            <Link href="/panel/sku/sin-vincular" className={estilosSku.enlaceAviso}>
+              Enlazarlas
+            </Link>
+          )}
         </div>
       )}
 
-      <Tarjeta>
-        <form action={crearSkuAction} className={styles.form}>
-          <Campo etiqueta="Código">
-            <input name="codigo" id="sku-codigo" required className="zx-control" />
-          </Campo>
-          <Campo etiqueta="Nombre">
-            <input name="nombre" id="sku-nombre" required className="zx-control" />
-          </Campo>
-          <Campo etiqueta='Producto base (opcional — agrupa variantes, ej. "Camiseta")'>
-            <input name="nombreBase" id="sku-nombre-base" className="zx-control" />
-          </Campo>
-          <Boton type="submit" className={styles.botonCrear}>
-            Crear SKU
-          </Boton>
-        </form>
-      </Tarjeta>
+      {puedeModificar && (
+        <div className={estilosSku.accesos}>
+          <BotonLink href="/panel/sku/importar" variante="secundario" chico>
+            Importar CSV
+          </BotonLink>
+          <BotonLink href="/panel/sku/sin-vincular" variante="secundario" chico>
+            Publicaciones sin SKU
+          </BotonLink>
+        </div>
+      )}
 
-      <form method="get" className={styles.filtros}>
-        <Campo etiqueta="Buscar">
-          {/* Solo código o nombre: los únicos campos de texto libre
-              reales de la tabla skus. */}
-          <input type="search" name="q" defaultValue={filtros.q ?? ""} placeholder="Código o nombre" className={`zx-control ${styles.campoBusqueda}`} />
+      {enEdicion && (
+        <Tarjeta className={styles.tarjeta}>
+          <h2 className={styles.tituloSeccion}>
+            Editar {enEdicion.codigo}
+            {enEdicion.esKit ? " (kit)" : ""}
+          </h2>
+          <form action={editarProductoAction} className={styles.pila}>
+            <input type="hidden" name="skuId" value={enEdicion.id} />
+            <div className={styles.filaForm}>
+              <Campo etiqueta="Nombre">
+                <input name="nombre" required maxLength={LARGO_MAXIMO_NOMBRE} defaultValue={enEdicion.nombre} className="zx-control" />
+              </Campo>
+              <Campo etiqueta="Código (SKU)">
+                {enEdicion.tieneMovimientos ? (
+                  <input value={enEdicion.codigo} disabled className="zx-control" aria-describedby="codigo-bloqueado" readOnly />
+                ) : (
+                  <input name="codigo" required maxLength={LARGO_MAXIMO_CODIGO} defaultValue={enEdicion.codigo} className="zx-control" />
+                )}
+              </Campo>
+              <Campo etiqueta="Producto base (opcional)">
+                <input name="nombreBase" maxLength={LARGO_MAXIMO_NOMBRE} defaultValue={enEdicion.nombreBase ?? ""} className="zx-control" />
+              </Campo>
+            </div>
+            {enEdicion.tieneMovimientos && (
+              <p id="codigo-bloqueado" className={styles.detalle}>
+                El código ya no se puede cambiar porque este SKU tiene movimientos de inventario. El nombre sí.
+              </p>
+            )}
+            {enEdicion.esKit && <p className={styles.detalle}>Los componentes del kit se cambian en «Definir kit», más abajo.</p>}
+            <div className={styles.acciones}>
+              <Boton type="submit">Guardar cambios</Boton>
+              <BotonLink href={RUTA} variante="fantasma">
+                Cancelar
+              </BotonLink>
+            </div>
+          </form>
+        </Tarjeta>
+      )}
+
+      {!puedeCrear ? (
+        <p className={styles.detalle}>Tu rol puede ver los SKU, pero no crearlos.</p>
+      ) : (
+        <div className={styles.columnas}>
+          <Tarjeta className={styles.tarjeta}>
+            <h2 className={styles.tituloSeccion}>Crear producto</h2>
+            <form action={crearProductoAction} className={styles.pila}>
+              <input type="hidden" name="operacionId" value={randomUUID()} />
+              <Campo etiqueta="Nombre">
+                <input name="nombre" required maxLength={LARGO_MAXIMO_NOMBRE} placeholder="Linterna recargable" className="zx-control" />
+              </Campo>
+              <Campo etiqueta="SKU (vacío = se genera)">
+                <div className={styles.campoSku}>
+                  <input name="sku" maxLength={LARGO_MAXIMO_CODIGO} placeholder="FULLIN0001 o tu propio código" className="zx-control" />
+                  <BotonSkuAleatorio />
+                </div>
+              </Campo>
+              <Campo etiqueta='Producto base (opcional — agrupa variantes, ej. "Camiseta")'>
+                <input name="nombreBase" maxLength={LARGO_MAXIMO_NOMBRE} className="zx-control" />
+              </Campo>
+              <div className={styles.filaForm}>
+                <Campo etiqueta="Costo inicial">
+                  <input name="costo" inputMode="decimal" placeholder="5.000" className="zx-control" />
+                </Campo>
+                <Campo etiqueta="Precio de venta">
+                  <input name="precioVenta" inputMode="decimal" placeholder="12.900" className="zx-control" />
+                </Campo>
+              </div>
+              <div className={styles.filaForm}>
+                <Campo etiqueta="Stock inicial">
+                  <input name="stockInicial" type="number" min={0} max={CANTIDAD_INICIAL_MAXIMA} step={1} defaultValue={0} className="zx-control" />
+                </Campo>
+                <Campo etiqueta="Bodega">
+                  {bodegas.length === 0 ? (
+                    <span className={styles.detalle}>
+                      Crea una bodega primero en <Link href="/panel/bodegas" className={styles.enlace}>/panel/bodegas</Link>
+                    </span>
+                  ) : (
+                    <select name="bodegaId" className="zx-control" defaultValue={principal}>
+                      {bodegas.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.nombre}
+                          {b.esPrincipal ? " (principal)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Campo>
+              </div>
+              <p className={styles.detalle}>La bodega solo se usa si el stock inicial es mayor que 0. Costo y precio vacíos = sin dato; 0 = cero real.</p>
+              <div className={styles.acciones}>
+                <Boton type="submit">Crear producto</Boton>
+              </div>
+            </form>
+          </Tarjeta>
+
+          <Tarjeta className={styles.tarjeta}>
+            <h2 className={styles.tituloSeccion}>Carga masiva</h2>
+            <CargaMasivaClient bodegas={bodegas.map((b) => ({ id: b.id, nombre: b.nombre, esPrincipal: b.esPrincipal }))} />
+          </Tarjeta>
+        </div>
+      )}
+
+      {puedeModificar && (
+        <Tarjeta className={styles.tarjeta}>
+          <h2 className={styles.tituloSeccion}>Definir kit</h2>
+          {catalogo.length < 2 || simples.length === 0 ? (
+            <p className={styles.detalle}>Para armar un kit necesitas al menos dos SKU: el del kit y uno simple como componente.</p>
+          ) : (
+            <form action={definirKitAction} className={styles.pila}>
+              <p className={styles.detalle}>
+                Elige el SKU que se vende como kit y qué SKU simples lo forman. Si ya era kit, sus componentes se reemplazan por estos. Un kit no tiene stock propio: su
+                disponible es cuántos se pueden armar.
+              </p>
+              <Campo etiqueta="SKU del kit">
+                <select name="skuKitId" required className="zx-control" defaultValue="">
+                  <option value="" disabled>
+                    Elige un SKU
+                  </option>
+                  {catalogo.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.codigo} — {s.nombre}
+                      {s.esKit ? " (ya es kit)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+              {Array.from({ length: LINEAS_KIT }, (_, i) => (
+                <div key={i} className={styles.filaForm}>
+                  <Campo etiqueta={`Componente ${i + 1}${i === 0 ? "" : " (opcional)"}`}>
+                    <select name={`sku_${i}`} required={i === 0} className="zx-control" defaultValue="">
+                      <option value="">—</option>
+                      {simples.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.codigo} — {s.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </Campo>
+                  <Campo etiqueta="Cantidad">
+                    <input name={`cantidad_${i}`} type="number" min={1} step={1} required={i === 0} defaultValue={i === 0 ? 1 : undefined} className="zx-control" />
+                  </Campo>
+                </div>
+              ))}
+              <div className={styles.acciones}>
+                <Boton type="submit">Guardar kit</Boton>
+              </div>
+            </form>
+          )}
+        </Tarjeta>
+      )}
+
+      <h2 className={styles.tituloSeccion}>SKUs creados</h2>
+      <form method="get" action={RUTA} className={styles.filtros}>
+        <Campo etiqueta="Buscar por código o nombre">
+          <input type="search" name="q" defaultValue={q} maxLength={LARGO_MAXIMO_BUSQUEDA} className="zx-control" />
         </Campo>
         <Campo etiqueta="Tipo">
-          <select name="estado" defaultValue={filtros.estado ?? ""} className="zx-control">
+          <select name="tipo" defaultValue={tipo} className="zx-control">
             <option value="">Todos</option>
             {TIPOS_SKU_FILTRO.map((t) => (
               <option key={t.valor} value={t.valor}>
@@ -137,118 +283,108 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
           </select>
         </Campo>
         <Campo etiqueta="Ordenar por">
-          <select name="orden" defaultValue={filtros.orden ?? "codigo_asc"} className="zx-control">
-            <option value="codigo_asc">Código (A-Z)</option>
-            <option value="codigo_desc">Código (Z-A)</option>
-            <option value="nombre_asc">Nombre (A-Z)</option>
-            <option value="nombre_desc">Nombre (Z-A)</option>
+          <select name="orden" defaultValue={orden} className="zx-control">
+            {ORDENES_SKUS_CREADOS.map((o) => (
+              <option key={o.valor} value={o.valor}>
+                {o.etiqueta}
+              </option>
+            ))}
           </select>
         </Campo>
         <div className={styles.accionesFiltro}>
-          <Boton type="submit">
+          <Boton type="submit" variante="secundario">
             Filtrar
           </Boton>
-          {hayFiltrosActivos && (
-            <BotonLink href="/panel/sku" variante="fantasma">
-              Limpiar filtros
+          {hayFiltros && (
+            <BotonLink href={RUTA} variante="fantasma">
+              Limpiar
             </BotonLink>
           )}
         </div>
       </form>
 
-      {resultado.total === 0 ? (
-        <EstadoVacio>
-          {hayFiltrosActivos ? (
-            <span className={styles.vacioConAccion}>
-              Ningún SKU coincide con esos filtros.
-              <BotonLink href="/panel/sku" variante="fantasma">
-                Limpiar filtros
-              </BotonLink>
-            </span>
-          ) : (
-            "Todavía no has creado ningún SKU."
-          )}
-        </EstadoVacio>
+      {lista.filas.length === 0 ? (
+        <EstadoVacio>{q || tipo ? "Ningún SKU coincide con esos filtros." : "Todavía no has creado ningún SKU."}</EstadoVacio>
       ) : (
         <>
           <Tabla
+            scroll
             encabezados={[
+              "Fecha de creación",
               "Código",
               "Nombre",
               "Tipo",
+              { clave: "costo", contenido: "Costo", numerica: true },
+              { clave: "precio", contenido: "Precio de venta", numerica: true },
               { clave: "disponible", contenido: "Disponible", numerica: true },
               { clave: "propia", contenido: "Propia", numerica: true },
               { clave: "full", contenido: "Full", numerica: true },
               { clave: "terceros", contenido: "De terceros", numerica: true },
+              "",
             ]}
           >
-            {resultado.skus.map((sku) => {
-              const s = stock.get(sku.id);
+            {lista.filas.map((f) => {
+              const s = stock.get(f.id);
               // Un kit no tiene saldo propio por bodega: igual que en
               // /panel/inventario, sus columnas por tipo dicen "—".
-              const porTipo = (n: number | undefined) => (sku.esKit ? "—" : (n ?? 0));
+              const porTipo = (n: number | undefined) => (f.esKit ? "—" : (n ?? 0).toLocaleString("es-CO"));
               const conSaldo = s?.porBodega.filter((b) => b.disponible !== 0) ?? [];
               return (
-              <FilaTabla key={sku.id}>
-                <CeldaTabla>
-                  <strong><SkuCopiable sku={sku.codigo} /></strong>
-                </CeldaTabla>
-                <CeldaTabla>
-                  {sku.nombre}
-                  {sku.nombreBase && <span className={styles.detalleSku}> ({sku.nombreBase})</span>}
-                </CeldaTabla>
-                <CeldaTabla>{sku.esKit ? <Chip>Kit</Chip> : <Chip estado="neutro">Simple</Chip>}</CeldaTabla>
-                <CeldaTabla numerica>
-                  <strong className={styles.numero}>{s?.totalDisponible ?? 0}</strong>
-                  {sku.esKit ? (
-                    <div className={styles.detalleBodegas}>para armar</div>
-                  ) : (
-                    conSaldo.length > 0 && (
-                      <div className={styles.detalleBodegas}>
-                        {conSaldo.map((b) => `${b.nombre} ${b.disponible}`).join(" · ")}
-                      </div>
-                    )
-                  )}
-                </CeldaTabla>
-                <CeldaTabla numerica className={styles.numero}>{porTipo(s?.porTipo.propia)}</CeldaTabla>
-                <CeldaTabla numerica className={styles.numero}>{porTipo(s?.porTipo.fulfillment_ml)}</CeldaTabla>
-                <CeldaTabla numerica className={styles.numero}>{porTipo(s?.porTipo.tercero)}</CeldaTabla>
-              </FilaTabla>
+                <FilaTabla key={f.id}>
+                  <CeldaTabla>{fechaCreacionBogota(f.creadoTs)}</CeldaTabla>
+                  <CeldaTabla>
+                    <SkuCopiable sku={f.codigo} />
+                  </CeldaTabla>
+                  <CeldaTabla>
+                    {f.nombre}
+                    {f.nombreBase && <span className={estilosSku.detalleSku}> ({f.nombreBase})</span>}
+                  </CeldaTabla>
+                  <CeldaTabla>{f.esKit ? <Chip>Kit</Chip> : <Chip estado="neutro">Simple</Chip>}</CeldaTabla>
+                  <CeldaTabla numerica>{mostrarMonto(f.costo)}</CeldaTabla>
+                  <CeldaTabla numerica>{mostrarMonto(f.precioVenta)}</CeldaTabla>
+                  <CeldaTabla numerica>
+                    <strong className={estilosSku.numero}>{(s?.totalDisponible ?? 0).toLocaleString("es-CO")}</strong>
+                    {f.esKit ? (
+                      <div className={estilosSku.detalleBodegas}>para armar</div>
+                    ) : (
+                      conSaldo.length > 0 && (
+                        <div className={estilosSku.detalleBodegas}>{conSaldo.map((b) => `${b.nombre} ${b.disponible}`).join(" · ")}</div>
+                      )
+                    )}
+                  </CeldaTabla>
+                  <CeldaTabla numerica className={estilosSku.numero}>{porTipo(s?.porTipo.propia)}</CeldaTabla>
+                  <CeldaTabla numerica className={estilosSku.numero}>{porTipo(s?.porTipo.fulfillment_ml)}</CeldaTabla>
+                  <CeldaTabla numerica className={estilosSku.numero}>{porTipo(s?.porTipo.tercero)}</CeldaTabla>
+                  <CeldaTabla>
+                    {puedeModificar && (
+                      <BotonLink href={`${RUTA}?editar=${f.id}`} variante="secundario" chico>
+                        Editar
+                      </BotonLink>
+                    )}
+                  </CeldaTabla>
+                </FilaTabla>
               );
             })}
           </Tabla>
-
           <div className={styles.paginacion}>
-            <p className={styles.resumenPaginacion}>
-              Mostrando {desdeFila}–{hastaFila} de {resultado.total}
+            <p className={styles.detalle}>
+              {lista.total} SKU · página {lista.pagina} de {Math.max(1, lista.totalPaginas)}
             </p>
-            <div className={styles.botonesPaginacion}>
-              {resultado.pagina > 1 ? (
-                <BotonLink href={hrefConPagina(filtros, resultado.pagina - 1)} variante="secundario" chico>
+            <div className={styles.acciones}>
+              {lista.pagina > 1 && (
+                <BotonLink href={enlacePagina(lista.pagina - 1)} variante="fantasma" chico>
                   Anterior
                 </BotonLink>
-              ) : (
-                <span className={clasesBoton("secundario", true)} aria-disabled="true">
-                  Anterior
-                </span>
               )}
-              {resultado.pagina < resultado.totalPaginas ? (
-                <BotonLink href={hrefConPagina(filtros, resultado.pagina + 1)} variante="secundario" chico>
+              {lista.pagina < lista.totalPaginas && (
+                <BotonLink href={enlacePagina(lista.pagina + 1)} variante="fantasma" chico>
                   Siguiente
                 </BotonLink>
-              ) : (
-                <span className={clasesBoton("secundario", true)} aria-disabled="true">
-                  Siguiente
-                </span>
               )}
             </div>
           </div>
         </>
       )}
-
-      <BotonLink href="/panel" variante="fantasma" className={styles.volver}>
-        Volver al panel
-      </BotonLink>
     </>
   );
 }
