@@ -989,9 +989,30 @@ export const skus = pgTable(
     nombre: text("nombre").notNull(),
     nombreBase: text("nombre_base"), // agrupa variantes del mismo producto en la lista; vacío si no aplica
     esKit: boolean("es_kit").notNull().default(false),
+    // Issue #280 — categoría propia del producto (una de la lista fija
+    // de lib/inventario/categorias-foto-producto.ts) y foto propia. Las
+    // dos opcionales: un SKU creado por Registro de compras o importado
+    // de ML no las trae, y la foto de Inventario cae a la de la última
+    // venta (lib/inventario/ficha-producto.ts).
+    categoria: text("categoria"),
+    fotoUrl: text("foto_url"),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
+    // Lista fija: agregar una categoría = migración nueva. Valores sin
+    // tilde y en minúscula; la etiqueta con tilde vive solo en pantalla.
+    // Un test compara esta lista con CATEGORIAS_PRODUCTO.
+    categoriaValida: check(
+      "skus_categoria_valida",
+      sql`${t.categoria} is null or ${t.categoria} in ('hogar', 'salud', 'belleza', 'mascotas', 'moda', 'tecnologia', 'cocina', 'deportes', 'vehiculos', 'juguetes', 'herramientas', 'bienestar', 'calzado', 'otros')`
+    ),
+    // Solo https y con tope de largo: la regla fina de hosts (los que
+    // permite el CSP img-src) vive en validarFotoUrl, porque el CSP
+    // puede cambiar sin migración.
+    fotoUrlValida: check(
+      "skus_foto_url_valida",
+      sql`${t.fotoUrl} is null or (${t.fotoUrl} like 'https://%' and char_length(${t.fotoUrl}) <= 2000)`
+    ),
     // Un código de SKU tiene que ser único DENTRO de una empresa —
     // nunca entre empresas distintas, cada una arma su propio catálogo.
     codigoUnico: uniqueIndex("skus_empresa_codigo_unico").on(t.empresaId, t.codigo),
@@ -2059,6 +2080,10 @@ export const devolucionesInventario = pgTable(
     // Estado del envío de vuelta según ML («en camino», «entregado»…),
     // solo para mostrar; se refresca al volver a traer.
     estadoEnvioMl: text("estado_envio_ml"),
+    // Foto del producto (28-nov): la del ítem en ML al traer la devolución
+    // (la misma de Posventa) o, si no vino, la de la venta guardada. Solo
+    // https (se pinta como <img>).
+    imagenUrl: text("imagen_url"),
     // Vacío si la venta no tenía SKU: se elige al recibir.
     skuId: uuid("sku_id"),
     producto: text("producto").notNull(),
@@ -2099,6 +2124,7 @@ export const devolucionesInventario = pgTable(
     }).onDelete("cascade"),
     cantidadPositiva: check("devoluciones_inventario_cantidad_positiva", sql`${t.cantidad} > 0`),
     productoNoVacio: check("devoluciones_inventario_producto_no_vacio", sql`btrim(${t.producto}) <> '' and char_length(${t.producto}) <= 300`),
+    imagenHttps: check("devoluciones_inventario_imagen_https", sql`${t.imagenUrl} is null or (${t.imagenUrl} ~ '^https://' and char_length(${t.imagenUrl}) <= 500)`),
     tiendaOtraLargo: check("devoluciones_inventario_tienda_otra_largo", sql`${t.tiendaOtra} is null or char_length(${t.tiendaOtra}) between 1 and 60`),
     // Recibida = tiene estado del producto, bodega, SKU y fecha; si no, ninguno.
     recibidaCompleta: check(

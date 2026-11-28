@@ -15,6 +15,7 @@ import {
   numeroDeSkuAleatorio,
   validarCodigoManual,
 } from "@/lib/inventario/crear-producto";
+import { motivoFotoUrlInvalida, validarCategoria, validarFotoUrl } from "@/lib/inventario/categorias-foto-producto";
 
 // Issue #280 — carga masiva de «Crear producto (SKU)»: pegar texto
 // (sku;nombre;costo;precio;stock) o subir .csv/.xlsx. A diferencia de
@@ -80,6 +81,8 @@ export type FilaProductoCarga = {
   costo: string | null;
   precioVenta: string | null;
   stockInicial: number;
+  categoria: string | null; // valor de la lista (sin tilde) o null
+  fotoUrl: string | null; // link ya validado contra los hosts del CSP o null
 };
 
 export type ErrorLineaCarga = { numeroLinea: number; columna: string; mensaje: string };
@@ -92,6 +95,8 @@ export type LineaCarga = {
   costo: string;
   precio: string;
   stock: string;
+  categoria: string; // texto tal cual llegó
+  fotoUrl: string;
   fila: FilaProductoCarga | null;
   motivos: string[];
 };
@@ -104,7 +109,9 @@ export type ResultadoParseoCarga = {
   rechazo: string | null; // la carga entera no se procesa (ej. más de 1000 productos)
 };
 
-type Columna = "sku" | "nombre" | "costo" | "precio" | "stock";
+type Columna = "sku" | "nombre" | "costo" | "precio" | "stock" | "categoria" | "foto";
+// Categoría y foto SOLO se leen con encabezado: el orden fijo sin
+// encabezado sigue siendo de 5 columnas (cargas viejas no cambian).
 const ORDEN_SIN_ENCABEZADO: Columna[] = ["sku", "nombre", "costo", "precio", "stock"];
 const ALIAS: Record<string, Columna> = {
   sku: "sku",
@@ -118,6 +125,13 @@ const ALIAS: Record<string, Columna> = {
   stock_inicial: "stock",
   cantidad: "stock",
   cantidad_inicial: "stock",
+  categoria: "categoria", // también «categoría» (normalizarEncabezado quita la tilde)
+  categoria_producto: "categoria",
+  foto: "foto",
+  foto_url: "foto",
+  imagen: "foto",
+  link_foto: "foto",
+  url_foto: "foto",
 };
 
 function textoCelda(celda: Celda | undefined): string {
@@ -228,9 +242,26 @@ export function parsearCargaMasivaProductos(entrada: FilaArchivo[]): ResultadoPa
     const stock = leerStock(celda(f, "stock"));
     if (!stock.ok) error("stock", stock.mensaje);
 
+    // Celda vacía = sin categoría / sin foto. Un link de un sitio que el
+    // CSP no deja mostrar (Drive, Dropbox…) es error de ESA línea.
+    const categoriaTexto = textoCelda(celda(f, "categoria"));
+    let categoria: string | null = null;
+    try {
+      categoria = validarCategoria(categoriaTexto);
+    } catch (e) {
+      error("categoria", (e as Error).message);
+    }
+    const fotoTexto = textoCelda(celda(f, "foto"));
+    let fotoUrl: string | null = null;
+    try {
+      fotoUrl = validarFotoUrl(fotoTexto);
+    } catch (e) {
+      error("foto", `Foto: ${(e as Error).message}`);
+    }
+
     const fila: FilaProductoCarga | null =
       motivos.length === 0
-        ? { numeroLinea: f.numeroFila, codigo, nombre, costo: montos.costo, precioVenta: montos.precio, stockInicial: stock.ok ? stock.valor : 0 }
+        ? { numeroLinea: f.numeroFila, codigo, nombre, costo: montos.costo, precioVenta: montos.precio, stockInicial: stock.ok ? stock.valor : 0, categoria, fotoUrl }
         : null;
     lineas.push({
       numeroLinea: f.numeroFila,
@@ -239,6 +270,8 @@ export function parsearCargaMasivaProductos(entrada: FilaArchivo[]): ResultadoPa
       costo: textoCelda(celda(f, "costo")),
       precio: textoCelda(celda(f, "precio")),
       stock: textoCelda(celda(f, "stock")),
+      categoria: categoriaTexto,
+      fotoUrl: fotoTexto,
       fila,
       motivos,
     });
@@ -257,6 +290,8 @@ export type LineaVistaCarga = {
   costo: string | null; // monto ya leído (válidas) o el texto original (con error)
   precio: string | null;
   stock: string;
+  categoria: string | null; // valor de la lista (válidas) o el texto original (con error)
+  fotoUrl: string | null; // solo si el link es válido: la vista previa nunca pinta un link malo
   estado: "nuevo" | "error";
   motivos: string[];
 };
@@ -329,8 +364,8 @@ function armarVista(parseo: ResultadoParseoCarga, resueltas: FilaResuelta[], mot
     const r = porLinea.get(l.numeroLinea);
     const motivos = [...l.motivos, ...(motivosExtra.get(l.numeroLinea) ?? [])];
     return r && motivos.length === 0
-      ? { numeroLinea: l.numeroLinea, codigo: r.codigoFinal, automatico: r.automatico, nombre: r.nombre, costo: r.costo, precio: r.precioVenta, stock: String(r.stockInicial), estado: "nuevo", motivos: [] }
-      : { numeroLinea: l.numeroLinea, codigo: l.sku, automatico: !l.sku, nombre: l.nombre, costo: l.costo || null, precio: l.precio || null, stock: l.stock, estado: "error", motivos };
+      ? { numeroLinea: l.numeroLinea, codigo: r.codigoFinal, automatico: r.automatico, nombre: r.nombre, costo: r.costo, precio: r.precioVenta, stock: String(r.stockInicial), categoria: r.categoria, fotoUrl: r.fotoUrl, estado: "nuevo", motivos: [] }
+      : { numeroLinea: l.numeroLinea, codigo: l.sku, automatico: !l.sku, nombre: l.nombre, costo: l.costo || null, precio: l.precio || null, stock: l.stock, categoria: l.categoria || null, fotoUrl: l.fotoUrl && motivoFotoUrlInvalida(l.fotoUrl) === null ? l.fotoUrl : null, estado: "error", motivos };
   });
   return {
     lineas,
@@ -407,6 +442,8 @@ export async function confirmarCargaMasivaProductos(
             precioVenta: r.precioVenta,
             stockInicial: r.stockInicial,
             bodegaId: r.stockInicial > 0 ? bodegaId : null,
+            categoria: r.categoria,
+            fotoUrl: r.fotoUrl,
             operacionId: `${cargaId}:${r.numeroLinea}`,
           });
           unidades += r.stockInicial;

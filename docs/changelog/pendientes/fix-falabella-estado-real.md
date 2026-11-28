@@ -1,0 +1,1 @@
+- Falabella: el estado del historial refleja el estado real (visible, en revisión o rechazado por calidad), no solo que los envíos terminaron.

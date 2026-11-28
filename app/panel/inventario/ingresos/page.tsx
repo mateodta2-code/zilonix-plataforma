@@ -41,7 +41,7 @@ export default async function IngresosPage({ searchParams }: { searchParams: Rec
         <div className={styles.avisoSinVincular}>
           Necesitas al menos una bodega activa y un SKU (que no sea kit).{" "}
           <Link href={lista.length === 0 ? "/panel/bodegas" : "/panel/sku"} className={styles.enlaceAviso}>
-            {lista.length === 0 ? "Crear bodega" : "Crear SKU"}
+            {lista.length === 0 ? "Crear bodega" : "Crear producto (SKU)"}
           </Link>
         </div>
       ) : (

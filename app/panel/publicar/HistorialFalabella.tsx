@@ -6,7 +6,7 @@ import { Boton } from "@/components/marco/Boton";
 import { Chip } from "@/components/marco/Chip";
 import { CeldaTabla, FilaTabla } from "@/components/marco/Tabla";
 import type { BorradorFalabella, EstadoPublicacionFalabella } from "@/lib/falabella/publicar-reglas";
-import { aprobarFalabellaAction, atributosFalabellaAction, avanzarFalabellaAction, corregirFalabellaAction, descartarFalabellaAction, estadoRealFalabellaAction } from "./falabella-actions";
+import { aprobarFalabellaAction, atributosFalabellaAction, avanzarFalabellaAction, corregirFalabellaAction, descartarFalabellaAction, estadoRealFalabellaAction, reenviarImagenesFalabellaAction } from "./falabella-actions";
 import { camposAcorregir, traducirErrorFalabella } from "@/lib/falabella/errores";
 import type { ProductoFalabella } from "@/lib/falabella/producto";
 import { formatearFechaBogota } from "./formulario-logica";
@@ -38,7 +38,7 @@ const SEGUNDOS_ENTRE_CONSULTAS = 20;
 // Cuántas filas publicadas se consultan solas al abrir la página para tener su link.
 const MAX_LINKS_AUTOMATICOS = 5;
 
-export type RealFalabella = ProductoFalabella | "no_encontrado" | "error" | "cargando";
+export type RealFalabella = ProductoFalabella | "no_encontrado" | { error: string } | "cargando";
 
 // Rechazo por campos faltantes o inválidos: se muestran esos mismos campos
 // (con la lista de opciones cuando la categoría la define) para llenarlos y
@@ -117,7 +117,7 @@ export function useHistorialFalabella(publicaciones: PublicacionFalabella[]) {
   async function cargarReal(id: string) {
     setReal((r) => ({ ...r, [id]: "cargando" }));
     const r = await estadoRealFalabellaAction(id);
-    setReal((x) => ({ ...x, [id]: r.ok ? (r.datos ?? "no_encontrado") : "error" }));
+    setReal((x) => ({ ...x, [id]: r.ok ? (r.datos ?? "no_encontrado") : { error: r.error } }));
   }
 
   // Los publicados más recientes traen su link solos (pocas llamadas de solo lectura).
@@ -154,20 +154,26 @@ export function useHistorialFalabella(publicaciones: PublicacionFalabella[]) {
 
 export type EstadoHistorialFalabella = ReturnType<typeof useHistorialFalabella>;
 
-function chipEstado(estado: EstadoPublicacionFalabella) {
-  if (estado === "publicado") return <Chip estado="exito">✅ {ETIQUETA[estado]}</Chip>;
+// «Publicado» de Zilonix solo significa que los envíos terminaron bien. El chip
+// muestra el estado REAL de Falabella cuando ya se consultó: visible al público,
+// en revisión o rechazado por calidad.
+function chipEstado(estado: EstadoPublicacionFalabella, datos: ProductoFalabella | null) {
   if (estado === "rechazado") return <Chip estado="peligro">❌ {ETIQUETA[estado]}</Chip>;
-  return <Chip estado="aviso">{ETIQUETA[estado]}</Chip>;
+  if (estado !== "publicado") return <Chip estado="aviso">{ETIQUETA[estado]}</Chip>;
+  if (!datos) return <Chip estado="aviso">Creado · consultando…</Chip>;
+  if (datos.publicado) return <Chip estado="exito">✅ Publicado</Chip>;
+  if (datos.qcStatus === "rejected") return <Chip estado="peligro">❌ Rechazado por calidad</Chip>;
+  return <Chip estado="aviso">⏳ Creado · en revisión de Falabella</Chip>;
 }
 
 const ETIQUETA_QC: Record<string, string> = { approved: "aprobada", pending: "en revisión", rejected: "rechazada" };
 
 // Una publicación de Falabella como fila de la MISMA tabla del historial de
 // Mercado Libre (Título, Precio, Estado, ver detalle, Fecha, Acciones).
-export function FilaFalabella({ p, h, expandido, onToggle, columnas }: { p: PublicacionFalabella; h: EstadoHistorialFalabella; expandido: boolean; onToggle: () => void; columnas: number }) {
+export function FilaFalabella({ p, h, expandido, onToggle, columnas, onCargar }: { p: PublicacionFalabella; h: EstadoHistorialFalabella; expandido: boolean; onToggle: () => void; columnas: number; onCargar: (modo: "reintentar" | "duplicar") => void }) {
   const b = p.borrador;
   const r = h.real[p.id];
-  const datos = r && typeof r === "object" ? r : null;
+  const datos = r && typeof r === "object" && !("error" in r) ? r : null;
   const enProceso = p.estado === "creando" || p.estado === "imagenes";
 
   // Al abrir el detalle de algo ya creado, se trae su estado real.
@@ -196,7 +202,7 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas }: { p: Publ
           {pesos(b.precioOferta)}
           <div style={{ fontSize: 12, opacity: 0.7 }}>normal {pesos(b.precioNormal)}</div>
         </CeldaTabla>
-        <CeldaTabla>{chipEstado(p.estado)}</CeldaTabla>
+        <CeldaTabla>{chipEstado(p.estado, datos)}</CeldaTabla>
         <CeldaTabla>
           <button
             type="button"
@@ -214,6 +220,16 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas }: { p: Publ
               <Boton type="button" variante="primario" disabled={h.pendiente || b.problemas.length > 0} onClick={() => h.aprobar(p.id)}>
                 Aprobar y crear en Falabella
               </Boton>
+            )}
+            {!enProceso && (
+              <>
+                <Boton type="button" variante="primario" onClick={() => onCargar("reintentar")}>
+                  Cargar / Reintentar
+                </Boton>
+                <Boton type="button" variante="primario" onClick={() => onCargar("duplicar")}>
+                  Duplicar
+                </Boton>
+              </>
             )}
             {datos?.url && (
               <a href={datos.url} target="_blank" rel="noreferrer">
@@ -251,8 +267,8 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas }: { p: Publ
                 <strong>Estado real en Falabella: </strong>
                 {r === "cargando" || !r ? (
                   "consultando…"
-                ) : r === "error" ? (
-                  "no se pudo consultar ahora."
+                ) : typeof r === "object" && "error" in r ? (
+                  `no se pudo consultar: ${r.error}`
                 ) : r === "no_encontrado" ? (
                   "Falabella todavía no lo muestra (puede tardar unos minutos en aparecer)."
                 ) : (
@@ -262,10 +278,17 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas }: { p: Publ
                     {datos?.stock != null && <> · stock {datos.stock}</>}
                     {datos?.precio != null && <> · precio {pesos(datos.precio)}</>}
                     {datos?.precioOferta ? <> · oferta {pesos(datos.precioOferta)}</> : null}{" "}
-                    {datos?.url && (
+                    {datos?.url ? (
                       <a href={datos.url} target="_blank" rel="noreferrer">
                         Ver publicación ↗
                       </a>
+                    ) : (
+                      <>
+                        Falabella aún no da el link público: el producto sigue en revisión de contenido y no está visible.{" "}
+                        <a href="https://sellercenter.falabella.com/product" target="_blank" rel="noreferrer">
+                          Abrirlo en Seller Center ↗
+                        </a>
+                      </>
                     )}
                   </>
                 )}{" "}
@@ -274,6 +297,29 @@ export function FilaFalabella({ p, h, expandido, onToggle, columnas }: { p: Publ
                 </button>
               </div>
             )}
+            <p style={{ fontSize: 12, margin: "4px 0" }}>
+              Imágenes enviadas:{" "}
+              {b.imagenes.map((u, i) => (
+                <a key={u} href={u} target="_blank" rel="noreferrer" style={{ marginRight: 6 }}>
+                  {i === 0 ? "portada" : i + 1}
+                </a>
+              ))}
+              {p.estado === "publicado" && (
+                <Boton
+                  type="button"
+                  variante="secundario"
+                  disabled={h.pendiente}
+                  onClick={async () => {
+                    h.setMensaje(null);
+                    const r = await reenviarImagenesFalabellaAction(p.id);
+                    if (!r.ok) h.setMensaje(r.error);
+                    h.refrescar();
+                  }}
+                >
+                  Reenviar imágenes a Falabella
+                </Boton>
+              )}
+            </p>
             {b.avisos.map((a) => (
               <p key={a} style={{ fontSize: 12, margin: "2px 0" }}>
                 Aviso: {a}

@@ -1,5 +1,5 @@
 {
-  "id": "10fe4b8f-1675-4b52-a632-a944422d7845",
+  "id": "14f37c35-7290-4980-b6ae-b1574216278b",
   "prevId": "6be28a6e-20f7-4ab0-9049-68c393ea6037",
   "version": "7",
   "dialect": "postgresql",
@@ -2753,6 +2753,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "imagen_url": {
+          "name": "imagen_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sku_id": {
           "name": "sku_id",
           "type": "uuid",
@@ -2976,6 +2982,10 @@
           "name": "devoluciones_inventario_producto_no_vacio",
           "value": "btrim(\"devoluciones_inventario\".\"producto\") <> '' and char_length(\"devoluciones_inventario\".\"producto\") <= 300"
         },
+        "devoluciones_inventario_imagen_https": {
+          "name": "devoluciones_inventario_imagen_https",
+          "value": "\"devoluciones_inventario\".\"imagen_url\" is null or (\"devoluciones_inventario\".\"imagen_url\" ~ '^https://' and char_length(\"devoluciones_inventario\".\"imagen_url\") <= 500)"
+        },
         "devoluciones_inventario_tienda_otra_largo": {
           "name": "devoluciones_inventario_tienda_otra_largo",
           "value": "\"devoluciones_inventario\".\"tienda_otra\" is null or char_length(\"devoluciones_inventario\".\"tienda_otra\") between 1 and 60"
@@ -3139,13 +3149,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "por_pagar_ventas_desde": {
-          "name": "por_pagar_ventas_desde",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {},
@@ -6707,174 +6710,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.pagos_terceros_ventas": {
-      "name": "pagos_terceros_ventas",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "empresa_id": {
-          "name": "empresa_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tercero_id": {
-          "name": "tercero_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "periodo_desde": {
-          "name": "periodo_desde",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "periodo_hasta": {
-          "name": "periodo_hasta",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "moneda": {
-          "name": "moneda",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "monto": {
-          "name": "monto",
-          "type": "numeric(14, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fecha_pago": {
-          "name": "fecha_pago",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "medio_pago": {
-          "name": "medio_pago",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_ts": {
-          "name": "creado_ts",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "creado_por": {
-          "name": "creado_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "pagos_terceros_ventas_empresa_tercero_periodo_idx": {
-          "name": "pagos_terceros_ventas_empresa_tercero_periodo_idx",
-          "columns": [
-            {
-              "expression": "empresa_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tercero_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "periodo_desde",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "pagos_terceros_ventas_empresa_id_empresas_id_fk": {
-          "name": "pagos_terceros_ventas_empresa_id_empresas_id_fk",
-          "tableFrom": "pagos_terceros_ventas",
-          "tableTo": "empresas",
-          "columnsFrom": [
-            "empresa_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "pagos_terceros_ventas_creado_por_usuarios_id_fk": {
-          "name": "pagos_terceros_ventas_creado_por_usuarios_id_fk",
-          "tableFrom": "pagos_terceros_ventas",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "creado_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "pagos_terceros_ventas_tercero_misma_empresa_fk": {
-          "name": "pagos_terceros_ventas_tercero_misma_empresa_fk",
-          "tableFrom": "pagos_terceros_ventas",
-          "tableTo": "terceros",
-          "columnsFrom": [
-            "empresa_id",
-            "tercero_id"
-          ],
-          "columnsTo": [
-            "empresa_id",
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "pagos_terceros_ventas_periodo_valido": {
-          "name": "pagos_terceros_ventas_periodo_valido",
-          "value": "\"pagos_terceros_ventas\".\"periodo_hasta\" >= \"pagos_terceros_ventas\".\"periodo_desde\""
-        },
-        "pagos_terceros_ventas_monto_positivo": {
-          "name": "pagos_terceros_ventas_monto_positivo",
-          "value": "\"pagos_terceros_ventas\".\"monto\" > 0"
-        },
-        "pagos_terceros_ventas_moneda_iso": {
-          "name": "pagos_terceros_ventas_moneda_iso",
-          "value": "\"pagos_terceros_ventas\".\"moneda\" ~ '^[A-Z]{3}$'"
-        },
-        "pagos_terceros_ventas_medio_pago_largo": {
-          "name": "pagos_terceros_ventas_medio_pago_largo",
-          "value": "\"pagos_terceros_ventas\".\"medio_pago\" is null or char_length(\"pagos_terceros_ventas\".\"medio_pago\") between 1 and 60"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.pedido_eventos": {
       "name": "pedido_eventos",
       "schema": "",
@@ -7622,18 +7457,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "empaque_tercero_id": {
-          "name": "empaque_tercero_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "envio_tercero_id": {
-          "name": "envio_tercero_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "estado_costeo": {
           "name": "estado_costeo",
           "type": "estado_costeo",
@@ -7789,36 +7612,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "pedidos_finanzas_empaque_tercero_misma_empresa_fk": {
-          "name": "pedidos_finanzas_empaque_tercero_misma_empresa_fk",
-          "tableFrom": "pedidos_finanzas",
-          "tableTo": "terceros",
-          "columnsFrom": [
-            "empresa_id",
-            "empaque_tercero_id"
-          ],
-          "columnsTo": [
-            "empresa_id",
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "pedidos_finanzas_envio_tercero_misma_empresa_fk": {
-          "name": "pedidos_finanzas_envio_tercero_misma_empresa_fk",
-          "tableFrom": "pedidos_finanzas",
-          "tableTo": "terceros",
-          "columnsFrom": [
-            "empresa_id",
-            "envio_tercero_id"
-          ],
-          "columnsTo": [
-            "empresa_id",
-            "id"
-          ],
-          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },

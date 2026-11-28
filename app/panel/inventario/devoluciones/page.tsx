@@ -17,6 +17,8 @@ import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { AvisosUrl } from "@/components/inventario/Avisos";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
+import { FotoInventario } from "@/components/inventario/FotoInventario";
+import { urlFotoGrandeMl } from "@/lib/ml/imagen-ml";
 import styles from "../inventario.module.css";
 
 // Productos → Devoluciones (28-nov) — lo que pidió el usuario: fecha, SKU,
@@ -150,7 +152,15 @@ export default async function DevolucionesInventarioPage({ searchParams }: { sea
                 <CeldaTabla>{fechaCorta(f.fecha)}</CeldaTabla>
                 <CeldaTabla>{f.skuCodigo ? <SkuCopiable sku={f.skuCodigo} /> : <Chip estado="aviso">sin SKU</Chip>}</CeldaTabla>
                 <CeldaTabla>
-                  <div style={{ minWidth: 200, maxWidth: 320, whiteSpace: "normal" }}>{f.producto}</div>
+                  {/* 28-nov: con la foto de la venta, como Posventa e Inventario. */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 240, maxWidth: 360 }}>
+                    {f.imagenUrl && /^https:\/\//.test(f.imagenUrl) ? (
+                      <FotoInventario src={f.imagenUrl} srcAmpliada={urlFotoGrandeMl(f.imagenUrl)} alt={f.producto} claseMiniatura={styles.miniatura} />
+                    ) : (
+                      <div className={`${styles.miniatura} ${styles.miniaturaVacia} ${styles.detalle}`}>Sin foto</div>
+                    )}
+                    <span style={{ whiteSpace: "normal" }}>{f.producto}</span>
+                  </div>
                 </CeldaTabla>
                 <CeldaTabla className={styles.numero}>{f.cantidad}</CeldaTabla>
                 <CeldaTabla>

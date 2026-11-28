@@ -11,7 +11,7 @@ import type { VentaMl } from "../lib/finanzas/venta-ml";
 import { crearTercero } from "../lib/terceros";
 import { crearEmpresaConPermisos } from "../lib/test-utils/empresa-con-permiso";
 
-// Por pagar automático (28-nov, migración 0062) contra Postgres real con
+// Por pagar automático (28-nov, migración 0064) contra Postgres real con
 // app_user: las ventas despachadas le deben a los terceros habituales
 // por periodo, «Marcar pagado» registra el pago, y una empresa nunca ve
 // ni paga lo de otra.
@@ -74,7 +74,7 @@ async function empresaConHabituales(nombre: string) {
   return { ...e, cuentaMlId, empaquesId: empaques.id, agenciaId: agencia.id };
 }
 
-describe("por pagar automático desde las ventas (migración 0062)", () => {
+describe("por pagar automático desde las ventas (migración 0064)", () => {
   let a: Awaited<ReturnType<typeof empresaConHabituales>>;
 
   beforeAll(async () => {

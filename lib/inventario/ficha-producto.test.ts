@@ -22,6 +22,8 @@ describe("ficha de producto del inventario", () => {
     );
     expect(fichas.get("s1")).toEqual({
       fotoUrl: "https://http2.mlstatic.com/foto-I.jpg",
+      fotoPropiaUrl: null,
+      categoria: null,
       costo: "1500.00",
       precioVenta: "3000.00",
       proveedorNombre: "Proveedor Uno",
@@ -30,7 +32,7 @@ describe("ficha de producto del inventario", () => {
 
   it("un código inválido se salta sin romper: queda con todo en null", () => {
     const fichas = armarFichas([{ id: "s1", codigo: "   " }], [{ skuCodigo: "AB-1", costo: "1.00", precioVenta: null, proveedorNombre: null }], []);
-    expect(fichas.get("s1")).toEqual({ fotoUrl: null, costo: null, precioVenta: null, proveedorNombre: null });
+    expect(fichas.get("s1")).toEqual({ fotoUrl: null, fotoPropiaUrl: null, categoria: null, costo: null, precioVenta: null, proveedorNombre: null });
   });
 
   it('un costo "0.00" se conserva (es un $0 real, no "sin dato")', () => {
@@ -42,7 +44,7 @@ describe("ficha de producto del inventario", () => {
   it("un SKU sin datos sale igual en el Map, con todo en null", () => {
     const fichas = armarFichas([{ id: "s1", codigo: "AB-1" }, { id: "s2", codigo: "SIN-DATOS" }], [{ skuCodigo: "AB-1", costo: "1.00", precioVenta: null, proveedorNombre: null }], []);
     expect(fichas.size).toBe(2);
-    expect(fichas.get("s2")).toEqual({ fotoUrl: null, costo: null, precioVenta: null, proveedorNombre: null });
+    expect(fichas.get("s2")).toEqual({ fotoUrl: null, fotoPropiaUrl: null, categoria: null, costo: null, precioVenta: null, proveedorNombre: null });
   });
 
   it("con varias fotos del mismo código, se queda con la primera (la más reciente)", () => {
@@ -55,5 +57,36 @@ describe("ficha de producto del inventario", () => {
       ]
     );
     expect(fichas.get("s1")?.fotoUrl).toBe("https://nueva-I.jpg");
+  });
+
+  it("la foto propia gana a la de la última venta", () => {
+    const fichas = armarFichas(
+      [{ id: "s1", codigo: "AB-1", fotoUrl: "https://res.cloudinary.com/x/image/upload/propia.jpg", categoria: "hogar" }],
+      [],
+      [{ skuCodigo: "AB-1", imagenUrl: "https://http2.mlstatic.com/venta-I.jpg" }]
+    );
+    expect(fichas.get("s1")).toMatchObject({
+      fotoUrl: "https://res.cloudinary.com/x/image/upload/propia.jpg",
+      fotoPropiaUrl: "https://res.cloudinary.com/x/image/upload/propia.jpg",
+      categoria: "hogar",
+    });
+  });
+
+  it("sin foto propia (null o vacía) sale la de la venta; sin ninguna, null", () => {
+    const fichas = armarFichas(
+      [
+        { id: "s1", codigo: "AB-1", fotoUrl: null },
+        { id: "s2", codigo: "AB-2", fotoUrl: "" },
+        { id: "s3", codigo: "AB-3" },
+      ],
+      [],
+      [
+        { skuCodigo: "AB-1", imagenUrl: "https://http2.mlstatic.com/venta1-I.jpg" },
+        { skuCodigo: "AB-2", imagenUrl: "https://http2.mlstatic.com/venta2-I.jpg" },
+      ]
+    );
+    expect(fichas.get("s1")?.fotoUrl).toBe("https://http2.mlstatic.com/venta1-I.jpg");
+    expect(fichas.get("s2")?.fotoUrl).toBe("https://http2.mlstatic.com/venta2-I.jpg");
+    expect(fichas.get("s3")).toMatchObject({ fotoUrl: null, fotoPropiaUrl: null, categoria: null });
   });
 });

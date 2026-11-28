@@ -9,12 +9,14 @@ import {
   fechaCreacionBogota,
   formatearSkuAleatorio,
   mismoCodigoSku,
+  ordenSkusCreadosValido,
   prefijoSkuAleatorio,
   siguienteNumeroSku,
   SkuAleatorioAgotadoError,
   SkuCodigoInvalidoFormatoError,
   SkuYaExisteError,
   validarCodigoManual,
+  validarNombreBase,
   validarNombreProducto,
   validarStockInicial,
 } from "./crear-producto";
@@ -98,6 +100,19 @@ describe("otras validaciones", () => {
     expect(() => validarStockInicial(1.5)).toThrow();
     expect(() => validarStockInicial(Number.NaN)).toThrow();
     expect(() => validarStockInicial(1_000_001)).toThrow();
+  });
+
+  it("producto base opcional: vacío = null, espacios recortados, hasta 200", () => {
+    expect(validarNombreBase(undefined)).toBeNull();
+    expect(validarNombreBase("   ")).toBeNull();
+    expect(validarNombreBase("  Camiseta   básica ")).toBe("Camiseta básica");
+    expect(() => validarNombreBase("a".repeat(201))).toThrow();
+  });
+
+  it("orden de la lista: lista blanca, por defecto lo más reciente", () => {
+    expect(ordenSkusCreadosValido(undefined)).toBe("fecha_desc");
+    expect(ordenSkusCreadosValido("nombre_desc")).toBe("nombre_desc");
+    expect(ordenSkusCreadosValido("codigo; drop table skus")).toBe("fecha_desc");
   });
 
   it("fecha de creación en Bogotá", () => {

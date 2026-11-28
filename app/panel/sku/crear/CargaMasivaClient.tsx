@@ -9,6 +9,8 @@ import { Chip } from "@/components/marco/Chip";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { mostrarMonto } from "@/lib/finanzas/montos";
+import { etiquetaCategoria } from "@/lib/inventario/categorias-foto-producto";
+import { MiniaturaProducto } from "@/components/inventario/MiniaturaProducto";
 import { confirmarCargaMasivaAction, previsualizarCargaMasivaAction, type EstadoCargaMasiva } from "./actions";
 import styles from "./page.module.css";
 
@@ -102,17 +104,21 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
         </p>
         {columnasIgnoradas.length > 0 && <p className={styles.detalle}>Columnas que no se leen (se ignoran): {columnasIgnoradas.join(", ")}.</p>}
         <Tabla
-          encabezados={["Línea", "SKU", "Nombre", { clave: "costo", contenido: "Costo", numerica: true }, { clave: "precio", contenido: "Precio", numerica: true }, { clave: "stock", contenido: "Stock", numerica: true }, "Estado"]}
+          encabezados={["Línea", "Foto", "SKU", "Nombre", "Categoría", { clave: "costo", contenido: "Costo", numerica: true }, { clave: "precio", contenido: "Precio", numerica: true }, { clave: "stock", contenido: "Stock", numerica: true }, "Estado"]}
           scroll
         >
           {lineas.map((l) => (
             <FilaTabla key={l.numeroLinea}>
               <CeldaTabla>{l.numeroLinea}</CeldaTabla>
               <CeldaTabla>
+                <MiniaturaProducto src={l.fotoUrl} alt={l.nombre || "Foto"} />
+              </CeldaTabla>
+              <CeldaTabla>
                 {l.codigo ? <strong>{l.codigo}</strong> : "—"}
                 {l.automatico && <span className={styles.detalle}> automático</span>}
               </CeldaTabla>
               <CeldaTabla>{l.nombre || "—"}</CeldaTabla>
+              <CeldaTabla>{l.estado === "nuevo" ? (etiquetaCategoria(l.categoria) ?? "—") : (l.categoria ?? "—")}</CeldaTabla>
               <CeldaTabla numerica>{l.estado === "nuevo" ? mostrarMonto(l.costo) : (l.costo ?? "—")}</CeldaTabla>
               <CeldaTabla numerica>{l.estado === "nuevo" ? mostrarMonto(l.precio) : (l.precio ?? "—")}</CeldaTabla>
               <CeldaTabla numerica>{l.stock || "0"}</CeldaTabla>
@@ -169,6 +175,11 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
         línea dice «nombre»). Hasta 1000 productos por carga. Esta carga no actualiza productos que ya existen.
       </p>
       <p className={styles.detalle}>
+        Con encabezado puedes sumar <code>categoria</code> (hogar, salud, belleza, mascotas, moda, tecnología, cocina, deportes, vehículos, juguetes,
+        herramientas, bienestar, calzado u otros) y <code>foto</code> (link https de Mercado Libre o Cloudinary). Ejemplo:{" "}
+        <code>sku;nombre;costo;precio;stock;categoria;foto</code>. Vacío = sin categoría / sin foto. Links de Drive o Dropbox no sirven todavía.
+      </p>
+      <p className={styles.detalle}>
         Si usas coma como separador, escribe los montos sin separador de miles (2500 o 2500.50); con ; o tabulación puedes escribir 2.500,50.
       </p>
       <Campo etiqueta="Pegar líneas">
@@ -202,7 +213,7 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
           {cargando ? "Revisando…" : "Ver vista previa"}
         </Boton>
         <Link href="/panel/sku/importar" className={styles.enlace}>
-          ¿Solo tienes SKU y cantidad? Usa Importar CSV
+          ¿Solo tienes SKU, bodega y cantidad (sin costo ni precio)? Usa Importar CSV
         </Link>
       </div>
     </form>

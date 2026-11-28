@@ -47,7 +47,7 @@ export default async function ImportarCsvSkusPage() {
       </div>
 
       <BotonLink href="/panel/sku" variante="fantasma" className={styles.volver}>
-        Volver a SKU
+        Volver a Crear producto (SKU)
       </BotonLink>
     </>
   );

@@ -1,0 +1,1 @@
+- Falabella: exige 2 imágenes como mínimo y solo png/jpg/jpeg (Cloudinary se envía como .jpg); botón «Reenviar imágenes a Falabella» en el detalle de lo ya publicado y links a las imágenes enviadas.

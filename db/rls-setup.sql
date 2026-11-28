@@ -110,7 +110,7 @@ GRANT SELECT, INSERT, UPDATE ON optimizacion_competidores_ext TO app_user;
 -- externos y sus categorías. Sin DELETE: una categoría se desactiva y un
 -- gasto se corrige editándolo (cada cambio queda en auditoria).
 GRANT SELECT, INSERT, UPDATE ON categorias_gasto, gastos TO app_user;
--- Por pagar automático (28-nov, migración 0062) — pagos a terceros de lo
+-- Por pagar automático (28-nov, migración 0064) — pagos a terceros de lo
 -- que deben las ventas. Solo SELECT e INSERT: un pago es historia, no se
 -- edita ni se borra (cada uno queda en auditoria).
 GRANT SELECT, INSERT ON pagos_terceros_ventas TO app_user;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { devolucionPorLlegar, diaBogotaDe, filasDeDevolucionMl } from "./devoluciones-reglas";
+import { devolucionPorLlegar, diaBogotaDe, filasDeDevolucionMl, fotoSegura } from "./devoluciones-reglas";
 
 describe("Devoluciones — reglas puras (28-nov)", () => {
   it("solo avisa las que vienen en camino o ya se entregaron", () => {
@@ -32,4 +32,18 @@ describe("Devoluciones — reglas puras (28-nov)", () => {
     expect(fila).toMatchObject({ lineaPedido: 0, skuId: null, cantidad: 1 });
     expect(fila.producto).toContain("2000019826695536");
   });
+
+  it("venta ausente: nombre, cantidad, foto y SKU de la publicación que dijo ML", () => {
+    const [fila] = filasDeDevolucionMl({ ...base, productoMl: { foto: "https://http2.mlstatic.com/a.jpg", titulo: "Mochila", cantidad: 2, skuId: "s9" } }, []);
+    expect(fila).toMatchObject({ producto: "Mochila", cantidad: 2, imagenUrl: "https://http2.mlstatic.com/a.jpg", skuId: "s9" });
+  });
+
+  it("foto: la de ML primero, la de la venta de respaldo, y nunca algo que no sea https", () => {
+    const linea = { linea: 1, skuId: "s1", titulo: "X", cantidad: 1, imagenUrl: "https://venta/x.jpg" };
+    expect(filasDeDevolucionMl({ ...base, productoMl: { foto: "https://ml/y.jpg", titulo: null, cantidad: null, skuId: null } }, [linea])[0].imagenUrl).toBe("https://ml/y.jpg");
+    expect(filasDeDevolucionMl(base, [linea])[0].imagenUrl).toBe("https://venta/x.jpg");
+    expect(fotoSegura("javascript:alert(1)")).toBeNull();
+    expect(fotoSegura("http://inseguro/x.jpg")).toBeNull();
+  });
 });
+

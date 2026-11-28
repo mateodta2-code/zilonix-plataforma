@@ -1,12 +1,12 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { db } from "@/db";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { bodegas, cuentasFalabella, cuentasMl, devolucionesInventario, pedidoItems, pedidos, skus } from "@/db/schema";
+import { bodegas, cuentasFalabella, cuentasMl, devolucionesInventario, pedidoItems, pedidos, publicaciones, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { patronBusquedaLike } from "@/lib/filtros-listado";
 import { esUuid, validarCantidad } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx, SkuNoValidoParaStockError } from "@/lib/inventario/movimientos";
-import { filasDeDevolucionMl, type LineaVentaGuardada } from "@/lib/inventario/devoluciones-reglas";
+import { filasDeDevolucionMl, type LineaVentaGuardada, type ProductoDevolucionMl } from "@/lib/inventario/devoluciones-reglas";
 
 // Productos → Devoluciones (28-nov). Lo que pidió el usuario: fecha, SKU,
 // nombre, cantidad, estado (averiado o bueno), tienda, y que las de
@@ -106,7 +106,17 @@ export async function registrarDevolucion(
 export async function guardarDevolucionesMl(
   empresaId: string,
   usuarioId: string,
-  devoluciones: { reclamoId: string; ordenId: string | null; fecha: string; estadoEnvio: string | null; cuentaMlId: string }[]
+  devoluciones: {
+    reclamoId: string;
+    ordenId: string | null;
+    fecha: string;
+    estadoEnvio: string | null;
+    cuentaMlId: string;
+    // Lo leído en ML al traer (foto, nombre, cantidad) y el ítem, para
+    // encontrar el SKU por la publicación. Opcional: sin ML, solo la venta.
+    itemIdMl?: string | null;
+    productoMl?: Omit<ProductoDevolucionMl, "skuId"> | null;
+  }[]
 ): Promise<{ nuevas: number; actualizadas: number; sinVenta: number }> {
   if (devoluciones.length === 0) return { nuevas: 0, actualizadas: 0, sinVenta: 0 };
   return dbComoEmpresa(empresaId, async (tx) => {
@@ -115,18 +125,59 @@ export async function guardarDevolucionesMl(
       ordenes.length === 0
         ? []
         : await tx
-            .select({ orden: pedidos.pedidoIdExterno, linea: pedidoItems.linea, skuId: pedidoItems.skuId, titulo: pedidoItems.titulo, cantidad: pedidoItems.cantidad })
+            .select({
+              orden: pedidos.pedidoIdExterno,
+              linea: pedidoItems.linea,
+              skuId: pedidoItems.skuId,
+              skuCodigo: pedidoItems.skuCodigo,
+              itemIdExterno: pedidoItems.itemIdExterno,
+              titulo: pedidoItems.titulo,
+              cantidad: pedidoItems.cantidad,
+              imagenUrl: pedidoItems.imagenUrl,
+            })
             .from(pedidoItems)
             .innerJoin(pedidos, and(eq(pedidos.empresaId, pedidoItems.empresaId), eq(pedidos.id, pedidoItems.pedidoId)))
             .where(and(eq(pedidos.empresaId, empresaId), inArray(pedidos.pedidoIdExterno, ordenes)));
+    // 28-nov: la venta guarda el CÓDIGO del SKU que vino de ML; su sku_id
+    // queda vacío si el SKU no existía al guardar la venta. Se busca por
+    // código ahora (ya normalizado en mayúscula al guardar la venta).
+    const codigosSinEnlace = [...new Set(lineas.filter((l) => !l.skuId && l.skuCodigo).map((l) => l.skuCodigo as string))];
+    const skuPorCodigo =
+      codigosSinEnlace.length === 0
+        ? new Map<string, string>()
+        : new Map(
+            (await tx.select({ id: skus.id, codigo: skus.codigo, esKit: skus.esKit }).from(skus).where(and(eq(skus.empresaId, empresaId), inArray(skus.codigo, codigosSinEnlace))))
+              .filter((k) => !k.esKit)
+              .map((k) => [k.codigo, k.id])
+          );
+    // Último respaldo: la publicación de ML enlazada a un SKU (lo que se
+    // vincula en Productos → SKU → «sin vincular»).
+    const itemIds = [...new Set([...lineas.map((l) => l.itemIdExterno), ...devoluciones.map((d) => d.itemIdMl)].filter((i): i is string => !!i))];
+    const skuPorItem =
+      itemIds.length === 0
+        ? new Map<string, string>()
+        : new Map(
+            (
+              await tx
+                .select({ item: publicaciones.publicacionIdExterno, skuId: publicaciones.skuId })
+                .from(publicaciones)
+                .where(and(eq(publicaciones.empresaId, empresaId), inArray(publicaciones.publicacionIdExterno, itemIds)))
+            )
+              .filter((p): p is { item: string; skuId: string } => p.skuId !== null)
+              .map((p) => [p.item, p.skuId])
+          );
     const porOrden = new Map<string, LineaVentaGuardada[]>();
-    for (const l of lineas) porOrden.set(l.orden, [...(porOrden.get(l.orden) ?? []), { linea: l.linea, skuId: l.skuId, titulo: l.titulo, cantidad: l.cantidad }]);
+    for (const l of lineas) {
+      const skuId = l.skuId ?? (l.skuCodigo ? (skuPorCodigo.get(l.skuCodigo) ?? null) : null) ?? skuPorItem.get(l.itemIdExterno) ?? null;
+      porOrden.set(l.orden, [...(porOrden.get(l.orden) ?? []), { linea: l.linea, skuId, titulo: l.titulo, cantidad: l.cantidad, imagenUrl: l.imagenUrl }]);
+    }
 
     let nuevas = 0;
     let actualizadas = 0;
     let sinVenta = 0;
     for (const d of devoluciones) {
-      const filas = filasDeDevolucionMl(d, d.ordenId ? (porOrden.get(d.ordenId) ?? []) : []);
+      const productoMl = d.productoMl ? { ...d.productoMl, skuId: d.itemIdMl ? (skuPorItem.get(d.itemIdMl) ?? null) : null } : null;
+      const filas = filasDeDevolucionMl({ ...d, productoMl }, d.ordenId ? (porOrden.get(d.ordenId) ?? []) : []);
       if (filas.length === 1 && filas[0].skuId === null && !(d.ordenId && porOrden.has(d.ordenId))) sinVenta++;
       for (const f of filas) {
         const insertadas = await tx
@@ -138,16 +189,26 @@ export async function guardarDevolucionesMl(
           nuevas++;
           continue;
         }
+        // Refresca el envío y, si ya se encontró, completa el SKU que
+        // faltaba (nunca cambia uno ya elegido).
         const refrescadas = await tx
           .update(devolucionesInventario)
-          .set({ estadoEnvioMl: f.estadoEnvioMl })
+          .set({
+            estadoEnvioMl: f.estadoEnvioMl,
+            skuId: sql`coalesce(${devolucionesInventario.skuId}, ${f.skuId}::uuid)`,
+            imagenUrl: sql`coalesce(${devolucionesInventario.imagenUrl}, ${f.imagenUrl})`,
+          })
           .where(
             and(
               eq(devolucionesInventario.empresaId, empresaId),
               eq(devolucionesInventario.reclamoIdMl, f.reclamoIdMl),
               eq(devolucionesInventario.lineaPedido, f.lineaPedido),
               eq(devolucionesInventario.estado, "por_llegar"),
-              sql`${devolucionesInventario.estadoEnvioMl} is distinct from ${f.estadoEnvioMl}`
+              or(
+                sql`${devolucionesInventario.estadoEnvioMl} is distinct from ${f.estadoEnvioMl}`,
+                sql`${devolucionesInventario.skuId} is null and ${f.skuId}::uuid is not null`,
+                sql`${devolucionesInventario.imagenUrl} is null and ${f.imagenUrl}::text is not null`
+              )
             )
           )
           .returning({ id: devolucionesInventario.id });
@@ -257,6 +318,9 @@ export type FilaDevolucionInventario = {
   pedidoIdExterno: string | null;
   estadoEnvioMl: string | null;
   bodega: string | null;
+  // Foto: la guardada al traer de ML o, si no, la de la venta
+  // (pedido_items.imagen_url); vacía en las registradas a mano.
+  imagenUrl: string | null;
 };
 
 // Las por llegar primero, luego por fecha. Buscador por SKU, producto,
@@ -279,6 +343,7 @@ export async function listarDevoluciones(empresaId: string, buscar?: string | nu
         pedidoIdExterno: devolucionesInventario.pedidoIdExterno,
         estadoEnvioMl: devolucionesInventario.estadoEnvioMl,
         bodega: bodegas.nombre,
+        imagenUrl: sql<string | null>`coalesce(${devolucionesInventario.imagenUrl}, (select ${pedidoItems.imagenUrl} from ${pedidoItems} join ${pedidos} on ${pedidos.empresaId} = ${pedidoItems.empresaId} and ${pedidos.id} = ${pedidoItems.pedidoId} where ${pedidos.empresaId} = ${devolucionesInventario.empresaId} and ${pedidos.pedidoIdExterno} = ${devolucionesInventario.pedidoIdExterno} and ${pedidoItems.linea} = ${devolucionesInventario.lineaPedido} limit 1))`,
       })
       .from(devolucionesInventario)
       .leftJoin(skus, and(eq(skus.empresaId, devolucionesInventario.empresaId), eq(skus.id, devolucionesInventario.skuId)))

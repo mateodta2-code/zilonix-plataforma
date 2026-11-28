@@ -1,0 +1,4 @@
+ALTER TABLE "skus" ADD COLUMN "categoria" text;--> statement-breakpoint
+ALTER TABLE "skus" ADD COLUMN "foto_url" text;--> statement-breakpoint
+ALTER TABLE "skus" ADD CONSTRAINT "skus_categoria_valida" CHECK ("skus"."categoria" is null or "skus"."categoria" in ('hogar', 'salud', 'belleza', 'mascotas', 'moda', 'tecnologia', 'cocina', 'deportes', 'vehiculos', 'juguetes', 'herramientas', 'bienestar', 'calzado', 'otros'));--> statement-breakpoint
+ALTER TABLE "skus" ADD CONSTRAINT "skus_foto_url_valida" CHECK ("skus"."foto_url" is null or ("skus"."foto_url" like 'https://%' and char_length("skus"."foto_url") <= 2000));

@@ -1,4 +1,4 @@
-- **2026-11-28** — Finanzas → Por pagar se alimenta solo con las ventas (pedido de Sharel, con OK de Mateo). **Migración 0062.**
+- **2026-11-28** — Finanzas → Por pagar se alimenta solo con las ventas (pedido de Sharel, con OK de Mateo). **Migración 0064.**
 
   - **Qué se debe y a quién**: cada venta, al congelarse, guarda también a qué tercero le debe el empaque (siempre el habitual de empaque) y el envío (el habitual de agencia o de Flex según la forma de entrega; Full no tiene envío). Columnas nuevas `pedidos_finanzas.empaque_tercero_id` y `envio_tercero_id`, con FK compuesta a `terceros` (una venta de A nunca le debe a un tercero de B). Cambiar de habitual después no mueve la deuda de las ventas ya congeladas. Sin habitual marcado, ese concepto no genera deuda.
   - **Cuándo**: la deuda nace con el despacho. Una venta cancelada o devuelta después de despachada se paga igual (decisión de Sharel); una sin despachar no debe nada.
@@ -9,6 +9,6 @@
 
   Pruebas: `lib/finanzas/por-pagar-ventas.test.ts` (nuevo, puro). `db/rls-pagos-terceros-ventas.test.ts` (nuevo, Postgres real, corre en CI): periodos y vencimientos, fuera lo no despachado y lo de antes del arranque, una cancelada despachada se cobra, marcar pagado, venta tarde, doble pago, aislamiento entre empresas y sin UPDATE/DELETE. `tsc` en verde.
 
-  **Después de mergear (staging)**: revisar en los logs del deploy `[migrar-al-desplegar] Listo.` y marcar en Finanzas → Configuración → Proveedores los habituales de empaque, agencia y Flex. Producción: la migración 0062 y `db/rls-setup.sql` los aplica Mateo en el release.
+  **Después de mergear (staging)**: revisar en los logs del deploy `[migrar-al-desplegar] Listo.` y marcar en Finanzas → Configuración → Proveedores los habituales de empaque, agencia y Flex. Producción: la migración 0064 y `db/rls-setup.sql` los aplica Mateo en el release.
 
   Refs #422
