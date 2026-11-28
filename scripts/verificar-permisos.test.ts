@@ -133,6 +133,9 @@ const RUTAS_PROTEGIDAS = new Set([
   // que ver las pantallas (401 sin sesión, 403 sin permiso).
   "app/api/inventario/exportar/route.ts",
   "app/api/inventario/kardex/exportar/route.ts",
+  // «Descargar plantilla» de la carga masiva de /panel/sku: mismo
+  // inventario.crear que la carga (401 sin sesión, 403 sin permiso).
+  "app/api/sku/plantilla-carga/route.ts",
   "app/panel/sku/sin-vincular/page.tsx",
   "app/panel/sku/sin-vincular/actions.ts",
   "app/panel/sku/importar/page.tsx",

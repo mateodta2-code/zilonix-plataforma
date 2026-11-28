@@ -62,3 +62,51 @@
   max-width: 220px;
   margin-left: auto;
 }
+
+/* «Definir kit» compacta (28-nov): cada componente en una línea —
+   SKU (crece, sin empujar la tarjeta) + cantidad de ~80 px + Quitar.
+   La tarjeta va en la grilla .columnas de crear/page.module.css, así
+   mide lo mismo que Crear producto y Carga masiva. Solo tokens. */
+.lineasKit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.encabezadoKit {
+  display: flex;
+  gap: 8px;
+  padding-right: 72px; /* ancho aprox. del botón Quitar */
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--plata-etiqueta);
+}
+
+.encabezadoKit > :first-child {
+  flex: 1 1 0;
+}
+
+.lineaKit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  --alinear-boton: center;
+}
+
+.lineaKit > select {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.cantidadKit {
+  flex: 0 0 80px;
+  width: 80px;
+  min-width: 0;
+}
+
+.agregarKit {
+  align-self: flex-start;
+}
