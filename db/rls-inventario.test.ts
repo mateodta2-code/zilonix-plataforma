@@ -397,4 +397,26 @@ describe("inventario (RLS, issue #280)", () => {
       dbComoEmpresa(c.empresaAId, (tx) => tx.update(devolucionesInventario).set({ estado: "recibida" }).where(eq(devolucionesInventario.id, manual)))
     ).rejects.toThrow();
   });
+
+  it("Devoluciones: si la venta tiene el código del SKU pero no su enlace, lo encuentra (también al volver a traer) y trae la foto", async () => {
+    const cuentaMlId = await crearCuentaMlDePrueba(c.empresaAId);
+    const orden = `orden-cod-${randomUUID().slice(0, 8)}`;
+    await dbComoEmpresa(c.empresaAId, async (tx) => {
+      const [pedido] = await tx
+        .insert(pedidos)
+        .values({ empresaId: c.empresaAId, cuentaMlId, pedidoIdExterno: orden, fecha: new Date(), total: "1000.00", moneda: "COP", estado: "paid" })
+        .returning({ id: pedidos.id });
+      await tx.insert(pedidosFinanzas).values({ empresaId: c.empresaAId, pedidoId: pedido.id, cuentaMlId, valorVenta: "1000.00", formaEntrega: "agencia" });
+      await tx.insert(pedidoItems).values({ empresaId: c.empresaAId, pedidoId: pedido.id, linea: 1, itemIdExterno: "MCO7", skuCodigo: "DEV-COD", skuId: null, cantidad: 1, precioUnitario: "1000.00", valorLinea: "1000.00", titulo: "Con código", imagenUrl: "https://http2.mlstatic.com/D_prueba-I.jpg" });
+    });
+    const aviso = { reclamoId: `9100${Math.floor(Math.random() * 1e6)}`, ordenId: orden, fecha: "2026-11-27", estadoEnvio: "En camino", cuentaMlId };
+    // Primero el SKU todavía no existe: queda sin SKU.
+    await guardarDevolucionesMl(c.empresaAId, c.usuarioAId, [aviso]);
+    expect((await listarDevoluciones(c.empresaAId, orden))[0]).toMatchObject({ skuId: null, imagenUrl: "https://http2.mlstatic.com/D_prueba-I.jpg" });
+    // Se crea el SKU con ese código y se vuelve a traer: se completa solo.
+    const skuCod = await crearSku(c.empresaAId, "DEV-COD");
+    expect(await guardarDevolucionesMl(c.empresaAId, c.usuarioAId, [aviso])).toMatchObject({ nuevas: 0, actualizadas: 1 });
+    expect((await listarDevoluciones(c.empresaAId, orden))[0]).toMatchObject({ skuId: skuCod, skuCodigo: "DEV-COD" });
+  });
 });
+
