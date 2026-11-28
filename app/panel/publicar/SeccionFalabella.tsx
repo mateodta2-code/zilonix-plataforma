@@ -118,6 +118,9 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
   const modeloAtributo = atributos?.find((a) => a.nombre === "Modelo");
   // Obligatorios de ESTA categoría (los que Falabella pide y no cubrimos ya).
   const obligatorios = (atributos ?? []).filter((a) => a.obligatorio && a.nombre !== "Modelo" && a.nombre !== "Variation" && !YA_CUBIERTOS.has(a.nombre));
+  // Opcionales de la categoría: cada uno llenado suma puntos de calidad.
+  // Con 71 o más Falabella aprueba sola; con menos, queda en revisión manual.
+  const opcionales = (atributos ?? []).filter((a) => !a.obligatorio && a.nombre !== "Modelo" && a.nombre !== "Variation" && !a.esVariacion && !YA_CUBIERTOS.has(a.nombre));
   const ean = construirEan(sku);
 
   function campo(a: { nombre: string; etiqueta: string; opciones: string[]; obligatorio: boolean }) {
@@ -210,6 +213,18 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
               {campo({ nombre: "Variation", etiqueta: "Variación (déjala en «Único» si el producto no tiene variantes)", opciones: [], obligatorio: false })}
               {obligatorios.map((a) => campo(a))}
               {obligatorios.length === 0 && <p style={{ fontSize: 12, color: "var(--texto-suave)", marginTop: 8 }}>Esta categoría no pide más atributos obligatorios.</p>}
+              {opcionales.length > 0 && (
+                <>
+                  <p className="zx-etiqueta" style={{ marginTop: 16 }}>
+                    Recomendados — suben el puntaje de calidad
+                  </p>
+                  <p style={{ fontSize: 12, color: "var(--texto-suave)", marginTop: 4 }}>
+                    Falabella aprueba sola un producto con 71 puntos o más; con menos queda en revisión manual (hasta 2 días hábiles) y no se vende. Llena los que
+                    conozcas del producto (Material, Potencia, Amperaje, medidas…); deja vacíos los que no apliquen.
+                  </p>
+                  {opcionales.map((a) => campo(a))}
+                </>
+              )}
             </>
           )}
         </>
