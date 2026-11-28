@@ -74,3 +74,19 @@ export function filasDeDevolucionMl(
     imagenUrl: fotoSegura(ml?.foto) ?? fotoSegura(l.imagenUrl),
   }));
 }
+
+// 28-nov (pedido del usuario): si Mercado Libre ya dice que el envío de
+// vuelta se ENTREGÓ, la devolución está en la bodega esperando que alguien
+// la revise y la reciba: se muestra «Por revisar» en vez de «Por llegar».
+// Es solo cómo se muestra: en la base sigue «por_llegar» hasta recibirla.
+// El texto es el rótulo que guarda estado_envio_ml (rotuloEnvioDevolucion
+// de «delivered» en lib/ml/devoluciones.ts).
+export const ENVIO_ML_ENTREGADO = "Entregado";
+
+export type EstadoVisibleDevolucion = "por_revisar" | "por_llegar" | "recibida" | "anulada";
+
+export function estadoVisibleDevolucion(estado: "por_llegar" | "recibida" | "anulada", estadoEnvioMl: string | null): EstadoVisibleDevolucion {
+  if (estado !== "por_llegar") return estado;
+  return estadoEnvioMl === ENVIO_ML_ENTREGADO ? "por_revisar" : "por_llegar";
+}
+

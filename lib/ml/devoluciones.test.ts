@@ -79,3 +79,11 @@ describe("armarQueryBusquedaReclamos (28-nov: v2, la forma confirmada)", () => {
     expect(q).not.toContain("range");
   });
 });
+
+describe("rótulo de «delivered» = el que usa «Por revisar» (28-nov)", () => {
+  it("Productos → Devoluciones compara estado_envio_ml con ENVIO_ML_ENTREGADO", async () => {
+    const { ENVIO_ML_ENTREGADO } = await import("@/lib/inventario/devoluciones-reglas");
+    expect(rotuloEnvioDevolucion("delivered")).toBe(ENVIO_ML_ENTREGADO);
+  });
+});
+
