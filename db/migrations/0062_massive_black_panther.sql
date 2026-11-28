@@ -1,0 +1,2 @@
+ALTER TABLE "devoluciones_inventario" ADD COLUMN "imagen_url" text;--> statement-breakpoint
+ALTER TABLE "devoluciones_inventario" ADD CONSTRAINT "devoluciones_inventario_imagen_https" CHECK ("devoluciones_inventario"."imagen_url" is null or ("devoluciones_inventario"."imagen_url" ~ '^https://' and char_length("devoluciones_inventario"."imagen_url") <= 500));
