@@ -62,6 +62,8 @@ describe("ficha de producto del inventario (RLS, issue #280)", () => {
     const fichas = await leerFichasProducto(c.empresaBId, [{ id: skuB, codigo: CODIGO }]);
     expect(fichas.get(skuB)).toEqual({
       fotoUrl: "https://http2.mlstatic.com/empresa-b-I.jpg",
+      fotoPropiaUrl: null,
+      categoria: null,
       costo: "1234.00",
       precioVenta: "5678.00",
       proveedorNombre: "Proveedor B",
@@ -70,6 +72,6 @@ describe("ficha de producto del inventario (RLS, issue #280)", () => {
 
   it("la empresa A, con el mismo código, no ve costo, venta, proveedor ni foto de B", async () => {
     const fichas = await leerFichasProducto(c.empresaAId, [{ id: skuA, codigo: CODIGO }]);
-    expect(fichas.get(skuA)).toEqual({ fotoUrl: null, costo: null, precioVenta: null, proveedorNombre: null });
+    expect(fichas.get(skuA)).toEqual({ fotoUrl: null, fotoPropiaUrl: null, categoria: null, costo: null, precioVenta: null, proveedorNombre: null });
   });
 });
