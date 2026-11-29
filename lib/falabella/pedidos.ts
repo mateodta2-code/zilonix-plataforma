@@ -6,6 +6,7 @@ import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
 import { parsearMontoFalabella } from "@/lib/falabella/montos";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
+import { notificarVentaNueva } from "@/lib/notificaciones/push";
 
 // GetOrders v2.0 / GetOrderItems v1.0 — confirmado contra
 // developers.falabella.com/docs/orders/getordersv2 y
@@ -157,10 +158,12 @@ export async function importarPedidos(
     };
   });
 
+  // Las órdenes que no existían (para la notificación de venta nueva).
+  const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
     for (const { orderId, numeroOrden, fecha, total, moneda, estado, items } of filas) {
       try {
-        await tx
+        const [fila] = await tx
           .insert(pedidosFalabella)
           .values({
             empresaId,
@@ -182,7 +185,10 @@ export async function importarPedidos(
             // costo_manual y flete_manual NUNCA van acá: los escribe solo
             // la persona desde Finanzas y resincronizar no puede borrarlos.
             set: { estado, total, items, numeroOrden: sql`coalesce(excluded.numero_orden, ${pedidosFalabella.numeroOrden})` },
-          });
+          })
+          // xmax = 0 solo en la fila recién insertada.
+          .returning({ nueva: sql<boolean>`(xmax = 0)` });
+        if (fila?.nueva === true) nuevas.push({ orderId, numeroOrden, fecha, total, moneda });
       } catch (error) {
         // Issue #422: sin el OrderId, el log solo decía "invalid input
         // syntax" y no había cómo saber qué pedido revisar.
@@ -190,6 +196,10 @@ export async function importarPedidos(
       }
     }
   });
+  // Fuera de la transacción: notificar nunca puede tumbar la importación.
+  for (const n of nuevas) {
+    await notificarVentaNueva({ empresaId, marketplace: "falabella", cuentaId: cuentaFalabellaId, pedido: n.numeroOrden ?? n.orderId, total: n.total, moneda: n.moneda, fecha: n.fecha });
+  }
   return { importados: ordenes.length, truncado };
 }
 

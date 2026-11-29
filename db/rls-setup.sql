@@ -120,6 +120,9 @@ REVOKE UPDATE, DELETE ON pagos_terceros_ventas FROM app_user;
 -- Pablo/Mateo: queda desconectada_ts como histórico, los tokens se
 -- limpian con UPDATE, no con DELETE) — por eso sin DELETE acá.
 GRANT SELECT, INSERT, UPDATE ON canva_conexiones TO app_user;
+-- Notificaciones de venta nueva (28-nov): cada persona guarda y borra la
+-- suscripción de su propio navegador.
+GRANT SELECT, INSERT, UPDATE, DELETE ON suscripciones_push TO app_user;
 -- Issue #422 (conciliación Falabella) — los movimientos del reporte de
 -- transacciones se UPSERTean al reimportar (solo cambian estado de pago
 -- y estado de cuenta) y nunca se borran: sin DELETE.
@@ -350,6 +353,8 @@ ALTER TABLE pagos_terceros_ventas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pagos_terceros_ventas FORCE ROW LEVEL SECURITY;
 ALTER TABLE canva_conexiones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE canva_conexiones FORCE ROW LEVEL SECURITY;
+ALTER TABLE suscripciones_push ENABLE ROW LEVEL SECURITY;
+ALTER TABLE suscripciones_push FORCE ROW LEVEL SECURITY;
 ALTER TABLE accesos_temporales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE accesos_temporales FORCE ROW LEVEL SECURITY;
 ALTER TABLE cuentas_ml ENABLE ROW LEVEL SECURITY;
@@ -675,6 +680,15 @@ CREATE POLICY aislamiento_pagos_terceros_ventas ON pagos_terceros_ventas
 -- deja ver ninguna fila (usuario_actual queda sin fijar → NULL).
 DROP POLICY IF EXISTS aislamiento_canva_conexiones ON canva_conexiones;
 CREATE POLICY aislamiento_canva_conexiones ON canva_conexiones
+  USING (
+    empresa_id = current_setting('app.empresa_actual', true)::uuid
+    AND usuario_id = NULLIF(current_setting('app.usuario_actual', true), '')::uuid
+  );
+
+-- Igual que canva_conexiones: una persona nunca ve ni borra la suscripción
+-- de otra persona de la misma empresa.
+DROP POLICY IF EXISTS aislamiento_suscripciones_push ON suscripciones_push;
+CREATE POLICY aislamiento_suscripciones_push ON suscripciones_push
   USING (
     empresa_id = current_setting('app.empresa_actual', true)::uuid
     AND usuario_id = NULLIF(current_setting('app.usuario_actual', true), '')::uuid
@@ -1985,3 +1999,40 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION catalogo_bodega_publica(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION catalogo_bodega_publica(uuid) TO app_user;
+
+-- Notificaciones de venta nueva (28-nov). El envío corre dentro de los
+-- procesos de ventas (avisos de ML, importación de Falabella), sin sesión
+-- de una persona: esta función devuelve las suscripciones de UNA empresa
+-- activa, solo de personas que hoy tienen permiso de ver ventas (si se lo
+-- quitan, dejan de recibir sin borrar nada). Solo para app_user.
+CREATE OR REPLACE FUNCTION suscripciones_push_venta(p_empresa uuid)
+RETURNS TABLE (endpoint text, p256dh text, auth text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT s.endpoint, s.p256dh, s.auth
+  FROM suscripciones_push s
+  JOIN empresas e ON e.id = s.empresa_id AND e.estado = 'activa'
+  WHERE s.empresa_id = p_empresa
+    AND EXISTS (
+      SELECT 1 FROM membresias m
+      JOIN permisos_rol p ON p.rol_id = m.rol_id
+      WHERE m.usuario_id = s.usuario_id AND m.empresa_id = s.empresa_id
+        AND p.modulo = 'ventas' AND p.accion = 'consultar'
+    )
+  LIMIT 200
+$fn$;
+REVOKE ALL ON FUNCTION suscripciones_push_venta(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION suscripciones_push_venta(uuid) TO app_user;
+
+-- El servicio de push respondió que esa suscripción ya no existe (404/410:
+-- desinstalaron la app o quitaron el permiso): se borra en todas las
+-- empresas. Solo el endpoint exacto.
+CREATE OR REPLACE FUNCTION borrar_suscripcion_push_vencida(p_endpoint text)
+RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  DELETE FROM suscripciones_push WHERE endpoint = p_endpoint
+$fn$;
+REVOKE ALL ON FUNCTION borrar_suscripcion_push_vencida(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION borrar_suscripcion_push_vencida(text) TO app_user;
+
