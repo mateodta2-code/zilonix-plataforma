@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Boton } from "@/components/marco/Boton";
-import { borrarSuscripcionPushAction, guardarSuscripcionPushAction } from "@/app/panel/notificaciones/actions";
+import { borrarSuscripcionPushAction, enviarPruebaPushAction, guardarSuscripcionPushAction } from "@/app/panel/notificaciones/actions";
 import { desbloquearSonido, tocarCaching } from "./sonidoCaching";
 
 // Activar / desactivar los avisos de venta nueva en ESTE celular (28-nov).
@@ -73,6 +73,27 @@ export function ActivarNotificaciones({ clavePublica }: { clavePublica: string |
     }
   }
 
+  async function enviarPrueba() {
+    setOcupado(true);
+    setMensaje(null);
+    desbloquearSonido();
+    try {
+      const registro = await navigator.serviceWorker.getRegistration("/");
+      const suscripcion = await registro?.pushManager.getSubscription();
+      if (!suscripcion) {
+        setEstado("inactivo");
+        setMensaje("Este celular no está activado. Activa las notificaciones primero.");
+        return;
+      }
+      const resultado = await enviarPruebaPushAction(suscripcion.endpoint);
+      setMensaje(resultado.ok ? "Prueba enviada: en unos segundos debe llegar la notificación." : resultado.mensaje);
+    } catch {
+      setMensaje("No se pudo enviar la prueba. Intenta de nuevo en un momento.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function desactivar() {
     setOcupado(true);
     setMensaje(null);
@@ -114,6 +135,11 @@ export function ActivarNotificaciones({ clavePublica }: { clavePublica: string |
         {estado === "inactivo" && (
           <Boton type="button" onClick={activar} disabled={ocupado}>
             {ocupado ? "Activando…" : "Activar notificaciones de ventas"}
+          </Boton>
+        )}
+        {estado === "activo" && (
+          <Boton type="button" onClick={enviarPrueba} disabled={ocupado}>
+            {ocupado ? "Enviando…" : "Enviar notificación de prueba"}
           </Boton>
         )}
         {estado === "activo" && (

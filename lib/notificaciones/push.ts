@@ -69,3 +69,32 @@ export async function notificarVentaNueva(datos: {
     console.warn(`[lib/notificaciones/push] aviso de venta nueva falló: ${error instanceof Error ? error.name : "error"}`);
   }
 }
+
+// Notificación de prueba (28-nov): se manda SOLO a la suscripción de este
+// navegador, que la acción ya leyó de la base con la RLS de la persona.
+// Va con tipo «venta_nueva» para que se comporte igual que una venta real
+// (con la app abierta suena el «caching»).
+export type ResultadoPrueba = "enviada" | "sin_configurar" | "vencida" | "fallo";
+
+export async function enviarPruebaPush(s: { endpoint: string; p256dh: string; auth: string }): Promise<ResultadoPrueba> {
+  if (!configurar()) return "sin_configurar";
+  const carga = JSON.stringify({
+    tipo: "venta_nueva",
+    titulo: "Prueba de Zilonix",
+    cuerpo: "Así te llegará cada venta nueva.",
+    url: "/panel/notificaciones",
+    tag: "prueba-zilonix",
+  });
+  try {
+    await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, carga, { TTL: 60, urgency: "high" });
+    return "enviada";
+  } catch (error) {
+    const estado = (error as { statusCode?: number })?.statusCode;
+    if (estado === 404 || estado === 410) {
+      await db.execute(sql`select borrar_suscripcion_push_vencida(${s.endpoint})`);
+      return "vencida";
+    }
+    console.warn(`[lib/notificaciones/push] prueba no enviada: ${estado ?? (error instanceof Error ? error.name : "error")}`);
+    return "fallo";
+  }
+}

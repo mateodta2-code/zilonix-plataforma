@@ -391,6 +391,7 @@ export const GUIA: GrupoGuia[] = [
         pasos: [
           "Instala Zilonix en el celular. Android (Chrome): menú ⋮ → «Instalar app». iPhone (Safari): Compartir → «Agregar a pantalla de inicio» y ábrela desde el ícono (iOS 16.4 o más nuevo).",
           "Abre Notificaciones y toca «Activar notificaciones de ventas»; acepta el permiso del celular. Suena un «caching» de prueba.",
+          "Toca «Enviar notificación de prueba» para confirmar que te llegan: en unos segundos aparece «Prueba de Zilonix». Pruébalo también con la app cerrada.",
           "Cada venta nueva llega como aviso: «Nueva venta en Mercado Libre · tienda · monto». Al tocarlo se abren tus Pedidos.",
           "Con la app abierta suena «caching». Con la app cerrada suena el tono normal de notificaciones del celular (los navegadores no dejan poner un sonido propio).",
           "Para dejar de recibirlas en ese celular, toca «Desactivar en este celular».",
