@@ -13,6 +13,7 @@ import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { AvisosUrl } from "@/components/inventario/Avisos";
+import { SeccionConvenios } from "@/components/convenios/SeccionConvenios";
 import { PestanasConfiguracion } from "@/components/convenios/PestanasConfiguracion";
 import styles from "../../inventario/inventario.module.css";
 
@@ -41,7 +42,7 @@ export default async function ConfiguracionBodegasPage({ searchParams }: { searc
 
   return (
     <>
-      <EncabezadoPagina titulo="Configuración" descripcion="Tus bodegas: privadas son solo tuyas; públicas permiten que otros vendedores pidan convenio para vender desde ellas." />
+      <EncabezadoPagina titulo="Configuración" descripcion="Tus bodegas (privadas o públicas) y, más abajo, tus convenios con otras empresas." />
       <PestanasConfiguracion activa="bodegas" />
       <AvisosUrl searchParams={searchParams} />
 
@@ -114,6 +115,8 @@ export default async function ConfiguracionBodegasPage({ searchParams }: { searc
           );
         })
       )}
+
+      <SeccionConvenios empresaId={activa.id} puedeDecidir={tienePermiso(permisos, "configuracion", "autorizar")} />
     </>
   );
 }

@@ -7,7 +7,7 @@ import { cambiarVisibilidadBodega, decidirConvenio, solicitarConvenio } from "@/
 import { conAviso, mensajeParaPersona, textoDe, usuarioYEmpresaActiva } from "@/lib/inventario/sesion";
 
 const RUTA_BODEGAS = "/panel/configuracion/bodegas";
-const RUTA_CONVENIOS = "/panel/configuracion/convenios";
+const RUTA_CONVENIOS = RUTA_BODEGAS; // Convenios vive al final de Bodegas
 
 // Crear una bodega propia (o externa de referencia) desde Configuración,
 // con su visibilidad. inventario.crear, igual que en Productos → Bodegas.

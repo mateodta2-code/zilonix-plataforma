@@ -117,7 +117,6 @@ const RUTAS_PROTEGIDAS = new Set([
   // pedir o decidir un convenio, configuracion.autorizar (en cada acción).
   "app/panel/configuracion/actions.ts",
   "app/panel/configuracion/bodegas/page.tsx",
-  "app/panel/configuracion/convenios/page.tsx",
   "app/panel/configuracion/convenios/[bodegaId]/page.tsx",
   "app/panel/inventario/page.tsx",
   "app/panel/inventario/actions.ts",
