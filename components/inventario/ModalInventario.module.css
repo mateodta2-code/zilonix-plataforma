@@ -19,6 +19,11 @@
   display: flex;
 }
 
+/* Confirmaciones cortas (prop angosta): solo cambia el ancho. */
+.ventanaAngosta {
+  width: min(92vw, 480px);
+}
+
 .marco {
   position: relative;
   width: 100%;

@@ -24,10 +24,19 @@ import { BotonSkuAleatorio } from "./crear/BotonSkuAleatorio";
 import { CargaMasivaClient } from "./crear/CargaMasivaClient";
 import { ComponentesKit } from "./ComponentesKit";
 import { AccionesSku } from "./AccionesSku";
-import { evaluarSkus, parsearFiltroArchivados, resumenMotivosArchivar, resumenMotivosEliminar, type EvaluacionSku } from "@/lib/inventario/archivar-sku";
+import {
+  contarSkusPorEstado,
+  evaluarSkus,
+  parsearFiltroArchivados,
+  textoAvisoArchivar,
+  textoMotivoArchivar,
+  textoMotivoEliminar,
+  type EvaluacionSku,
+} from "@/lib/inventario/archivar-sku";
 import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { Chip } from "@/components/marco/Chip";
+import { Pestanas } from "@/components/marco/Pestanas";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
@@ -74,12 +83,13 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
   const editarId = normalizarParametro(searchParams.editar) ?? "";
   // ?archivados=1 = vista de archivados; cualquier otro valor = vigentes.
   const archivados = parsearFiltroArchivados(normalizarParametro(searchParams.archivados));
-  const [bodegas, lista, enEdicion, publicacionesSinSku, catalogo] = await Promise.all([
+  const [bodegas, lista, enEdicion, publicacionesSinSku, catalogo, conteos] = await Promise.all([
     puedeCrear ? listarBodegas(activa.id, { soloActivas: true }) : Promise.resolve([]),
     listarSkusCreados(activa.id, { q, tipo, orden, archivados, pagina: normalizarParametro(searchParams.pagina) }),
     puedeModificar && editarId ? obtenerSkuParaEditar(activa.id, editarId, { archivados }) : Promise.resolve(null),
     listarPublicacionesSinSku(activa.id),
     puedeModificar ? listarSkus(activa.id) : Promise.resolve([]),
+    contarSkusPorEstado(activa.id),
   ]);
   // Stock solo de los 25 SKU de esta página (nunca de toda la empresa).
   const stock = await stockPorBodegaDeSkus(
@@ -92,24 +102,35 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
     puedeModificar || puedeAnular
       ? await evaluarSkus(activa.id, [...lista.filas.map((f) => f.id), ...(enEdicion ? [enEdicion.id] : [])])
       : new Map();
-  const acciones = (skuId: string, codigo: string, archivado: boolean) => {
+  // Motivos como textos con la primera letra en mayúscula, un renglón cada uno.
+  const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+  const acciones = (skuId: string, codigo: string, nombre: string, archivado: boolean) => {
     const e = evaluaciones.get(skuId);
     if (!e) return null;
     return (
       <AccionesSku
         skuId={skuId}
         codigo={codigo}
+        nombre={nombre}
         archivado={archivado}
         vista={archivados ? "archivados" : "vigentes"}
         puedeModificar={puedeModificar}
         puedeAnular={puedeAnular}
-        bloqueoArchivar={e.motivosArchivar.length > 0 ? resumenMotivosArchivar(e.motivosArchivar) : null}
-        bloqueoEliminar={e.motivosEliminar.length > 0 ? resumenMotivosEliminar(e.motivosEliminar) : null}
+        stockTotal={e.stockTotal}
+        avisoStock={textoAvisoArchivar(e.stockTotal)}
+        motivosArchivar={e.motivosArchivar.map((m) => conMayuscula(textoMotivoArchivar(m)))}
+        motivosEliminar={e.motivosEliminar.map((m) => conMayuscula(textoMotivoEliminar(m)))}
       />
     );
   };
   const principal = bodegas.find((b) => b.esPrincipal)?.id ?? bodegas[0]?.id ?? "";
-  const hayFiltros = Boolean(q || tipo || orden !== "fecha_desc" || archivados);
+  const hayFiltros = Boolean(q || tipo || orden !== "fecha_desc");
+  const rutaPestana = archivados ? `${RUTA}?archivados=1` : RUTA;
+  // Las pestañas conservan búsqueda, tipo y orden, y vuelven a la página 1.
+  const enlacePestana = (deArchivados: boolean) => {
+    const parametros = new URLSearchParams({ ...(q ? { q } : {}), ...(tipo ? { tipo } : {}), ...(orden !== "fecha_desc" ? { orden } : {}), ...(deArchivados ? { archivados: "1" } : {}) }).toString();
+    return parametros ? `${RUTA}?${parametros}` : RUTA;
+  };
   const enlacePagina = (pagina: number) =>
     `${RUTA}?${new URLSearchParams({ ...(q ? { q } : {}), ...(tipo ? { tipo } : {}), ...(orden !== "fecha_desc" ? { orden } : {}), ...(archivados ? { archivados: "1" } : {}), pagina: String(pagina) }).toString()}`;
   const simples = catalogo.filter((s) => !s.esKit);
@@ -188,7 +209,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
               </BotonLink>
             </div>
           </form>
-          {acciones(enEdicion.id, enEdicion.codigo, enEdicion.archivadoEn !== null)}
+          {acciones(enEdicion.id, enEdicion.codigo, enEdicion.nombre, enEdicion.archivadoEn !== null)}
         </Tarjeta>
       )}
 
@@ -295,8 +316,16 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         </div>
       )}
 
-      <h2 className={styles.tituloSeccion}>{archivados ? "SKUs archivados" : "SKUs creados"}</h2>
+      <h2 className={styles.tituloSeccion}>SKUs creados</h2>
+      <Pestanas
+        pestanas={[
+          { etiqueta: `Vigentes (${conteos.vigentes.toLocaleString("es-CO")})`, href: enlacePestana(false), activa: !archivados },
+          { etiqueta: `Archivados (${conteos.archivados.toLocaleString("es-CO")})`, href: enlacePestana(true), activa: archivados },
+        ]}
+      />
+      {archivados && <p className={styles.detalle}>Los archivados conservan su stock y su historial. No salen en Inventario ni en los selectores.</p>}
       <form method="get" action={RUTA} className={styles.filtros}>
+        {archivados && <input type="hidden" name="archivados" value="1" />}
         <Campo etiqueta="Buscar por código o nombre">
           <input type="search" name="q" defaultValue={q} maxLength={LARGO_MAXIMO_BUSQUEDA} className="zx-control" />
         </Campo>
@@ -319,17 +348,12 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
             ))}
           </select>
         </Campo>
-        <Campo etiqueta="Archivados">
-          <label className={estilosSku.check}>
-            <input type="checkbox" name="archivados" value="1" defaultChecked={archivados} /> Ver archivados
-          </label>
-        </Campo>
         <div className={styles.accionesFiltro}>
           <Boton type="submit" variante="secundario">
             Filtrar
           </Boton>
           {hayFiltros && (
-            <BotonLink href={RUTA} variante="fantasma">
+            <BotonLink href={rutaPestana} variante="fantasma">
               Limpiar
             </BotonLink>
           )}
@@ -415,7 +439,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                           Editar
                         </BotonLink>
                       )}
-                      {acciones(f.id, f.codigo, f.archivadoEn !== null)}
+                      {acciones(f.id, f.codigo, f.nombre, f.archivadoEn !== null)}
                     </div>
                   </CeldaTabla>
                 </FilaTabla>

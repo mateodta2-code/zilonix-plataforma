@@ -24,6 +24,9 @@ import { mismoCodigoSku, ProductoInvalidoError } from "@/lib/inventario/crear-pr
 //   skus con FK restrict: un SKU con historia NO se puede borrar, aunque
 //   la persona acepte «perder el historial». Para eso existe Archivar: el
 //   producto sale de listas y selectores y su historia se conserva.
+// - Archivar NO exige stock 0 (pedido de Franky, 29-nov): el stock no se
+//   mueve (ni kardex ni reservas) y vuelve igual al desarchivar. Solo se
+//   bloquea un componente de un kit vigente (el kit no podría armarse).
 // - publicaciones.sku_id y pedido_items.sku_id son set null: borrar el SKU
 //   dejaría una venta o publicación sin enlace. Tampoco se permite.
 // - proyeccion_sku, sync_stock_ml y alertas_ultima_unidad caen en cascade,
@@ -36,7 +39,7 @@ type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type MotivoBloqueoEliminar = "stock" | "kardex" | "ventas" | "publicacion" | "compras" | "componente_kit" | "proyeccion";
-export type MotivoBloqueoArchivar = "stock" | "componente_kit_vigente";
+export type MotivoBloqueoArchivar = "componente_kit_vigente";
 
 const TEXTOS_ELIMINAR: Record<MotivoBloqueoEliminar, string> = {
   stock: "tiene stock en bodega",
@@ -49,7 +52,6 @@ const TEXTOS_ELIMINAR: Record<MotivoBloqueoEliminar, string> = {
 };
 
 const TEXTOS_ARCHIVAR: Record<MotivoBloqueoArchivar, string> = {
-  stock: "Tiene stock: ajústalo a 0 en Inventario antes de archivarlo",
   componente_kit_vigente: "Es componente de un kit vigente: primero quítalo del kit o archiva el kit",
 };
 
@@ -71,6 +73,13 @@ export function resumenMotivosEliminar(motivos: MotivoBloqueoEliminar[]): string
 
 export function resumenMotivosArchivar(motivos: MotivoBloqueoArchivar[]): string {
   return motivos.map(textoMotivoArchivar).join(". ") + (motivos.length > 0 ? "." : "");
+}
+
+// Aviso de la ventana Archivar cuando el SKU tiene stock (null si no tiene).
+export function textoAvisoArchivar(stockTotal: number): string | null {
+  if (!stockTotal) return null;
+  const unidades = stockTotal === 1 ? "1 unidad" : `${stockTotal.toLocaleString("es-CO")} unidades`;
+  return `Tiene ${unidades} en stock. Se conservan y vuelven al desarchivar. Mientras esté archivado no aparece en listas ni selectores.`;
 }
 
 // ?archivados=1 → vista de archivados; cualquier otro valor → vigentes.
@@ -108,7 +117,6 @@ export function calcularMotivos(usos: UsosSku): { motivosEliminar: MotivoBloqueo
   if (usos.proyeccion) motivosEliminar.push("proyeccion");
 
   const motivosArchivar: MotivoBloqueoArchivar[] = [];
-  if (usos.stockTotal !== 0) motivosArchivar.push("stock");
   if (usos.kitsDueños.some((k) => !k.archivado)) motivosArchivar.push("componente_kit_vigente");
   return { motivosEliminar, motivosArchivar };
 }
@@ -246,9 +254,24 @@ export async function archivarProducto(empresaId: string, usuarioId: string, sku
       accion: "archivar_sku",
       entidad: "sku",
       entidadId: skuId,
-      detalle: `Archivó el SKU ${evaluacion.codigo} (${evaluacion.nombre}).`,
+      detalle: `Archivó el SKU ${evaluacion.codigo} (${evaluacion.nombre})${evaluacion.stockTotal > 0 ? ` con ${evaluacion.stockTotal} unidades en stock` : ""}.`,
     });
     return { codigo: evaluacion.codigo, yaEstaba: false };
+  });
+}
+
+// Conteos de las pestañas Vigentes / Archivados de /panel/sku (toda la
+// empresa, sin el filtro de búsqueda). En sql`` solo hay columnas.
+export async function contarSkusPorEstado(empresaId: string): Promise<{ vigentes: number; archivados: number }> {
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const [fila] = await tx
+      .select({
+        vigentes: sql<number>`count(*) filter (where ${skus.archivadoEn} is null)::int`,
+        archivados: sql<number>`count(*) filter (where ${skus.archivadoEn} is not null)::int`,
+      })
+      .from(skus)
+      .where(eq(skus.empresaId, empresaId));
+    return { vigentes: Number(fila?.vigentes ?? 0), archivados: Number(fila?.archivados ?? 0) };
   });
 }
 

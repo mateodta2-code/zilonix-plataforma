@@ -15,12 +15,16 @@ export function ModalInventario({
   icono,
   onCerrar,
   children,
+  angosta = false,
 }: {
   titulo: string;
   subtitulo: string;
   icono?: React.ReactNode;
   onCerrar: () => void;
   children: React.ReactNode;
+  // Confirmaciones cortas (Archivar/Eliminar de /panel/sku): 480 px en vez
+  // de 760. Sin la prop, Modificar e Historial se ven igual que antes.
+  angosta?: boolean;
 }) {
   const cerrarRef = useRef<HTMLButtonElement>(null);
   // onCerrar cambia en cada render del padre: se lee por ref para no
@@ -50,7 +54,7 @@ export function ModalInventario({
         if (evento.target === evento.currentTarget) onCerrar();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label={`${titulo}: ${subtitulo}`} className={styles.ventana}>
+      <div role="dialog" aria-modal="true" aria-label={`${titulo}: ${subtitulo}`} className={angosta ? `${styles.ventana} ${styles.ventanaAngosta}` : styles.ventana}>
         <Tarjeta className={styles.marco}>
           <button type="button" ref={cerrarRef} className={styles.cerrar} onClick={onCerrar} aria-label="Cerrar">
             ×
