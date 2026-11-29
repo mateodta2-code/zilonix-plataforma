@@ -51,6 +51,9 @@ export const GUIA: GrupoGuia[] = [
           "Abre Pedidos para ver tus ventas. Aquí en Inicio, la guía de inicio marca cada paso cuando está hecho.",
           "Si trabajas con más personas, invítalas desde Administración → Invitar persona.",
           "Cada día, revisa las tarjetas: si una muestra pendientes, entra al módulo del menú para resolverlos.",
+          "Arriba, «En vivo · hoy» muestra lo vendido hoy en Mercado Libre y Falabella y se actualiza solo cada 20 segundos: pedidos, ticket, comparación con ayer a la misma hora, ventas por hora y las últimas ventas. Con cada venta nueva suena el «caching».",
+          "El Dueño toca «Poner meta del día» y escribe la cifra (por ejemplo 5.000.000). La meta vale todos los días hasta cambiarla; cuando las ventas del día la cruzan con la pantalla abierta, Zilonix celebra.",
+          "Para dejarlo en un televisor, toca «⛶ Modo TV»: ocupa toda la pantalla. Sales con «Salir del modo TV» o la tecla Esc.",
         ],
         consejos: [
           "Cada módulo tiene su propia guía arriba, en «Guía de este módulo».",

@@ -34,6 +34,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   pedidos, publicaciones, importaciones_ml, skus, kit_componentes, pedido_eventos, despachos_ml, productos_ml,
   seguimientos_ml, seguimiento_fotos, seguimiento_alertas,
   titulares, configuracion_finanzas, metas_mensuales,
+  -- Inicio «En vivo» (29-nov) — meta de ventas del día.
+  metas_ventas_dia,
   publicidad_anunciantes, publicidad_campanas, publicidad_anuncios, publicidad_metricas_diarias, publicidad_costos_item, publicidad_sincronizaciones,
   publicidad_campanas_cambios
   TO app_user;
@@ -280,6 +282,8 @@ ALTER TABLE configuracion_finanzas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE configuracion_finanzas FORCE ROW LEVEL SECURITY;
 ALTER TABLE metas_mensuales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE metas_mensuales FORCE ROW LEVEL SECURITY;
+ALTER TABLE metas_ventas_dia ENABLE ROW LEVEL SECURITY;
+ALTER TABLE metas_ventas_dia FORCE ROW LEVEL SECURITY;
 -- Issue #127.
 ALTER TABLE terceros ENABLE ROW LEVEL SECURITY;
 ALTER TABLE terceros FORCE ROW LEVEL SECURITY;
@@ -525,6 +529,11 @@ CREATE POLICY aislamiento_configuracion_finanzas ON configuracion_finanzas
 
 DROP POLICY IF EXISTS aislamiento_metas_mensuales ON metas_mensuales;
 CREATE POLICY aislamiento_metas_mensuales ON metas_mensuales
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+-- Inicio «En vivo» (29-nov) — mismo patrón que metas_mensuales.
+DROP POLICY IF EXISTS aislamiento_metas_ventas_dia ON metas_ventas_dia;
+CREATE POLICY aislamiento_metas_ventas_dia ON metas_ventas_dia
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 -- Issue #127 — mismo patrón: una empresa nunca ve ni toca los

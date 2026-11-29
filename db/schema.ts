@@ -331,6 +331,26 @@ export const configuracionFinanzas = pgTable(
 // cambiarla (solo el Dueño) lo revisa la acción de #126; acá la RLS
 // solo aísla por empresa. Moneda por defecto COP: decisión de Mateo
 // ya escrita en el issue.
+// Inicio «En vivo» (29-nov) — meta de VENTAS del día (lo vendido, no la
+// utilidad): una sola cifra por empresa y moneda que vale todos los días
+// hasta que el Dueño la cambie. Sin fila = sin meta. Al cruzarla, Inicio
+// celebra. La RLS aísla; quién la cambia (solo el Dueño) lo pide la acción.
+export const metasVentasDia = pgTable(
+  "metas_ventas_dia",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    monto: numeric("monto", { precision: 14, scale: 2 }).notNull(),
+    moneda: text("moneda").notNull().default("COP"),
+    actualizadaTs: timestamp("actualizada_ts", { withTimezone: true }).notNull().defaultNow(),
+    actualizadaPor: uuid("actualizada_por").references(() => usuarios.id, { onDelete: "set null" }),
+  },
+  (t) => ({
+    empresaMonedaUnica: unique("metas_ventas_dia_empresa_moneda_unica").on(t.empresaId, t.moneda),
+    montoPositivo: check("metas_ventas_dia_monto_positivo", sql`${t.monto} > 0`),
+  })
+);
+
 export const metasMensuales = pgTable(
   "metas_mensuales",
   {
