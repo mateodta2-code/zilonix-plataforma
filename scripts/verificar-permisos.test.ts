@@ -101,8 +101,8 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/conectar-ml/actions.ts",
   "app/panel/avisos-ml/page.tsx",
   // Módulo unificado «Crear producto (SKU)»: ver, inventario.consultar;
-  // crear, inventario.crear; editar y «Definir kit» (actions.ts),
-  // inventario.modificar.
+  // crear, inventario.crear; editar, «Definir kit» (actions.ts) y
+  // Archivar/Desarchivar, inventario.modificar; Eliminar, inventario.anular.
   "app/panel/sku/page.tsx",
   "app/panel/sku/actions.ts",
   // Issue #280 (WMS Fase 1) — ver pide inventario.consultar; crear
@@ -147,8 +147,9 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/sku/sin-vincular/page.tsx",
   "app/panel/sku/sin-vincular/actions.ts",
   "app/panel/sku/importar/page.tsx",
-  // Issue #280 — Crear producto (SKU): las acciones de alta, edición y
-  // carga masiva (crear, inventario.crear; editar, inventario.modificar)
+  // Issue #280 — Crear producto (SKU): las acciones de alta, edición,
+  // carga masiva, archivar y eliminar (crear, inventario.crear; editar y
+  // archivar/desarchivar, inventario.modificar; eliminar, inventario.anular)
   // siguen en esta carpeta; la pantalla es /panel/sku (arriba).
   "app/panel/sku/crear/actions.ts",
   "app/panel/pedidos/page.tsx",

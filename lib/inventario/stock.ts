@@ -142,7 +142,8 @@ export async function listarInventario(
 
 // Mismo filtro de búsqueda para la pantalla y para el CSV.
 function condicionesInventario(empresaId: string, busqueda: string | null | undefined): SQL | undefined {
-  const condiciones: SQL[] = [eq(skus.empresaId, empresaId)];
+  // Refs #280 — un SKU archivado sale de la lista de Inventario (su kardex no se filtra).
+  const condiciones: SQL[] = [eq(skus.empresaId, empresaId), isNull(skus.archivadoEn)];
   if (busqueda) {
     const patron = `%${escaparComodinesLike(busqueda)}%`;
     condiciones.push(or(ilike(skus.codigo, patron), ilike(skus.nombre, patron))!);
@@ -365,7 +366,8 @@ export async function listarSkusConStock(empresaId: string): Promise<{ id: strin
     tx
       .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre })
       .from(skus)
-      .where(and(eq(skus.empresaId, empresaId), eq(skus.esKit, false)))
+      // Refs #280 — sin archivados: no se ofrecen para mover, comprar ni devolver.
+      .where(and(eq(skus.empresaId, empresaId), eq(skus.esKit, false), isNull(skus.archivadoEn)))
       .orderBy(asc(skus.codigo))
   );
 }

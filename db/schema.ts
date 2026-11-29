@@ -997,6 +997,11 @@ export const skus = pgTable(
     categoria: text("categoria"),
     fotoUrl: text("foto_url"),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+    // Refs #280 — null = vigente. Un SKU archivado sale de las listas y
+    // selectores, pero su historial (kardex, ventas) se conserva y sigue
+    // ocupando su código. Se archiva en vez de borrar cuando ya tiene
+    // historia: el kardex es de solo inserción (lib/inventario/archivar-sku.ts).
+    archivadoEn: timestamp("archivado_en", { withTimezone: true }),
   },
   (t) => ({
     // Lista fija: agregar una categoría = migración nueva. Valores sin

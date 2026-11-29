@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { db } from "@/db";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { bodegas, kardexMovimientos, skus, stockBodega, usuarios } from "@/db/schema";
@@ -45,7 +45,8 @@ export function claveFilaInventario(f: { skuId: string; bodegaId: string | null 
 // Mismo filtro de búsqueda que listarInventario (código o nombre); el
 // patrón entra como VALOR de ilike, nunca dentro de sql``.
 function condicionesBusqueda(empresaId: string, busqueda: string | null | undefined): SQL | undefined {
-  const condiciones: SQL[] = [eq(skus.empresaId, empresaId)];
+  // Refs #280 — sin archivados (pantalla y CSV); el historial no se filtra.
+  const condiciones: SQL[] = [eq(skus.empresaId, empresaId), isNull(skus.archivadoEn)];
   if (busqueda) {
     const patron = `%${escaparComodinesLike(busqueda)}%`;
     condiciones.push(or(ilike(skus.codigo, patron), ilike(skus.nombre, patron))!);

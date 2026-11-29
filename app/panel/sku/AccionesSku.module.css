@@ -1,0 +1,36 @@
+/* Refs #280 — acciones Archivar / Eliminar de cada SKU. Solo tokens de
+   app/globals.css: el panel de aviso usa el mismo fondo translúcido que
+   .avisoSinVincular de ./page.module.css, legible en claro y oscuro. */
+
+.contenedor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.botones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  --alinear-boton: flex-start;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+  padding: 10px 12px;
+  background: var(--acento-suave);
+  border: 1px solid var(--acento);
+  border-radius: var(--radio-boton);
+}
+
+.texto {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: normal;
+}

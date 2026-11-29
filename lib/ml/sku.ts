@@ -51,7 +51,10 @@ export async function crearSku(
 // es la versión con búsqueda/filtro/orden/paginación para la tabla de
 // /panel/sku — nunca se reemplazó esta por esa, son dos usos distintos.
 export async function listarSkus(empresaId: string) {
-  return dbComoEmpresa(empresaId, (tx) => tx.select().from(skus).where(eq(skus.empresaId, empresaId)).orderBy(asc(skus.codigo)));
+  // Solo vigentes: un SKU archivado no se ofrece para kits ni para enlazar publicaciones.
+  return dbComoEmpresa(empresaId, (tx) =>
+    tx.select().from(skus).where(and(eq(skus.empresaId, empresaId), isNull(skus.archivadoEn))).orderBy(asc(skus.codigo))
+  );
 }
 
 // Tarea 2.6 — "pantalla publicaciones sin SKU" y el criterio de
@@ -117,7 +120,7 @@ export type ResultadoSkus = {
 const TAMANO_PAGINA_SKU = 25;
 
 export async function listarSkusFiltrados(empresaId: string, filtro: FiltroSkus = {}): Promise<ResultadoSkus> {
-  const condiciones = [eq(skus.empresaId, empresaId)];
+  const condiciones = [eq(skus.empresaId, empresaId), isNull(skus.archivadoEn)];
 
   const patron = patronBusquedaLike(filtro.busqueda);
   const condicionBusqueda = patron ? or(ilike(skus.codigo, patron), ilike(skus.nombre, patron)) : undefined;
