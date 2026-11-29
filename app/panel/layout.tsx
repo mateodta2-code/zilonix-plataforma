@@ -1,5 +1,6 @@
 import { tienePermiso } from "@/lib/roles";
 import { obtenerContextoPanel } from "@/lib/panel-contexto";
+import { SonidoVentas } from "@/components/notificaciones/SonidoVentas";
 import { MarcoApp } from "@/components/marco/MarcoApp";
 import type { GrupoNav } from "@/components/marco/tipos";
 import { itemsAdministracion } from "@/components/marco/menuAdministracion";
@@ -107,6 +108,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       // Issue #623 — tickets de soporte: cualquier miembro de la empresa,
       // sin permiso de módulo (app/panel/tickets).
       { etiqueta: "Tickets de soporte", href: "/panel/tickets", icono: "soporte" as const },
+      // 28-nov — avisos de venta nueva en el celular: mismo permiso que Pedidos.
+      ...(vePedidosYDespachos ? [{ etiqueta: "Notificaciones", href: "/panel/notificaciones", icono: "avisosMl" as const }] : []),
     ],
   };
 
@@ -135,6 +138,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     >
       {/* Anuncios de la plataforma (25-nov): los vigentes que publicó el superadmin. */}
       <BandaAnuncios anuncios={anuncios} />
+      {/* 28-nov: con la app abierta, suena «caching» con cada venta nueva. */}
+      <SonidoVentas />
       {/* Guía de cada módulo (19-nov), arriba de su pantalla. */}
       <GuiaModulo />
       {children}

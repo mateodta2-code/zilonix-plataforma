@@ -11,7 +11,8 @@ const dbComoEmpresa = vi.fn(async (_empresaId: string, fn: (tx: unknown) => Prom
     insert: () => ({
       values: (valores: Record<string, unknown>) => {
         valoresGuardados.push(valores);
-        return { onConflictDoUpdate: async () => undefined };
+        // .returning() (28-nov): importarPedidos pregunta si la fila es nueva (xmax = 0).
+        return { onConflictDoUpdate: () => ({ returning: async () => [{ nueva: false }] }) };
       },
     }),
   };

@@ -132,6 +132,8 @@ const RUTAS_PROTEGIDAS = new Set([
   // inventario.consultar igual que el menú.
   "app/panel/inventario/devoluciones/page.tsx",
   "app/panel/inventario/devoluciones/actions.ts",
+  "app/panel/notificaciones/page.tsx",
+  "app/panel/notificaciones/actions.ts",
   "app/panel/inventario/full/page.tsx",
   "app/panel/inventario/proyeccion/page.tsx",
   "app/panel/inventario/proyeccion/actions.ts",

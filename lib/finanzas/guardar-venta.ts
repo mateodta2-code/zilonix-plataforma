@@ -39,6 +39,9 @@ export type ResultadoGuardarVenta = {
   // Venta congelada en esta pasada (y no antes).
   recienCongelada: boolean;
   alertas: AlertaCongelado[];
+  // La venta se insertó en esta pasada (no existía). La usa la
+  // notificación de venta nueva en el celular (28-nov).
+  nueva?: boolean;
 };
 
 function skuNormalizadoONull(codigo: string | null): string | null {
@@ -71,8 +74,11 @@ export async function guardarVentaFinanzas(empresaId: string, cuentaMlId: string
         estado: venta.estado,
       })
       .onConflictDoUpdate({ target: [pedidos.empresaId, pedidos.pedidoIdExterno], set: { estado: venta.estado } })
-      .returning({ id: pedidos.id });
+      // xmax = 0 solo en la fila recién insertada (no en la actualizada por
+      // el ON CONFLICT): así se sabe si la venta es nueva sin otra consulta.
+      .returning({ id: pedidos.id, nueva: sql<boolean>`(xmax = 0)` });
     const pedidoId = pedido.id;
+    const nueva = pedido.nueva === true;
 
     const [cabecera] = await tx
       .insert(pedidosFinanzas)
@@ -120,9 +126,9 @@ export async function guardarVentaFinanzas(empresaId: string, cuentaMlId: string
     await guardarLineas(tx, empresaId, pedidoId, venta);
 
     if (cabecera.congeladoTs) {
-      return { pedidoId, estadoCosteo: cabecera.estadoCosteo, congelada: true, recienCongelada: false, alertas: [] };
+      return { pedidoId, estadoCosteo: cabecera.estadoCosteo, congelada: true, recienCongelada: false, alertas: [], nueva };
     }
-    return congelarSiCorresponde(tx, empresaId, pedidoId, cabecera.shipmentIdExterno, cabecera.formaEntrega);
+    return { ...(await congelarSiCorresponde(tx, empresaId, pedidoId, cabecera.shipmentIdExterno, cabecera.formaEntrega)), nueva };
   });
 }
 

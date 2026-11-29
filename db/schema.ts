@@ -3403,3 +3403,29 @@ export const despachoConvenioItems = pgTable(
     cantidadPositiva: check("despacho_convenio_items_cantidad_positiva", sql`${t.cantidad} > 0`),
   })
 );
+
+// Notificaciones de venta nueva en el celular (28-nov): la app web
+// instalable (manifest + service worker) se suscribe con la API de push
+// del navegador y aquí queda su suscripción. Una fila por navegador
+// (endpoint) y empresa. Cada persona solo ve y borra las suyas (RLS por
+// empresa Y usuario, como canva_conexiones); el envío lee las de la
+// empresa con suscripciones_push_venta() (db/rls-setup.sql), que solo
+// devuelve las de personas que siguen con permiso de ver ventas.
+export const suscripcionesPush = pgTable(
+  "suscripciones_push",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    usuarioId: uuid("usuario_id").notNull().references(() => usuarios.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    unicaPorNavegador: uniqueIndex("suscripciones_push_empresa_endpoint_unica").on(t.empresaId, t.endpoint),
+    endpointHttps: check("suscripciones_push_endpoint_https", sql`${t.endpoint} ~ '^https://' and char_length(${t.endpoint}) <= 1000`),
+    clavesLargo: check("suscripciones_push_claves_largo", sql`char_length(${t.p256dh}) <= 200 and char_length(${t.auth}) <= 100`),
+  })
+);
+
