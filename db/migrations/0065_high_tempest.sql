@@ -1,0 +1,1 @@
+ALTER TABLE "skus" ADD COLUMN "archivado_en" timestamp with time zone;

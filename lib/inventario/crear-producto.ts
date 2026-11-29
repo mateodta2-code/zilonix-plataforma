@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, like, ne, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { auditoria, bodegas, costosSku, kardexMovimientos, skus, stockBodega } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -52,9 +52,10 @@ export class SkuAleatorioAgotadoError extends Error {
 // Hereda de la clase que ya usa /panel/sku, con el mensaje que pide
 // esta pantalla (dice de qué producto es el código repetido).
 export class SkuYaExisteError extends SkuCodigoDuplicadoError {
-  constructor(codigo: string, nombreProducto?: string | null) {
+  constructor(codigo: string, nombreProducto?: string | null, archivado = false) {
     super(codigo);
-    this.message = `Ya existe un SKU con el código "${codigo}" en tu empresa${nombreProducto ? ` (producto: ${nombreProducto})` : ""}.`;
+    // Un archivado sigue ocupando su código: se avisa para que lo desarchive.
+    this.message = `Ya existe un SKU con el código "${codigo}" en tu empresa${nombreProducto ? ` (producto: ${nombreProducto})` : ""}${archivado ? " (está archivado)" : ""}.`;
     this.name = "SkuYaExisteError";
   }
 }
@@ -205,7 +206,7 @@ function esUnicoViolado(error: unknown, restriccion: string): boolean {
 async function skuConCodigoTx(tx: Tx, empresaId: string, codigoNormalizado: string, excluirSkuId?: string) {
   const condiciones = [eq(skus.empresaId, empresaId), sql`upper(btrim(${skus.codigo})) = ${codigoNormalizado}`];
   if (excluirSkuId) condiciones.push(ne(skus.id, excluirSkuId));
-  const [fila] = await tx.select({ id: skus.id, nombre: skus.nombre }).from(skus).where(and(...condiciones)).limit(1);
+  const [fila] = await tx.select({ id: skus.id, nombre: skus.nombre, archivadoEn: skus.archivadoEn }).from(skus).where(and(...condiciones)).limit(1);
   return fila ?? null;
 }
 
@@ -281,7 +282,7 @@ export async function crearProductoTx(tx: Tx, empresaId: string, usuarioId: stri
   } else {
     codigo = validarCodigoManual(datos.codigo!);
     const existente = await skuConCodigoTx(tx, empresaId, codigo);
-    if (existente) throw new SkuYaExisteError(codigo, existente.nombre);
+    if (existente) throw new SkuYaExisteError(codigo, existente.nombre, existente.archivadoEn !== null);
   }
 
   let skuId: string;
@@ -431,7 +432,7 @@ export async function editarProducto(empresaId: string, usuarioId: string, datos
         if (await tieneMovimientosSku(tx, empresaId, actual.id)) throw new CodigoBloqueadoError();
         codigo = validarCodigoManual(pedido);
         const otro = await skuConCodigoTx(tx, empresaId, codigo, actual.id);
-        if (otro) throw new SkuYaExisteError(codigo, otro.nombre);
+        if (otro) throw new SkuYaExisteError(codigo, otro.nombre, otro.archivadoEn !== null);
         const [costoNuevo] = await tx
           .select({ id: costosSku.id })
           .from(costosSku)
@@ -496,6 +497,7 @@ export type SkuCreado = {
   categoria: string | null;
   fotoUrl: string | null;
   creadoTs: Date;
+  archivadoEn: Date | null; // null = vigente
   costo: string | null;
   precioVenta: string | null;
   stockTotal: number | null; // null en kits (no tienen stock propio)
@@ -520,7 +522,8 @@ export function ordenSkusCreadosValido(orden: string | undefined): OrdenSkusCrea
   return ORDENES_SKUS_CREADOS.some((o) => o.valor === orden) ? (orden as OrdenSkusCreados) : "fecha_desc";
 }
 
-export type FiltroSkusCreados = { q?: string; tipo?: string; orden?: string; pagina?: number | string };
+// archivados: false (default) = solo vigentes; true = solo archivados.
+export type FiltroSkusCreados = { q?: string; tipo?: string; orden?: string; pagina?: number | string; archivados?: boolean };
 
 function ordenDeLista(orden: OrdenSkusCreados) {
   switch (orden) {
@@ -545,6 +548,7 @@ export async function listarSkusCreados(empresaId: string, filtro: FiltroSkusCre
   // Mismos valores que TIPOS_SKU_FILTRO de lib/ml/sku.ts.
   if (filtro.tipo === "kit") condiciones.push(eq(skus.esKit, true));
   if (filtro.tipo === "simple") condiciones.push(eq(skus.esKit, false));
+  condiciones.push(filtro.archivados ? isNotNull(skus.archivadoEn) : isNull(skus.archivadoEn));
   const donde = and(...condiciones);
   const orden = ordenSkusCreadosValido(filtro.orden);
 
@@ -563,6 +567,7 @@ export async function listarSkusCreados(empresaId: string, filtro: FiltroSkusCre
         categoria: skus.categoria,
         fotoUrl: skus.fotoUrl,
         creadoTs: skus.creadoTs,
+        archivadoEn: skus.archivadoEn,
         costo: costosSku.costo,
         precioVenta: costosSku.precioVenta,
       })
@@ -603,13 +608,26 @@ export async function listarSkusCreados(empresaId: string, filtro: FiltroSkusCre
   });
 }
 
-export async function obtenerSkuParaEditar(empresaId: string, skuId: string) {
+// Por defecto solo un SKU vigente (Inventario edita solo esos); la vista
+// «Ver archivados» de /panel/sku pide { archivados: true }.
+export async function obtenerSkuParaEditar(empresaId: string, skuId: string, opciones: { archivados?: boolean } = {}) {
   if (!UUID_RE.test(skuId)) return null;
   return dbComoEmpresa(empresaId, async (tx) => {
     const [fila] = await tx
-      .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, nombreBase: skus.nombreBase, esKit: skus.esKit, categoria: skus.categoria, fotoUrl: skus.fotoUrl })
+      .select({
+        id: skus.id,
+        codigo: skus.codigo,
+        nombre: skus.nombre,
+        nombreBase: skus.nombreBase,
+        esKit: skus.esKit,
+        categoria: skus.categoria,
+        fotoUrl: skus.fotoUrl,
+        archivadoEn: skus.archivadoEn,
+      })
       .from(skus)
-      .where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuId)));
+      .where(
+        and(eq(skus.empresaId, empresaId), eq(skus.id, skuId), opciones.archivados ? isNotNull(skus.archivadoEn) : isNull(skus.archivadoEn))
+      );
     if (!fila) return null;
     return { ...fila, tieneMovimientos: await tieneMovimientosSku(tx, empresaId, fila.id) };
   });

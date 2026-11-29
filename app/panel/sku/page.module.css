@@ -110,3 +110,23 @@
 .agregarKit {
   align-self: flex-start;
 }
+
+/* Refs #280 — «Ver archivados» en la fila de filtros y la celda de
+   acciones (Editar · Archivar · Eliminar) de cada SKU. */
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  font-size: 13.5px;
+  color: var(--texto);
+  cursor: pointer;
+}
+
+.accionesFila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  --alinear-boton: flex-start;
+}

@@ -15,6 +15,7 @@ import {
   type ResultadoCargaMasiva,
   type VistaPreviaCarga,
 } from "@/lib/inventario/carga-masiva-productos";
+import { archivarProducto, desarchivarProducto, eliminarProducto } from "@/lib/inventario/archivar-sku";
 
 // Issue #280 — «Crear producto (SKU)». Cada acción revisa su permiso
 // acá (crear / crear / modificar / crear / crear), además de la página.
@@ -186,4 +187,63 @@ export async function confirmarCargaMasivaAction(formData: FormData): Promise<Es
     if (!mensaje) throw error;
     return { paso: "error", mensaje };
   }
+}
+
+// Refs #280 — Archivar / Desarchivar (reversible: inventario.modificar) y
+// Eliminar (destructivo: inventario.anular). Cada acción vuelve a revisar
+// permiso, empresa y, al eliminar, el código escrito y evaluarSku.
+function rutaDeVista(formData: FormData): string {
+  return formData.get("vista") === "archivados" ? `${RUTA}?archivados=1` : RUTA;
+}
+
+export async function archivarProductoAction(formData: FormData) {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+  let resultado;
+  let mensajeError: string | null = null;
+  try {
+    resultado = await archivarProducto(empresaId, usuarioId, String(formData.get("skuId") ?? ""));
+  } catch (error) {
+    mensajeError = avisoDeError(error);
+    if (!mensajeError) throw error;
+  }
+  if (mensajeError || !resultado) redirect(conAviso(RUTA, "error", mensajeError ?? "No se pudo archivar."));
+  redirect(
+    conAviso(
+      RUTA,
+      "ok",
+      resultado.yaEstaba ? `${resultado.codigo} ya estaba archivado.` : `${resultado.codigo} archivado. Lo ves en «Ver archivados»; su historial se conserva.`
+    )
+  );
+}
+
+export async function desarchivarProductoAction(formData: FormData) {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+  let resultado;
+  let mensajeError: string | null = null;
+  try {
+    resultado = await desarchivarProducto(empresaId, usuarioId, String(formData.get("skuId") ?? ""));
+  } catch (error) {
+    mensajeError = avisoDeError(error);
+    if (!mensajeError) throw error;
+  }
+  if (mensajeError || !resultado) redirect(conAviso(`${RUTA}?archivados=1`, "error", mensajeError ?? "No se pudo desarchivar."));
+  redirect(conAviso(RUTA, "ok", `${resultado.codigo} desarchivado: vuelve a salir en las listas.`));
+}
+
+export async function eliminarProductoAction(formData: FormData) {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  await requierePermiso(usuarioId, empresaId, "inventario", "anular");
+  const ruta = rutaDeVista(formData);
+  let resultado;
+  let mensajeError: string | null = null;
+  try {
+    resultado = await eliminarProducto(empresaId, usuarioId, String(formData.get("skuId") ?? ""), String(formData.get("codigoConfirmacion") ?? ""));
+  } catch (error) {
+    mensajeError = avisoDeError(error);
+    if (!mensajeError) throw error;
+  }
+  if (mensajeError || !resultado) redirect(conAviso(ruta, "error", mensajeError ?? "No se pudo eliminar."));
+  redirect(conAviso(ruta, "ok", `Producto ${resultado.codigo} eliminado.`));
 }

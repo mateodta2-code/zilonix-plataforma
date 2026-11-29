@@ -23,6 +23,8 @@ import { crearProductoAction, editarProductoAction } from "./crear/actions";
 import { BotonSkuAleatorio } from "./crear/BotonSkuAleatorio";
 import { CargaMasivaClient } from "./crear/CargaMasivaClient";
 import { ComponentesKit } from "./ComponentesKit";
+import { AccionesSku } from "./AccionesSku";
+import { evaluarSkus, parsearFiltroArchivados, resumenMotivosArchivar, resumenMotivosEliminar, type EvaluacionSku } from "@/lib/inventario/archivar-sku";
 import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { Chip } from "@/components/marco/Chip";
@@ -50,8 +52,9 @@ const LINEAS_KIT = 6;
 // edición y carga masiva) con lo útil del SKU viejo: producto base,
 // filtros Tipo/Orden, desglose Propia/Full/De terceros, aviso de
 // publicaciones sin SKU y «Definir kit» (definirKit de lib/ml/sku.ts).
-// Ver pide inventario.consultar; crear, inventario.crear; editar y
-// kits, inventario.modificar (también en cada acción).
+// Ver pide inventario.consultar; crear, inventario.crear; editar,
+// kits y Archivar/Desarchivar, inventario.modificar; Eliminar,
+// inventario.anular (también en cada acción).
 export default async function SkuPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const { usuario, activa, permisos, rolNombre } = await obtenerContextoPanel();
   try {
@@ -62,16 +65,19 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
   }
   const puedeCrear = tienePermiso(permisos, "inventario", "crear");
   const puedeModificar = tienePermiso(permisos, "inventario", "modificar");
+  const puedeAnular = tienePermiso(permisos, "inventario", "anular");
 
   const q = (normalizarParametro(searchParams.q) ?? "").slice(0, LARGO_MAXIMO_BUSQUEDA);
   const tipoPedido = normalizarParametro(searchParams.tipo) ?? "";
   const tipo = TIPOS_SKU_FILTRO.some((t) => t.valor === tipoPedido) ? tipoPedido : "";
   const orden = ordenSkusCreadosValido(normalizarParametro(searchParams.orden));
   const editarId = normalizarParametro(searchParams.editar) ?? "";
+  // ?archivados=1 = vista de archivados; cualquier otro valor = vigentes.
+  const archivados = parsearFiltroArchivados(normalizarParametro(searchParams.archivados));
   const [bodegas, lista, enEdicion, publicacionesSinSku, catalogo] = await Promise.all([
     puedeCrear ? listarBodegas(activa.id, { soloActivas: true }) : Promise.resolve([]),
-    listarSkusCreados(activa.id, { q, tipo, orden, pagina: normalizarParametro(searchParams.pagina) }),
-    puedeModificar && editarId ? obtenerSkuParaEditar(activa.id, editarId) : Promise.resolve(null),
+    listarSkusCreados(activa.id, { q, tipo, orden, archivados, pagina: normalizarParametro(searchParams.pagina) }),
+    puedeModificar && editarId ? obtenerSkuParaEditar(activa.id, editarId, { archivados }) : Promise.resolve(null),
     listarPublicacionesSinSku(activa.id),
     puedeModificar ? listarSkus(activa.id) : Promise.resolve([]),
   ]);
@@ -80,10 +86,32 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
     activa.id,
     lista.filas.map((f) => f.id)
   );
+  // Qué bloquea Archivar/Eliminar en los SKU de esta página (y el que se
+  // edita): una consulta por tabla para todo el lote.
+  const evaluaciones: Map<string, EvaluacionSku> =
+    puedeModificar || puedeAnular
+      ? await evaluarSkus(activa.id, [...lista.filas.map((f) => f.id), ...(enEdicion ? [enEdicion.id] : [])])
+      : new Map();
+  const acciones = (skuId: string, codigo: string, archivado: boolean) => {
+    const e = evaluaciones.get(skuId);
+    if (!e) return null;
+    return (
+      <AccionesSku
+        skuId={skuId}
+        codigo={codigo}
+        archivado={archivado}
+        vista={archivados ? "archivados" : "vigentes"}
+        puedeModificar={puedeModificar}
+        puedeAnular={puedeAnular}
+        bloqueoArchivar={e.motivosArchivar.length > 0 ? resumenMotivosArchivar(e.motivosArchivar) : null}
+        bloqueoEliminar={e.motivosEliminar.length > 0 ? resumenMotivosEliminar(e.motivosEliminar) : null}
+      />
+    );
+  };
   const principal = bodegas.find((b) => b.esPrincipal)?.id ?? bodegas[0]?.id ?? "";
-  const hayFiltros = Boolean(q || tipo || orden !== "fecha_desc");
+  const hayFiltros = Boolean(q || tipo || orden !== "fecha_desc" || archivados);
   const enlacePagina = (pagina: number) =>
-    `${RUTA}?${new URLSearchParams({ ...(q ? { q } : {}), ...(tipo ? { tipo } : {}), ...(orden !== "fecha_desc" ? { orden } : {}), pagina: String(pagina) }).toString()}`;
+    `${RUTA}?${new URLSearchParams({ ...(q ? { q } : {}), ...(tipo ? { tipo } : {}), ...(orden !== "fecha_desc" ? { orden } : {}), ...(archivados ? { archivados: "1" } : {}), pagina: String(pagina) }).toString()}`;
   const simples = catalogo.filter((s) => !s.esKit);
 
   return (
@@ -152,13 +180,15 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
               </p>
             )}
             {enEdicion.esKit && <p className={styles.detalle}>Los componentes del kit se cambian en la tarjeta «Definir kit».</p>}
+            {enEdicion.archivadoEn && <p className={styles.detalle}>Este SKU está archivado: no sale en las listas ni en los selectores.</p>}
             <div className={styles.acciones}>
               <Boton type="submit">Guardar cambios</Boton>
-              <BotonLink href={RUTA} variante="fantasma">
+              <BotonLink href={archivados ? `${RUTA}?archivados=1` : RUTA} variante="fantasma">
                 Cancelar
               </BotonLink>
             </div>
           </form>
+          {acciones(enEdicion.id, enEdicion.codigo, enEdicion.archivadoEn !== null)}
         </Tarjeta>
       )}
 
@@ -265,7 +295,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         </div>
       )}
 
-      <h2 className={styles.tituloSeccion}>SKUs creados</h2>
+      <h2 className={styles.tituloSeccion}>{archivados ? "SKUs archivados" : "SKUs creados"}</h2>
       <form method="get" action={RUTA} className={styles.filtros}>
         <Campo etiqueta="Buscar por código o nombre">
           <input type="search" name="q" defaultValue={q} maxLength={LARGO_MAXIMO_BUSQUEDA} className="zx-control" />
@@ -289,6 +319,11 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
             ))}
           </select>
         </Campo>
+        <Campo etiqueta="Archivados">
+          <label className={estilosSku.check}>
+            <input type="checkbox" name="archivados" value="1" defaultChecked={archivados} /> Ver archivados
+          </label>
+        </Campo>
         <div className={styles.accionesFiltro}>
           <Boton type="submit" variante="secundario">
             Filtrar
@@ -302,7 +337,9 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
       </form>
 
       {lista.filas.length === 0 ? (
-        <EstadoVacio>{q || tipo ? "Ningún SKU coincide con esos filtros." : "Todavía no has creado ningún SKU."}</EstadoVacio>
+        <EstadoVacio>
+          {q || tipo ? "Ningún SKU coincide con esos filtros." : archivados ? "No tienes SKU archivados." : "Todavía no has creado ningún SKU."}
+        </EstadoVacio>
       ) : (
         <>
           <Tabla
@@ -347,7 +384,15 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                       </>
                     )}
                   </CeldaTabla>
-                  <CeldaTabla>{f.esKit ? <Chip>Kit</Chip> : <Chip estado="neutro">Simple</Chip>}</CeldaTabla>
+                  <CeldaTabla>
+                    {f.esKit ? <Chip>Kit</Chip> : <Chip estado="neutro">Simple</Chip>}
+                    {f.archivadoEn && (
+                      <>
+                        {" "}
+                        <Chip estado="aviso">Archivado</Chip>
+                      </>
+                    )}
+                  </CeldaTabla>
                   <CeldaTabla numerica>{mostrarMonto(f.costo)}</CeldaTabla>
                   <CeldaTabla numerica>{mostrarMonto(f.precioVenta)}</CeldaTabla>
                   <CeldaTabla numerica>
@@ -364,11 +409,14 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                   <CeldaTabla numerica className={estilosSku.numero}>{porTipo(s?.porTipo.fulfillment_ml)}</CeldaTabla>
                   <CeldaTabla numerica className={estilosSku.numero}>{porTipo(s?.porTipo.tercero)}</CeldaTabla>
                   <CeldaTabla>
-                    {puedeModificar && (
-                      <BotonLink href={`${RUTA}?editar=${f.id}`} variante="secundario" chico>
-                        Editar
-                      </BotonLink>
-                    )}
+                    <div className={estilosSku.accionesFila}>
+                      {puedeModificar && (
+                        <BotonLink href={`${RUTA}?editar=${f.id}${archivados ? "&archivados=1" : ""}`} variante="secundario" chico>
+                          Editar
+                        </BotonLink>
+                      )}
+                      {acciones(f.id, f.codigo, f.archivadoEn !== null)}
+                    </div>
                   </CeldaTabla>
                 </FilaTabla>
               );
