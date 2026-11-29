@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { tocarCaching } from "./sonidoCaching";
+import { desbloquearSonido, tocarCaching } from "./sonidoCaching";
 
 // Va en el layout del panel (28-nov): con la app abierta, cuando el service
 // worker recibe una venta nueva avisa a la página y suena el «caching». Si
@@ -16,8 +16,19 @@ export function SonidoVentas() {
     const alRecibir = (evento: MessageEvent) => {
       if (evento.data && evento.data.tipo === "venta_nueva") tocarCaching();
     };
+    // 29-nov: al abrir o recargar la app el navegador deja el audio mudo
+    // hasta que la persona toque la página; sin esto, una venta que llegaba
+    // antes de tocar «Activar» o «Probar» mostraba el aviso pero sin
+    // «caching». El primer toque en cualquier parte del panel lo desbloquea.
+    const alPrimerToque = () => desbloquearSonido();
+    window.addEventListener("pointerdown", alPrimerToque, { once: true });
+    window.addEventListener("keydown", alPrimerToque, { once: true });
     navigator.serviceWorker.addEventListener("message", alRecibir);
-    return () => navigator.serviceWorker.removeEventListener("message", alRecibir);
+    return () => {
+      window.removeEventListener("pointerdown", alPrimerToque);
+      window.removeEventListener("keydown", alPrimerToque);
+      navigator.serviceWorker.removeEventListener("message", alRecibir);
+    };
   }, []);
   return null;
 }
