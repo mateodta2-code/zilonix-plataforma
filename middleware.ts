@@ -82,7 +82,21 @@ function rutaLoginPropia(pathname: string): string | null {
   return null;
 }
 
+// 28-nov: la URL aparte de bodega (/bodega y la invitación de bodega) queda
+// INACTIVA — el vendedor opera todo desde su panel y las bodegas con
+// convenio viven en Administración → Configuración. No se borra nada (ni
+// código, ni tablas, ni cuentas de bodega): para reactivarla basta poner
+// BODEGA_URL_ACTIVA=true en el servicio y redesplegar.
+function esRutaBodegaInactiva(pathname: string): boolean {
+  if (process.env.BODEGA_URL_ACTIVA === "true") return false;
+  return pathname === "/bodega" || pathname.startsWith("/bodega/") || pathname === "/invitacion-bodega" || pathname.startsWith("/invitacion-bodega/");
+}
+
 export default clerkMiddleware(async (auth, req) => {
+  if (esRutaBodegaInactiva(req.nextUrl.pathname)) {
+    return new NextResponse("Esta página ya no está disponible.", { status: 404 });
+  }
+
   // Opcional/deseable (digest 960283135, bug real en vivo en staging):
   // Clerk completa ciertos pasos de login (SSO, verificación por link)
   // navegando a "<ruta actual>/sso-callback" — si la "ruta actual" en

@@ -40,6 +40,10 @@ import { listarBodegasQueAtiendenEmpresa } from "@/lib/bodega/empresas";
 import { listarDespachosBodegaDePedidos } from "@/lib/bodega/despachos";
 import { AsignarDomiciliario } from "./AsignarDomiciliario";
 import { EnviarABodega } from "./EnviarABodega";
+import { EnviarAConvenio } from "./EnviarAConvenio";
+import { DespachoConvenioFila } from "./DespachoConvenioFila";
+import { listarConvenios } from "@/lib/convenios/bodegas";
+import { listarDespachosConvenioComoDuena, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
@@ -51,7 +55,7 @@ import styles from "./page.module.css";
 // Pendientes, mezclada con las tarjetas). listarTarjetasDespacho solo
 // conoce "pendientes"/"despachados" (lib/ml/despachos.ts) — en
 // "impresion" ni siquiera se le llama, no hace falta esa data acá.
-type PestañaPagina = "pendientes" | "despachados" | "impresion";
+type PestañaPagina = "pendientes" | "despachados" | "impresion" | "convenios";
 
 function formatoFechaColombia(fecha: Date | string): string {
   return new Date(fecha).toLocaleString("es-CO", { timeZone: "America/Bogota" });
@@ -130,7 +134,8 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   const cuentaFiltro = normalizarParametro(searchParams.cuenta);
   const tipoFiltro = normalizarParametro(searchParams.tipo);
   const valorPestaña = normalizarParametro(searchParams.pestaña);
-  const pestañaFiltro: PestañaPagina = valorPestaña === "despachados" ? "despachados" : valorPestaña === "impresion" ? "impresion" : "pendientes";
+  const pestañaFiltro: PestañaPagina =
+    valorPestaña === "despachados" ? "despachados" : valorPestaña === "impresion" ? "impresion" : valorPestaña === "convenios" ? "convenios" : "pendientes";
   // listarTarjetasDespacho solo distingue pendientes/despachados — en
   // la pestaña de impresión ni siquiera hace falta pedirle esa data
   // (ni gastar el backfill de plazo/refresco de estado en vivo por
@@ -140,7 +145,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   const [cuentas, cuentasConError, tarjetas, puedeConectarMl] = await Promise.all([
     listarCuentasConectadas(empresa.id),
     listarCuentasConErrorDespacho(empresa.id),
-    pestañaFiltro === "impresion" ? Promise.resolve([]) : listarTarjetasDespacho(empresa.id, { cuentaId: cuentaFiltro, tipo: tipoFiltro, pestaña: pestañaParaTarjetas }),
+    pestañaFiltro === "impresion" || pestañaFiltro === "convenios" ? Promise.resolve([]) : listarTarjetasDespacho(empresa.id, { cuentaId: cuentaFiltro, tipo: tipoFiltro, pestaña: pestañaParaTarjetas }),
     puedeConsultarConfiguracion(usuario.id, empresa.id),
   ]);
   const ahora = new Date();
@@ -161,6 +166,17 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   // despachado_ts si una persona lo marcó, si no actualizado_ts), no
   // por fecha de venta — un pedido vendido hace 10 días pero
   // despachado hoy tiene que caer en "Hoy".
+  // Convenios (28-nov): como vendedora, los convenios activos a los que puede
+  // mandar un pedido; como dueña, las ventas de otros que salen de sus bodegas.
+  const convenios = await listarConvenios(empresa.id);
+  const conveniosActivos = convenios.comoVendedora.filter((c) => c.estado === "activo");
+  const esDuenaDeConvenios = convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
+  const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuena(empresa.id) : [];
+  const convenioPorPedido =
+    conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
+      ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
+      : new Map();
+  const convenioNombrePorId = new Map(convenios.comoVendedora.map((c) => [c.id, c.bodegaNombre]));
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
   const filtrosBase = { cuenta: cuentaFiltro, tipo: tipoFiltro };
@@ -195,10 +211,31 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
           { etiqueta: "Pendientes", href: hrefConFiltros(filtrosBase, { pestaña: undefined }), activa: pestañaFiltro === "pendientes" },
           { etiqueta: "Despachados", href: hrefConFiltros(filtrosBase, { pestaña: "despachados" }), activa: pestañaFiltro === "despachados" },
           { etiqueta: "Impresión masiva de guías", href: hrefConFiltros(filtrosBase, { pestaña: "impresion" }), activa: pestañaFiltro === "impresion" },
+          ...(esDuenaDeConvenios ? [{ etiqueta: "Ventas de otros vendedores", href: hrefConFiltros(filtrosBase, { pestaña: "convenios" }), activa: pestañaFiltro === "convenios" }] : []),
         ]}
       />
 
-      {pestañaFiltro === "impresion" ? (
+      {pestañaFiltro === "convenios" ? (
+        despachosConvenioDuena.length === 0 ? (
+          <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
+        ) : (
+          despachosConvenioDuena.map((d) => (
+            <DespachoConvenioFila
+              key={d.id}
+              puedeModificar={puedeModificar}
+              d={{
+                id: d.id,
+                vendedora: d.vendedoraNombre,
+                numeroPedido: d.numeroPedido,
+                estado: d.estado,
+                guia: d.guia,
+                creado: formatoFechaColombia(d.creadoTs),
+                lineas: d.lineas.map((l) => ({ sku: l.sku, titulo: l.titulo, cantidad: l.cantidad, precio: l.precioUnitario })),
+              }}
+            />
+          ))
+        )
+      ) : pestañaFiltro === "impresion" ? (
         <ImpresionMasiva empresaId={empresa.id} />
       ) : (
         <>
@@ -299,6 +336,22 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                         puedeModificar={puedeModificar}
                         estado={bodegaPorPedido.get(d.pedidoIdExterno)?.estado ?? null}
                         bodegaNombre={bodegaPorPedido.get(d.pedidoIdExterno)?.bodegaNombre ?? null}
+                      />
+                    )}
+                    {pestañaFiltro === "pendientes" && (conveniosActivos.length > 0 || convenioPorPedido.has(d.pedidoIdExterno)) && (
+                      <EnviarAConvenio
+                        pedidoIdExterno={d.pedidoIdExterno}
+                        puedeModificar={puedeModificar}
+                        convenios={conveniosActivos.map((c) => ({ id: c.id, etiqueta: `${c.bodegaNombre} (${c.duenaNombre})` }))}
+                        estado={
+                          convenioPorPedido.get(d.pedidoIdExterno)
+                            ? {
+                                estado: convenioPorPedido.get(d.pedidoIdExterno)!.estado,
+                                bodega: convenioNombrePorId.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId) ?? "convenio",
+                                guia: convenioPorPedido.get(d.pedidoIdExterno)!.guia,
+                              }
+                            : null
+                        }
                       />
                     )}
                     {puedeModificar && pestañaFiltro === "pendientes" && esFlex(d.logisticType) && (

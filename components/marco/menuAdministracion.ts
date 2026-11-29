@@ -25,6 +25,10 @@ export function itemsAdministracion(permisos: { modulo: string; accion: string }
           // vivía escondida en Configuración.
           { etiqueta: "Conectar IA", href: "/panel/conectar-ia", icono: "conectarIa" as const },
           { etiqueta: "Avisos de Mercado Libre", href: "/panel/avisos-ml", icono: "avisosMl" as const },
+          // 28-nov: Configuración bajó de la parte principal del menú a
+          // Administración; ahí se crean las bodegas (privadas o públicas)
+          // y se gestionan los convenios entre empresas.
+          { etiqueta: "Configuración", href: "/panel/configuracion", icono: "configuracion" as const },
         ]
       : []),
   ];

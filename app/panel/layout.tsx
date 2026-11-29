@@ -98,11 +98,6 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         : []),
       ...(vePublicidad ? [{ etiqueta: "Publicidad", href: "/panel/publicidad", icono: "publicidad" as const }] : []),
       ...(veActividad ? [{ etiqueta: "Actividad", href: "/panel/actividad", icono: "actividad" as const }] : []),
-      // Rama feat-promociones, punto 6 — "Conexión de IA" vive en
-      // Configuración, mismo permiso que Actividad (ambos leen
-      // "configuracion","consultar"). Primera pantalla real bajo este
-      // módulo.
-      ...(veActividad ? [{ etiqueta: "Configuración", href: "/panel/configuracion", icono: "configuracion" as const }] : []),
       // Issue #370 — Personas (miembros, invitaciones, cambiar rol), mismo
       // permiso que pide la página ("personas","consultar").
       ...(tienePermiso(permisos, "personas", "consultar") ? [{ etiqueta: "Personas", href: "/panel/personas", icono: "personas" as const }] : []),

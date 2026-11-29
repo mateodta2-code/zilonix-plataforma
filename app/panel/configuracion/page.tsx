@@ -8,6 +8,7 @@ import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
+import { PestanasConfiguracion } from "@/components/convenios/PestanasConfiguracion";
 
 // La conexión de IA se movió a Administración → Conectar IA
 // (/panel/conectar-ia): ahora son varias IA por empresa. Esta página
@@ -36,7 +37,8 @@ export default async function ConfiguracionPage() {
 
   return (
     <>
-      <EncabezadoPagina titulo="Configuración" descripcion="Ajustes generales de la empresa." />
+      <EncabezadoPagina titulo="Configuración" descripcion="Ajustes generales de la empresa, sus bodegas y sus convenios con otros vendedores." />
+      <PestanasConfiguracion activa="general" />
       <Tarjeta>
         <p style={{ fontSize: 14 }}>
           La conexión de IA ahora está en <Link href="/panel/conectar-ia">Administración → Conectar IA</Link>.
