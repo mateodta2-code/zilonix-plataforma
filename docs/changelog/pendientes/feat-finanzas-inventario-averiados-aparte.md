@@ -1,0 +1,1 @@
+- Finanzas → Inventario valorizado: la mercancía de la bodega «Averiados» (devoluciones dañadas) sale aparte en la tarjeta «Mercancía averiada», con sus unidades, y ya no suma al «Total invertido». También se puede filtrar por la ubicación «Averiados».

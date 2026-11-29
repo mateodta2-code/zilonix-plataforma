@@ -6,7 +6,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { patronBusquedaLike } from "@/lib/filtros-listado";
 import { esUuid, validarCantidad } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx, SkuNoValidoParaStockError } from "@/lib/inventario/movimientos";
-import { ENVIO_ML_ENTREGADO, filasDeDevolucionMl, type LineaVentaGuardada, type ProductoDevolucionMl } from "@/lib/inventario/devoluciones-reglas";
+import { ENVIO_ML_ENTREGADO, filasDeDevolucionMl, NOMBRE_BODEGA_AVERIADOS, type LineaVentaGuardada, type ProductoDevolucionMl } from "@/lib/inventario/devoluciones-reglas";
 
 // Productos → Devoluciones (28-nov). Lo que pidió el usuario: fecha, SKU,
 // nombre, cantidad, estado (averiado o bueno), tienda, y que las de
@@ -24,7 +24,7 @@ export class DevolucionInvalidaError extends Error {
   }
 }
 
-export const NOMBRE_BODEGA_AVERIADOS = "Averiados";
+export { NOMBRE_BODEGA_AVERIADOS } from "@/lib/inventario/devoluciones-reglas";
 export type CondicionDevolucion = "bueno" | "averiado";
 
 // Piezas puras en devoluciones-reglas.ts (se prueban sin base).

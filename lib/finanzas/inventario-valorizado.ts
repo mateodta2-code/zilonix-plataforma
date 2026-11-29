@@ -26,18 +26,23 @@ import { resolverCostoSku, type MaestraSku, type OrigenCosto } from "./combo-sku
 import { aCentavos, desdeCentavos } from "./utilidad-venta";
 import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 import { SITE_ID_DEFECTO, SITIOS_ML } from "@/lib/ml/sitios";
+import { NOMBRE_BODEGA_AVERIADOS } from "@/lib/inventario/devoluciones-reglas";
 
-export type Ubicacion = "bodegas" | "full" | "falabella";
+// «averiados» (28-nov): la bodega de devoluciones averiadas va aparte y
+// fuera del total de mercancía (una unidad dañada no vale su costo).
+export type Ubicacion = "bodegas" | "full" | "falabella" | "averiados";
 export const UBICACIONES: { valor: Ubicacion; etiqueta: string }[] = [
   { valor: "bodegas", etiqueta: "Bodegas propias" },
   { valor: "full", etiqueta: "Full de Mercado Libre" },
   { valor: "falabella", etiqueta: "Fulfillment Falabella" },
+  { valor: "averiados", etiqueta: "Averiados" },
 ];
 
 export type TipoBodegaInventario = "propia" | "fulfillment_ml" | "tercero";
 
-export function ubicacionDeBodega(tipo: TipoBodegaInventario): Ubicacion {
-  return tipo === "fulfillment_ml" ? "full" : "bodegas";
+export function ubicacionDeBodega(tipo: TipoBodegaInventario, nombre?: string): Ubicacion {
+  if (tipo === "fulfillment_ml") return "full";
+  return nombre === NOMBRE_BODEGA_AVERIADOS ? "averiados" : "bodegas";
 }
 
 export type SaldoStock = {
@@ -66,9 +71,12 @@ export type LineaValorizada = {
 };
 
 export type TotalesInventario = {
+  // Bodegas propias + Full. Sin Averiados: va en porUbicacion.averiados.
   total: string;
   // falabella: null = sin datos todavía (no es un 0).
-  porUbicacion: { bodegas: string; full: string; falabella: string | null };
+  porUbicacion: { bodegas: string; full: string; falabella: string | null; averiados: string };
+  // Unidades en la bodega Averiados (con o sin costo).
+  unidadesAveriadas: number;
   // SKU distintos con unidades y sin costo; y sus unidades.
   skusSinCosto: number;
   unidadesSinCosto: number;
@@ -109,7 +117,7 @@ export function valorizarStock(saldos: SaldoStock[], maestra: ReadonlyMap<string
       nombre: s.nombre,
       bodegaId: s.bodegaId,
       bodegaNombre: s.bodegaNombre,
-      ubicacion: ubicacionDeBodega(s.tipoBodega),
+      ubicacion: ubicacionDeBodega(s.tipoBodega, s.bodegaNombre),
       unidades,
       costoUnitario,
       origenCosto: origen,
@@ -120,15 +128,17 @@ export function valorizarStock(saldos: SaldoStock[], maestra: ReadonlyMap<string
 }
 
 export function totalizarInventario(lineas: LineaValorizada[]): TotalesInventario {
-  const porUbicacion = { bodegas: BigInt(0), full: BigInt(0) };
+  const porUbicacion = { bodegas: BigInt(0), full: BigInt(0), averiados: BigInt(0) };
   const sinCosto = new Set<string>();
   let unidadesSinCosto = 0;
   let saldosNegativos = 0;
+  let unidadesAveriadas = 0;
   for (const l of lineas) {
     if (l.unidades < 0) {
       saldosNegativos += 1;
       continue;
     }
+    if (l.ubicacion === "averiados") unidadesAveriadas += l.unidades;
     if (l.valor === null) {
       sinCosto.add(l.skuId);
       unidadesSinCosto += l.unidades;
@@ -139,7 +149,8 @@ export function totalizarInventario(lineas: LineaValorizada[]): TotalesInventari
   }
   return {
     total: desdeCentavos(porUbicacion.bodegas + porUbicacion.full),
-    porUbicacion: { bodegas: desdeCentavos(porUbicacion.bodegas), full: desdeCentavos(porUbicacion.full), falabella: null },
+    porUbicacion: { bodegas: desdeCentavos(porUbicacion.bodegas), full: desdeCentavos(porUbicacion.full), falabella: null, averiados: desdeCentavos(porUbicacion.averiados) },
+    unidadesAveriadas,
     skusSinCosto: sinCosto.size,
     unidadesSinCosto,
     saldosNegativos,
