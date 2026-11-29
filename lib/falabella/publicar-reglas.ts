@@ -36,6 +36,8 @@ export type EntradaBorradorFalabella = {
   medidas?: Partial<typeof MEDIDAS_POR_DEFECTO>;
   // Atributos propios de la categoría (FeedName → valor), ver catalogo.ts.
   atributos?: Record<string, string>;
+  // Nombres de atributos que Falabella marca como «system»: van a nivel producto.
+  atributosSistema?: string[];
   ahora?: Date;
 };
 
@@ -58,6 +60,7 @@ export type BorradorFalabella = {
   medidas: typeof MEDIDAS_POR_DEFECTO;
   imagenes: string[];
   atributos: Record<string, string>;
+  atributosSistema?: string[];
   // Impiden crear el producto. Sin esto el borrador no se puede aprobar.
   problemas: string[];
   // Se muestran pero no bloquean (ej. se recortaron imágenes).
@@ -95,6 +98,8 @@ export function formatoImagenNoAceptado(url: string): boolean {
 }
 
 const PATRON_EXCLUIDO = /\bx\s?[23]\b|\b[23]\s?x\s?1\b|\bpack\b|\bcombo\b|\bpaquete\b|suplement/i;
+
+const NOMBRE_TAG_SEGURO = /^[A-Za-z][A-Za-z0-9_]{0,60}$/;
 
 export function construirBorrador(entrada: EntradaBorradorFalabella): BorradorFalabella {
   const problemas: string[] = [];
@@ -154,6 +159,7 @@ export function construirBorrador(entrada: EntradaBorradorFalabella): BorradorFa
     medidas,
     imagenes: [...new Set(imagenes)],
     atributos: { ...(entrada.modelo.trim() && { Modelo: entrada.modelo.trim() }), ...entrada.atributos },
+    atributosSistema: (entrada.atributosSistema ?? []).filter((n) => NOMBRE_TAG_SEGURO.test(n)),
     problemas: [...new Set(problemas)],
     avisos,
   };
@@ -167,16 +173,17 @@ function esc(texto: string): string {
 
 // El nombre de un atributo viene de Falabella (GetCategoryAttributes), pero
 // por defensa solo se acepta un nombre de tag XML seguro.
-const NOMBRE_TAG_SEGURO = /^[A-Za-z][A-Za-z0-9_]{0,60}$/;
 
 export function xmlProductCreate(b: BorradorFalabella): string {
   // Variation va al nivel del producto, junto a SellerSku (no dentro de
   // ProductData). Sin variantes reales, Falabella igual la exige: «Único».
   const variacion = b.atributos.Variation?.trim() || VARIACION_UNICA;
-  const atributos = Object.entries(b.atributos)
-    .filter(([nombre, valor]) => nombre !== "Variation" && NOMBRE_TAG_SEGURO.test(nombre) && valor.trim())
-    .map(([nombre, valor]) => `<${nombre}>${esc(valor)}</${nombre}>`)
-    .join("");
+  const sistema = new Set(b.atributosSistema ?? []);
+  const validos = Object.entries(b.atributos).filter(([nombre, valor]) => nombre !== "Variation" && NOMBRE_TAG_SEGURO.test(nombre) && valor.trim());
+  const aTag = ([nombre, valor]: [string, string]) => `<${nombre}>${esc(valor)}</${nombre}>`;
+  // Los «system» van fuera de ProductData (doc. de GetCategoryAttributes).
+  const atributos = validos.filter(([n]) => !sistema.has(n)).map(aTag).join("");
+  const atributosProducto = validos.filter(([n]) => sistema.has(n)).map(aTag).join("");
   const descripcionSegura = b.descripcion.replace(/]]>/g, "]]]]><![CDATA[>");
   return (
     `<?xml version="1.0" encoding="UTF-8" ?><Request><Product>` +
@@ -187,6 +194,7 @@ export function xmlProductCreate(b: BorradorFalabella): string {
     `<Description><![CDATA[${descripcionSegura}]]></Description>` +
     `<Brand>${esc(b.marca)}</Brand>` +
     `<ProductId>${esc(b.ean)}</ProductId>` +
+    atributosProducto +
     `<BusinessUnits><BusinessUnit>` +
     `<OperatorCode>${OPERADOR_COLOMBIA}</OperatorCode>` +
     `<Price>${b.precioNormal}</Price>` +

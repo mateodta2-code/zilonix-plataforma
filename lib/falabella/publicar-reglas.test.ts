@@ -143,3 +143,13 @@ describe("imágenes para Falabella", () => {
     expect(b.problemas.join(" ")).toMatch(/al menos 2 imágenes/);
   });
 });
+
+describe("atributos de tipo system", () => {
+  it("van a nivel producto, fuera de ProductData", () => {
+    const xml = xmlProductCreate(construirBorrador({ ...base, atributos: { PaisOrigen: "China", Material: "ABS" }, atributosSistema: ["PaisOrigen"] }));
+    const dentro = xml.slice(xml.indexOf("<ProductData>"));
+    expect(xml).toContain("<PaisOrigen>China</PaisOrigen>");
+    expect(dentro).not.toContain("PaisOrigen");
+    expect(dentro).toContain("<Material>ABS</Material>");
+  });
+});
