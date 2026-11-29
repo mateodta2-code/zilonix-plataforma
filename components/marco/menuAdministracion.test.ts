@@ -7,10 +7,10 @@ import { itemsAdministracion } from "./menuAdministracion";
 
 const etiquetas = (permisos: { modulo: string; accion: string }[]) => itemsAdministracion(permisos).map((i) => i.etiqueta);
 
-const TODAS = ["Invitar persona", "Ajustar roles", "Acceso de soporte", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre"];
+const TODAS = ["Invitar persona", "Ajustar roles", "Acceso de soporte", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"];
 
 describe("itemsAdministracion", () => {
-  it("el Dueño y el Gerente (plantilla nueva) ven las 6 opciones", () => {
+  it("el Dueño y el Gerente (plantilla nueva) ven las 7 opciones", () => {
     expect(etiquetas(permisosDeDueno())).toEqual(TODAS);
     expect(etiquetas(PLANTILLAS.Gerente)).toEqual(TODAS);
   });
@@ -22,7 +22,7 @@ describe("itemsAdministracion", () => {
       { modulo: "configuracion", accion: "consultar" },
       { modulo: "configuracion", accion: "modificar" },
     ];
-    expect(etiquetas(gerenteViejo)).toEqual(["Invitar persona", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre"]);
+    expect(etiquetas(gerenteViejo)).toEqual(["Invitar persona", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"]);
     expect(etiquetas([{ modulo: "configuracion", accion: "autorizar" }])).toEqual(["Ajustar roles", "Acceso de soporte"]);
   });
 
@@ -35,8 +35,15 @@ describe("itemsAdministracion", () => {
 describe("itemsAdministracion — Conectar IA", () => {
   it("sale justo después de «Conectar marketplaces», solo con configuracion/consultar", () => {
     const e = etiquetas([{ modulo: "configuracion", accion: "consultar" }]);
-    expect(e).toEqual(["Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre"]);
+    expect(e).toEqual(["Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"]);
     expect(itemsAdministracion([{ modulo: "configuracion", accion: "consultar" }]).find((i) => i.etiqueta === "Conectar IA")?.href).toBe("/panel/conectar-ia");
     expect(etiquetas([{ modulo: "configuracion", accion: "modificar" }])).not.toContain("Conectar IA");
+  });
+});
+
+describe("itemsAdministracion — Configuración", () => {
+  it("va al final de Administración (ya no está en el menú principal)", () => {
+    const items = itemsAdministracion([{ modulo: "configuracion", accion: "consultar" }]);
+    expect(items[items.length - 1]).toMatchObject({ etiqueta: "Configuración", href: "/panel/configuracion" });
   });
 });
