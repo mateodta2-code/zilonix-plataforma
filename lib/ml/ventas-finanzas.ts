@@ -13,7 +13,6 @@
 // como parámetro para el relleno histórico.
 
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { notificarVentaNueva } from "@/lib/notificaciones/push";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { guardarVentaFinanzas, type ResultadoGuardarVenta } from "@/lib/finanzas/guardar-venta";
 import { sincronizarInventarioPedido } from "@/lib/inventario/pedidos-ml";
@@ -147,6 +146,8 @@ export async function guardarOrdenMl(
   // 28-nov: aviso de venta nueva en el celular (solo si no existía y es de
   // las últimas horas; notificarVentaNueva nunca lanza).
   if (guardada.nueva) {
+    // Import diferido: solo carga el módulo de push si hay que avisar.
+    const { notificarVentaNueva } = await import("@/lib/notificaciones/push");
     await notificarVentaNueva({ empresaId, marketplace: "ml", cuentaId: cuentaMlId, pedido: venta.pedidoIdExterno, total: venta.total, moneda: venta.moneda, fecha: venta.fecha });
   }
   // Issue #280 — reserva / confirma / libera stock con lo recién

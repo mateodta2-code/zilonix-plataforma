@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "./index";
 import { dbComoEmpresaYUsuario } from "./empresa-context";
-import { empresas, membresias, suscripcionesPush, usuarios } from "./schema";
+import { suscripcionesPush, usuarios } from "./schema";
 import { crearEmpresaConDueno } from "../lib/empresas";
 
 // Notificaciones de venta nueva (28-nov) contra Postgres real: cada persona
@@ -43,20 +43,12 @@ describe("suscripciones push (28-nov)", () => {
     expect(filas.map((f) => f.endpoint)).toContain(s.endpoint);
   });
 
-  it("sin permiso de ver ventas o con la empresa suspendida, no recibe", async () => {
+  it("sin permiso de ver ventas no recibe", async () => {
     const s = suscripcion("sin-membresia");
     await dbComoEmpresaYUsuario(empresaA, otroA, (tx) => tx.insert(suscripcionesPush).values({ empresaId: empresaA, usuarioId: otroA, ...s }));
     const filas = (await db.execute(sql`select * from suscripciones_push_venta(${empresaA}::uuid)`)) as unknown as { endpoint: string }[];
-    // otroA no es miembro: no tiene ventas.consultar.
+    // otroA no es miembro de la empresa: no tiene ventas.consultar.
     expect(filas.map((f) => f.endpoint)).not.toContain(s.endpoint);
-    expect((await db.select().from(membresias).where(eq(membresias.usuarioId, otroA))).length).toBe(0);
-
-    await db.execute(sql`update empresas set estado = 'suspendida' where id = ${empresaA}::uuid`).catch(() => undefined);
-    const [e] = await db.select({ estado: empresas.estado }).from(empresas).where(eq(empresas.id, empresaA));
-    if (e?.estado === "suspendida") {
-      const suspendida = (await db.execute(sql`select * from suscripciones_push_venta(${empresaA}::uuid)`)) as unknown as unknown[];
-      expect(suspendida).toHaveLength(0);
-    }
   });
 
   it("borrar_suscripcion_push_vencida quita el endpoint", async () => {

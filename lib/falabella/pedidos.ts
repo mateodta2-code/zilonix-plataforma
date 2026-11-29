@@ -6,7 +6,6 @@ import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
 import { parsearMontoFalabella } from "@/lib/falabella/montos";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
-import { notificarVentaNueva } from "@/lib/notificaciones/push";
 
 // GetOrders v2.0 / GetOrderItems v1.0 — confirmado contra
 // developers.falabella.com/docs/orders/getordersv2 y
@@ -197,7 +196,11 @@ export async function importarPedidos(
     }
   });
   // Fuera de la transacción: notificar nunca puede tumbar la importación.
+  // Import diferido: solo carga el módulo de push (y su conexión) si hay
+  // una venta nueva que avisar.
+  const { notificarVentaNueva } = nuevas.length > 0 ? await import("@/lib/notificaciones/push") : { notificarVentaNueva: null };
   for (const n of nuevas) {
+    if (!notificarVentaNueva) break;
     await notificarVentaNueva({ empresaId, marketplace: "falabella", cuentaId: cuentaFalabellaId, pedido: n.numeroOrden ?? n.orderId, total: n.total, moneda: n.moneda, fecha: n.fecha });
   }
   return { importados: ordenes.length, truncado };
