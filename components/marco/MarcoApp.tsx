@@ -16,6 +16,7 @@ export function MarcoApp({
   grupos,
   usuario,
   mostrarCampana = false,
+  mostrarNotificaciones = false,
   etiquetaPanel,
   cerrarSesion,
   mostrarMisDatos = true,
@@ -28,6 +29,7 @@ export function MarcoApp({
   grupos: GrupoNav[];
   usuario: DatosUsuario;
   mostrarCampana?: boolean;
+  mostrarNotificaciones?: boolean;
   etiquetaPanel?: string;
   cerrarSesion?: ReactNode;
   mostrarMisDatos?: boolean;
@@ -42,6 +44,7 @@ export function MarcoApp({
           empresasPropias={empresasPropias}
           usuario={usuario}
           mostrarCampana={mostrarCampana}
+          mostrarNotificaciones={mostrarNotificaciones}
           cerrarSesion={cerrarSesion}
         />
         <main className={styles.contenido}>
