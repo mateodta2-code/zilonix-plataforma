@@ -226,3 +226,58 @@
     display: none;
   }
 }
+
+/* Celular (28-nov): botón ☰ que abre el menú deslizable (BotonMenuMovil).
+   Escondido en pantallas anchas. */
+.botonMenuMovil {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: var(--radio-boton);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--superficie-2), var(--superficie-2)) padding-box,
+    var(--degradado-plata-borde) border-box;
+  color: var(--icono);
+  cursor: pointer;
+}
+
+.botonMenuMovil:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .botonMenuMovil {
+    display: inline-flex;
+  }
+
+  .barra {
+    height: 56px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .izquierda {
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* El saludo entra entero en vez de cortarse en «Hol…». */
+  .saludo {
+    font-size: 21px;
+  }
+
+  .derecha {
+    gap: 6px;
+  }
+
+  .select {
+    max-width: 130px;
+  }
+}

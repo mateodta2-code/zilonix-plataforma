@@ -493,3 +493,125 @@ html .subitem {
   color: var(--icono-activo);
 }
 
+
+/* ---------------------------------------------------------------------
+   Celular (28-nov, ≤640px): la barra sale del flujo y es un menú que se
+   desliza desde la izquierda con los nombres completos; lo abre ☰ en
+   BarraSuperior y se cierra con ✕, tocando afuera, con Escape o al
+   elegir una sección. El contenido usa todo el ancho. Mismo fondo que
+   body::before (--fondo-app, fijo al viewport y del mismo alto): así el
+   cálculo de data-zona de cada ítem sigue siendo correcto en tema claro.
+   Va al final para ganarle a las reglas de ≤860px (barra de íconos).
+   --------------------------------------------------------------------- */
+.fondoMovil,
+.cerrarMovil {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .barra {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 60;
+    width: min(300px, 86vw);
+    height: 100dvh;
+    padding: 18px 14px 16px;
+    background-color: var(--fondo);
+    background-image: var(--fondo-app);
+    background-repeat: no-repeat;
+    background-size: 100vw 100dvh;
+    background-position: 0 0;
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    box-shadow: none;
+  }
+
+  .barra[data-abierta-movil="true"] {
+    transform: none;
+    box-shadow: 8px 0 32px rgba(0, 0, 0, 0.45);
+  }
+
+  .fondoMovil {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+  }
+
+  .cerrarMovil {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radio-boton);
+    border: 1px solid var(--borde);
+    background: var(--superficie-2);
+    color: var(--icono);
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  /* Nombres completos otra vez (≤860px los escondía para la barra de íconos). */
+  .etiquetaItem,
+  .etiquetaGrupo,
+  .tipoPanel,
+  .etiquetaCuadrado {
+    display: block;
+  }
+
+  .piePrincipal {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  /* Logo completo en el menú, más chico para el ancho del celular. */
+  .logo {
+    padding: 4px 40px 8px 0;
+  }
+
+  .logoCompleto {
+    display: block;
+    width: 190px;
+  }
+
+  :root[data-tema="claro"] .logoCompleto {
+    display: none;
+  }
+
+  :root[data-tema="claro"] .logoCompletoClaro {
+    display: block;
+    width: 190px;
+  }
+
+  .iconoColapsado[data-variante="plata"],
+  .iconoColapsado[data-variante="oscuro"] {
+    display: none;
+  }
+
+  /* Módulos con secciones (Productos): en el menú sí cabe la lista. */
+  .soloAngosto {
+    display: none !important;
+  }
+
+  html .botonDesplegar.soloAncho {
+    display: flex !important;
+  }
+
+  .subitems.soloAncho {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  .barra {
+    transition: none;
+  }
+}
