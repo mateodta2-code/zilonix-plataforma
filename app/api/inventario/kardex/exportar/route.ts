@@ -3,16 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
-import { listarKardexParaExportar, TOPE_EXPORTAR_KARDEX } from "@/lib/inventario/stock";
+import { listarTrazabilidadParaExportar, parsearFiltroTrazabilidad, TOPE_EXPORTAR_TRAZABILIDAD } from "@/lib/inventario/trazabilidad";
 import { armarCsv, fechaArchivoBogota, fechaIsoBogota, type ValorCsv } from "@/lib/csv-exportar";
-
-// Mismo criterio que la pantalla del kardex: un id mal formado en la
-// URL se ignora (no se le pasa a la base).
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function uuidValido(valor: string | null): string | undefined {
-  return valor && UUID_RE.test(valor) ? valor : undefined;
-}
 
 // Issue #280 — «Descargar CSV» de /panel/inventario/kardex: los
 // movimientos con los filtros puestos, lo más reciente primero (mismo
@@ -34,11 +26,10 @@ export async function GET(request: NextRequest) {
     throw error;
   }
 
-  const parametros = request.nextUrl.searchParams;
-  const { filas, recortado } = await listarKardexParaExportar(empresa.id, {
-    skuId: uuidValido(parametros.get("sku")),
-    bodegaId: uuidValido(parametros.get("bodega")),
-  });
+  // Misma validación que la pantalla: lo que no pasa la lista blanca,
+  // el UUID o la fecha válida se ignora y no llega a la base.
+  const filtro = parsearFiltroTrazabilidad(request.nextUrl.searchParams);
+  const { filas, recortado } = await listarTrazabilidadParaExportar(empresa.id, filtro);
 
   const encabezados = [
     "fecha",
@@ -53,6 +44,13 @@ export async function GET(request: NextRequest) {
     "actor",
     "referencia",
     "nota",
+    // Columnas nuevas AL FINAL: las 12 de arriba siguen en el mismo
+    // orden para no romper a quien ya usa el archivo.
+    "producto",
+    "cantidad",
+    "saldo_antes",
+    "saldo_despues",
+    "responsable_email",
   ];
   const cuerpo: ValorCsv[][] = filas.map((f) => [
     fechaIsoBogota(f.ts),
@@ -64,11 +62,16 @@ export async function GET(request: NextRequest) {
     f.deltaReservado,
     f.saldoDisponible,
     f.saldoReservado,
-    f.actorTipo === "sistema" ? "sistema" : (f.actorNombre ?? "persona"),
+    f.actorTipo === "sistema" ? "sistema" : (f.responsableNombre ?? "persona"),
     f.referenciaId,
     f.nota,
+    f.productoNombre,
+    f.cantidad,
+    f.saldoAntes,
+    f.saldoDespues,
+    f.responsableEmail,
   ]);
-  if (recortado) cuerpo.push([`Archivo recortado a ${TOPE_EXPORTAR_KARDEX} filas: filtra por SKU o bodega para ver el resto`]);
+  if (recortado) cuerpo.push([`Archivo recortado a ${TOPE_EXPORTAR_TRAZABILIDAD} filas: filtra por SKU, bodega o fechas para ver el resto`]);
 
   return new NextResponse(armarCsv(encabezados, cuerpo), {
     headers: {

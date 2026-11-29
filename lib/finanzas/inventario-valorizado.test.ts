@@ -36,6 +36,24 @@ function saldo(parcial: Partial<SaldoStock> & Pick<SaldoStock, "skuId" | "codigo
 }
 
 describe("valorizarStock y totalizarInventario", () => {
+  it("la bodega Averiados va aparte y fuera del total invertido (28-nov)", () => {
+    const lineas = valorizarStock(
+      [
+        saldo({ skuId: "s1", codigo: "AGUJA", disponible: 2 }),
+        saldo({ skuId: "s1", codigo: "AGUJA", bodegaId: "av", bodegaNombre: "Averiados", disponible: 1 }),
+      ],
+      maestra
+    );
+    expect(lineas.map((l) => [l.bodegaNombre, l.ubicacion])).toEqual([
+      ["Averiados", "averiados"],
+      ["Principal", "bodegas"],
+    ]);
+    const t = totalizarInventario(lineas);
+    expect(t.total).toBe(t.porUbicacion.bodegas);
+    expect(t.porUbicacion.averiados).not.toBe("0.00");
+    expect(t.unidadesAveriadas).toBe(1);
+  });
+
   it("valoriza disponible + reservado al costo de la maestra y separa por ubicación", () => {
     const lineas = valorizarStock(
       [
@@ -52,7 +70,8 @@ describe("valorizarStock y totalizarInventario", () => {
     ]);
     expect(totalizarInventario(lineas)).toEqual({
       total: "14002.00",
-      porUbicacion: { bodegas: "4002.00", full: "10000.00", falabella: null },
+      porUbicacion: { bodegas: "4002.00", full: "10000.00", falabella: null, averiados: "0.00" },
+      unidadesAveriadas: 0,
       skusSinCosto: 0,
       unidadesSinCosto: 0,
       saldosNegativos: 0,
