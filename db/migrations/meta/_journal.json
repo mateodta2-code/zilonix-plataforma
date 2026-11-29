@@ -477,6 +477,13 @@
       "when": 1795936445497,
       "tag": "0067_wild_captain_britain",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795975109970,
+      "tag": "0068_groovy_sinister_six",
+      "breakpoints": true
     }
   ]
 }
