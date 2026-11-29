@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { auditoria, despachosMl, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
@@ -174,6 +174,36 @@ describe("sincronizarVentasCuenta (issue #130)", () => {
       tx.select({ imagen: pedidoItems.imagenUrl }).from(pedidoItems).innerJoin(pedidos, eq(pedidos.id, pedidoItems.pedidoId)).where(eq(pedidos.pedidoIdExterno, "201"))
     );
     expect(fila.imagen).toBeNull();
+  });
+
+  // Bug real (staging, 28-nov, cuenta MTTIENDA): 69 de 331 ventas no se
+  // guardaban porque el 403 de /items («Mercado Libre no le da permiso a
+  // esta aplicación para esta consulta.») se lanzaba y tumbaba la venta.
+  it("un 403 o un 5xx al leer la publicación no tumba la venta: se guarda sin foto y con el SKU de la orden", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = new URL(url);
+        if (u.pathname === "/orders/search") {
+          return json({ results: u.searchParams.get("offset") === "0" ? [orden(301, { shipping: null }), orden(302, { shipping: null })] : [] });
+        }
+        if (u.pathname === "/items") return u.searchParams.get("ids") === "MCO301" ? json({ message: "forbidden" }, 403) : json({}, 500);
+        throw new Error(`fetch no esperado: ${u.pathname}`);
+      })
+    );
+    const resultado = await sincronizarVentasCuenta(empresaId, cuentaMlId, "123456", { desde: new Date("2026-10-20T00:00:00Z") }, sinEspera);
+    expect(resultado).toMatchObject({ leidas: 2, guardadas: 2, fallidas: 0 });
+    const filas = await dbComoEmpresa(empresaId, (tx) =>
+      tx
+        .select({ orden: pedidos.pedidoIdExterno, sku: pedidoItems.skuCodigo, imagen: pedidoItems.imagenUrl })
+        .from(pedidoItems)
+        .innerJoin(pedidos, eq(pedidos.id, pedidoItems.pedidoId))
+        .where(and(eq(pedidos.empresaId, empresaId), inArray(pedidos.pedidoIdExterno, ["301", "302"])))
+    );
+    expect(filas.map((f) => [f.orden, f.sku, f.imagen]).sort()).toEqual([
+      ["301", "SYNC-1", null],
+      ["302", "SYNC-1", null],
+    ]);
   });
 
   it("si el detalle de la orden falla, se guarda igual con sale_fee × cantidad del listado", async () => {
