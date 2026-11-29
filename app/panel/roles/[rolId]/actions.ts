@@ -16,7 +16,7 @@ import {
   reemplazarPermisosDeRol,
   type Permiso,
 } from "@/lib/roles";
-import { requierePermiso } from "@/lib/permisos";
+import { exigirSinFreno, requierePermiso } from "@/lib/permisos";
 
 function leerPermisosDelFormulario(formData: FormData): Permiso[] {
   const permisos: Permiso[] = [];
@@ -42,6 +42,8 @@ async function empresaYPermisoDeQuienLlama(formData: FormData) {
 
   // Tarea 1.8 — ajustar permisos es "autorizar" en "configuracion".
   const miMembresia = await requierePermiso(usuario.id, empresa.id, "configuracion", "autorizar");
+  // Freno de seguridad (28-nov): muchos cambios de permisos en poco tiempo.
+  await exigirSinFreno(empresa.id, usuario.id, "roles");
 
   const rolId = String(formData.get("rolId") ?? "");
   if (!rolId) throw new Error("Falta el rol.");

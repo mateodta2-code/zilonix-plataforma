@@ -955,6 +955,54 @@ $fn$;
 REVOKE ALL ON FUNCTION superadmin_acciones_recientes(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION superadmin_acciones_recientes(integer) TO superadmin_user;
 
+-- Seguridad (28-nov, /superadmin/seguridad). EXCEPCIÓN A D8 aprobada por el
+-- usuario y Mateo el 28-nov SOLO para seguridad: el superadmin ve el
+-- nombre, el correo y el rol de quien fue frenado o actuó de madrugada,
+-- para poder investigar. Nunca valor_anterior/valor_nuevo ni datos de
+-- negocio: el detalle del freno solo lleva números (reglas-freno.ts). Cada
+-- vez que el superadmin abre la pantalla queda en auditoria
+-- (superadmin_ver_seguridad). Límites acotados.
+CREATE OR REPLACE FUNCTION superadmin_alertas_seguridad(limite integer DEFAULT 100)
+RETURNS TABLE (ts timestamptz, regla text, detalle text, empresa_nombre text, usuario_nombre text, usuario_email text, rol_nombre text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT a.ts, a.entidad_id, a.detalle, e.nombre, u.nombre, u.email, r.nombre
+  FROM auditoria a
+  JOIN usuarios u ON u.id = a.usuario_id
+  LEFT JOIN empresas e ON e.id = a.empresa_id
+  LEFT JOIN membresias m ON m.usuario_id = a.usuario_id AND m.empresa_id = a.empresa_id
+  LEFT JOIN roles r ON r.id = m.rol_id
+  WHERE a.accion = 'seguridad.frenado'
+  ORDER BY a.ts DESC
+  LIMIT greatest(1, least(coalesce(limite, 100), 200))
+$fn$;
+REVOKE ALL ON FUNCTION superadmin_alertas_seguridad(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION superadmin_alertas_seguridad(integer) TO superadmin_user;
+
+-- Cambios hechos de madrugada (00:00–04:59 en Bogotá) en los últimos días,
+-- por persona y empresa: no se frenan (hay quien trabaja de noche), solo
+-- se muestran. Sin cuentas superadmin ni las marcas del freno.
+CREATE OR REPLACE FUNCTION superadmin_actividad_nocturna(dias integer DEFAULT 7)
+RETURNS TABLE (empresa_nombre text, usuario_nombre text, usuario_email text, rol_nombre text, acciones bigint, ultima timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT e.nombre, u.nombre, u.email, r.nombre, count(*), max(a.ts)
+  FROM auditoria a
+  JOIN usuarios u ON u.id = a.usuario_id AND NOT u.es_superadmin
+  JOIN empresas e ON e.id = a.empresa_id
+  LEFT JOIN membresias m ON m.usuario_id = a.usuario_id AND m.empresa_id = a.empresa_id
+  LEFT JOIN roles r ON r.id = m.rol_id
+  WHERE a.actor_tipo = 'persona'
+    AND a.accion <> 'seguridad.frenado'
+    AND a.ts > now() - make_interval(days => greatest(1, least(coalesce(dias, 7), 30)))
+    AND extract(hour FROM a.ts AT TIME ZONE 'America/Bogota') < 5
+  GROUP BY e.nombre, u.nombre, u.email, r.nombre
+  ORDER BY max(a.ts) DESC
+  LIMIT 100
+$fn$;
+REVOKE ALL ON FUNCTION superadmin_actividad_nocturna(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION superadmin_actividad_nocturna(integer) TO superadmin_user;
+
 -- Estado de los procesos (25-nov, migración 0047). ejecuciones_procesos no
 -- tiene GRANT para ningún usuario de la app: cada proceso escribe SOLO su
 -- propia fila con registrar_ejecucion_proceso() (el usuario de base que

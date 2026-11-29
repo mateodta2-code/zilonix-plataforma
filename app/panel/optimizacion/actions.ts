@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { estadoFreno } from "@/lib/seguridad/freno";
 import { cookies } from "next/headers";
 import { and, eq, isNull } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
@@ -451,6 +452,9 @@ async function escribirYAuditar(
 export async function editarPrecioAction(entrada: { cuentaMlId: string; itemId: string; precio: string }): Promise<ResultadoEdicion> {
   const prep = await prepararEdicion(entrada.cuentaMlId, entrada.itemId);
   if ("error" in prep) return { ok: false, aviso: prep.error };
+  // Freno de seguridad (28-nov): muchos precios cambiados en poco tiempo.
+  const freno = await estadoFreno(prep.ctx.empresaId, prep.ctx.usuarioId, "precios");
+  if (freno.frenado) return { ok: false, aviso: freno.mensaje };
   const precio = typeof entrada.precio === "string" ? leerPrecioEscrito(entrada.precio, prep.cuenta.siteId) : null;
   if (precio === null) return { ok: false, aviso: "Escribe un precio válido, mayor que cero." };
   if (prep.item.tieneVariantes) return { ok: false, aviso: "Esta publicación tiene variantes: el precio se cambia por variante en Mercado Libre." };

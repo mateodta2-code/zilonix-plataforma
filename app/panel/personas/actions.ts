@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { conMensaje, usuarioYEmpresaActiva } from "@/lib/finanzas/contexto-accion";
 import { CambioRolInvalidoError, cambiarRolDeMiembro, QuitarAccesoInvalidoError, quitarAccesoDeMiembro } from "@/lib/personas";
-import { requierePermiso, SoloDuenoError } from "@/lib/permisos";
+import { exigirSinFreno, FrenoSeguridadError, requierePermiso, SoloDuenoError } from "@/lib/permisos";
 
 // Issue #370 — cambiar el rol de alguien de la empresa sin volver a
 // invitarlo. Pide personas.modificar acá y otra vez en
@@ -22,11 +22,13 @@ export async function cambiarRolAction(formData: FormData) {
 
   let destino: string;
   try {
+    // Freno de seguridad (28-nov): muchos cambios de rol en poco tiempo.
+    await exigirSinFreno(empresaId, usuarioId, "roles");
     const { antes, despues } = await cambiarRolDeMiembro(empresaId, usuarioId, membresiaId, claveRol);
     revalidatePath(RUTA);
     destino = conMensaje(RUTA, "ok", antes === despues ? `Ya tenía el rol ${despues}.` : `Rol cambiado de ${antes} a ${despues}.`);
   } catch (error) {
-    if (!(error instanceof CambioRolInvalidoError)) throw error;
+    if (!(error instanceof CambioRolInvalidoError) && !(error instanceof FrenoSeguridadError)) throw error;
     destino = conMensaje(RUTA, "error", error.message);
   }
   redirect(destino);
@@ -40,11 +42,13 @@ export async function quitarAccesoAction(formData: FormData) {
 
   let destino: string;
   try {
+    // Freno de seguridad (28-nov): varios accesos quitados en poco tiempo.
+    await exigirSinFreno(empresaId, usuarioId, "quitar_accesos");
     const { email } = await quitarAccesoDeMiembro(empresaId, usuarioId, membresiaId);
     revalidatePath(RUTA);
     destino = conMensaje(RUTA, "ok", `${email} ya no tiene acceso a la empresa.`);
   } catch (error) {
-    if (!(error instanceof QuitarAccesoInvalidoError) && !(error instanceof SoloDuenoError)) throw error;
+    if (!(error instanceof QuitarAccesoInvalidoError) && !(error instanceof SoloDuenoError) && !(error instanceof FrenoSeguridadError)) throw error;
     destino = conMensaje(RUTA, "error", error.message);
   }
   redirect(destino);

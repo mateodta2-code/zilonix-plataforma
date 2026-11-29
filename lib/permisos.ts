@@ -1,11 +1,36 @@
 import { obtenerMiMembresia, type MiMembresia } from "@/lib/membresias";
 import { tienePermiso, type Accion, type Modulo } from "@/lib/roles";
+import { estadoFreno } from "@/lib/seguridad/freno";
+import type { ReglaFreno } from "@/lib/seguridad/reglas-freno";
 
 export class SinPermisoError extends Error {
   constructor(modulo: Modulo, accion: Accion) {
     super(`No tienes permiso para "${accion}" en "${modulo}".`);
     this.name = "SinPermisoError";
   }
+}
+
+// Freno de seguridad (28-nov, lib/seguridad/freno.ts): la persona tiene
+// permiso, pero está haciendo algo inusual (ráfaga de cambios, precios en
+// masa, accesos…) y queda frenada unos minutos. Hereda de SinPermisoError
+// a propósito: las pantallas que ya manejan «sin permiso» no se rompen
+// (esconden los botones de editar) y las acciones que muestran el mensaje
+// del error dicen por qué.
+export class FrenoSeguridadError extends SinPermisoError {
+  readonly regla: ReglaFreno;
+  constructor(regla: ReglaFreno, mensaje: string) {
+    super("configuracion" as Modulo, "modificar");
+    this.message = mensaje;
+    this.name = "FrenoSeguridadError";
+    this.regla = regla;
+  }
+}
+
+// Las reglas específicas (precios, invitaciones, quitar accesos, roles)
+// se llaman desde su acción, antes de hacer el cambio.
+export async function exigirSinFreno(empresaId: string, usuarioId: string, regla: ReglaFreno): Promise<void> {
+  const estado = await estadoFreno(empresaId, usuarioId, regla);
+  if (estado.frenado) throw new FrenoSeguridadError(estado.regla, estado.mensaje);
 }
 
 // Tarea 1.8 — la ÚNICA función que toda ruta de negocio debe llamar
@@ -29,6 +54,9 @@ export async function requierePermiso(
   if (!miMembresia || !tienePermiso(miMembresia.permisos, modulo, accion)) {
     throw new SinPermisoError(modulo, accion);
   }
+  // Freno general (28-nov): todo lo que no es consultar pasa por acá, así
+  // que una ráfaga de cambios queda frenada en cualquier módulo.
+  if (accion !== "consultar") await exigirSinFreno(empresaId, usuarioId, "rafaga");
   return miMembresia;
 }
 

@@ -105,6 +105,22 @@ export const GUIA_SUPERADMIN: GrupoGuia[] = [
         consejos: ["Se guardan las corridas de los últimos 14 días.", SOLO_CIFRAS],
       },
       {
+        id: "seguridad",
+        titulo: "Seguridad",
+        ruta: "/superadmin/seguridad",
+        paraQue: "Ver y frenar comportamientos inusuales dentro de Zilonix: quién hizo demasiados cambios, cambió muchos precios o quitó accesos en poco tiempo.",
+        pasos: [
+          "El sistema frena solo durante 15 minutos a quien pasa un límite: 30 cambios en 10 minutos, 10 precios en 1 hora, 5 invitaciones en 1 hora, 3 accesos quitados en 1 hora o 5 cambios de roles o permisos en 1 hora. La persona ve un aviso y no puede seguir hasta que pase el tiempo.",
+          "«Personas frenadas»: cuándo, quién (nombre, correo y rol), en qué empresa y qué regla pasó.",
+          "«Actividad de madrugada»: quién hizo cambios entre las 00:00 y las 05:00 (hora de Colombia) en los últimos 7 días. No se frena; revísalo si no es normal para esa persona.",
+          "«Bloqueados por intentos fallidos»: cuentas que Clerk bloqueó por muchos intentos de contraseña (posible ataque).",
+          "«El equipo superadmin abrió el detalle de una empresa»: para vigilar que nadie del equipo entre sin motivo.",
+        ],
+        consejos: [
+          "Esta es la única pantalla donde el superadmin ve el nombre y el correo de las personas de una empresa (excepción de seguridad aprobada). Cada vez que la abres queda registrado en la auditoría.",
+        ],
+      },
+      {
         id: "anuncios",
         titulo: "Anuncios",
         ruta: "/superadmin/anuncios",

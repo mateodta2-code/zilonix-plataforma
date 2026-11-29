@@ -330,6 +330,7 @@ const RUTAS_SUPERADMIN = new Set([
   "app/superadmin/(panel)/metricas/page.tsx",
   "app/superadmin/(panel)/conexiones/page.tsx",
   "app/superadmin/(panel)/procesos/page.tsx",
+  "app/superadmin/(panel)/seguridad/page.tsx",
   "app/superadmin/(panel)/anuncios/page.tsx",
   "app/superadmin/(panel)/anuncios/actions.ts",
   "app/superadmin/soporte-imagen/[ticketId]/[archivo]/route.ts",

@@ -257,7 +257,12 @@ export const auditoria = pgTable("auditoria", {
   // columna. Su RLS es aparte (db/rls-setup.sql, app.bodega_id).
   bodegaId: uuid("bodega_id").references((): AnyPgColumn => bodegas3pl.id, { onDelete: "set null" }),
   ts: timestamp("ts", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => ({
+  // Freno de seguridad (28-nov, lib/seguridad/freno.ts): cuenta las
+  // acciones recientes de un usuario en una empresa en cada cambio; sin
+  // este índice sería un recorrido de toda la tabla.
+  porEmpresaUsuarioTs: index("auditoria_empresa_usuario_ts_idx").on(t.empresaId, t.usuarioId, t.ts),
+}));
 
 // Issue #125 (Z-FIN-03) — persona o sociedad DENTRO de una empresa.
 // No es otra fila de `empresas` (eso seguiría siendo D2, un NIT por

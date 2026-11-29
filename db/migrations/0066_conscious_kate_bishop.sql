@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "auditoria_empresa_usuario_ts_idx" ON "auditoria" USING btree ("empresa_id","usuario_id","ts");

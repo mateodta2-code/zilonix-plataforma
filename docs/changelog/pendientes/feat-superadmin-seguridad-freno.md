@@ -1,0 +1,3 @@
+- Freno de seguridad: Zilonix frena 15 minutos a quien, ya dentro, hace algo inusual (30 cambios en 10 min; 10 cambios de precio, 5 invitaciones, 3 accesos quitados o 5 cambios de roles/permisos en 1 h). La persona ve un aviso y no puede seguir.
+- Superadmin → Seguridad: personas frenadas, actividad de madrugada (00:00–05:00, 7 días), cuentas bloqueadas en Clerk por intentos fallidos y veces que el equipo superadmin abrió el detalle de una empresa. Muestra nombre, correo y rol (excepción a D8 solo para seguridad, aprobada por Mateo el 28-nov); cada visita queda en la auditoría.
+- Migración 0066: índice auditoria (empresa_id, usuario_id, ts) para el freno. rls-setup: superadmin_alertas_seguridad y superadmin_actividad_nocturna (SECURITY DEFINER).

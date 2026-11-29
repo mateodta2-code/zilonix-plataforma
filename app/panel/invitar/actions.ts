@@ -6,7 +6,7 @@ import { crearInvitacion } from "@/lib/invitaciones";
 import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { NOMBRES_PLANTILLA, permisosDeRolesPorNombre, plantillasQuePuedeDar, type NombrePlantilla } from "@/lib/roles";
-import { requierePermiso } from "@/lib/permisos";
+import { exigirSinFreno, requierePermiso } from "@/lib/permisos";
 
 export async function crearInvitacionAction(formData: FormData) {
   const usuario = await obtenerOCrearUsuarioActual();
@@ -24,6 +24,8 @@ export async function crearInvitacionAction(formData: FormData) {
   // SinPermisoError si el rol de quien manda el formulario no lo
   // tiene, aunque haya manipulado el HTML para saltarse la pantalla.
   const miMembresia = await requierePermiso(usuario.id, empresa.id, "personas", "crear");
+  // Freno de seguridad (28-nov): muchas invitaciones en poco tiempo.
+  await exigirSinFreno(empresa.id, usuario.id, "invitaciones");
 
   const email = String(formData.get("email") ?? "").trim();
   const rolNombre = String(formData.get("rol") ?? "") as NombrePlantilla;
