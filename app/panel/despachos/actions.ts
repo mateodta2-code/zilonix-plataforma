@@ -7,6 +7,9 @@ import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { textoResultadoCuenta, traerVentasDelMes } from "@/lib/finanzas/traer-ventas-mes";
 import { DespachoBodegaError, enviarPedidoABodega } from "@/lib/bodega/despachos";
+import { ConvenioError } from "@/lib/convenios/bodegas";
+import { enviarPedidoAConvenio, marcarDespachadoConvenio } from "@/lib/convenios/despachos";
+import { StockInsuficienteError } from "@/lib/inventario/calculos";
 import { asignarEntrega, EntregaInvalidaError, quitarEntrega } from "@/lib/entregas/entregas";
 import { DatosEntregaInvalidosError } from "@/lib/entregas/datos";
 import { deshacerDespachado, DespachoNoEncontradoError, GuiaNoVistaError, marcarDespachado, VentanaDeshacerVencidaError } from "@/lib/ml/despachos";
@@ -146,6 +149,40 @@ export async function enviarABodegaAction(pedidoIdExterno: string): Promise<Resu
   } catch (error) {
     if (error instanceof DespachoBodegaError) return { ok: false, error: error.message };
     if (error instanceof SinPermisoError) return { ok: false, error: "No tienes permiso para enviar pedidos a la bodega." };
+    throw error;
+  }
+  revalidatePath("/panel/despachos");
+  return { ok: true };
+}
+
+// Convenios (28-nov) — la vendedora manda su pedido a la bodega de la dueña.
+export async function enviarAConvenioAction(pedidoIdExterno: string, convenioId: string): Promise<ResultadoAccion> {
+  const sesion = await usuarioYEmpresaActiva();
+  if (!sesion) return { ok: false, error: "Sin sesión." };
+  try {
+    await requierePermiso(sesion.usuarioId, sesion.empresaId, "ventas", "modificar");
+    await enviarPedidoAConvenio(sesion.empresaId, sesion.usuarioId, pedidoIdExterno, convenioId);
+  } catch (error) {
+    if (error instanceof ConvenioError) return { ok: false, error: error.message };
+    if (error instanceof SinPermisoError) return { ok: false, error: "No tienes permiso para enviar pedidos a un convenio." };
+    throw error;
+  }
+  revalidatePath("/panel/despachos");
+  return { ok: true };
+}
+
+// Convenios — la dueña marca despachada la venta de otro vendedor; ahí sale
+// el stock de su bodega.
+export async function marcarDespachadoConvenioAction(despachoId: string, guia: string): Promise<ResultadoAccion> {
+  const sesion = await usuarioYEmpresaActiva();
+  if (!sesion) return { ok: false, error: "Sin sesión." };
+  try {
+    await requierePermiso(sesion.usuarioId, sesion.empresaId, "ventas", "modificar");
+    await marcarDespachadoConvenio(sesion.empresaId, sesion.usuarioId, despachoId, guia);
+  } catch (error) {
+    if (error instanceof ConvenioError) return { ok: false, error: error.message };
+    if (error instanceof StockInsuficienteError) return { ok: false, error: "No alcanza el stock de la bodega para despachar este pedido." };
+    if (error instanceof SinPermisoError) return { ok: false, error: "No tienes permiso para despachar." };
     throw error;
   }
   revalidatePath("/panel/despachos");

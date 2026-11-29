@@ -1,5 +1,6 @@
 import { tienePermiso } from "@/lib/roles";
 import { obtenerContextoPanel } from "@/lib/panel-contexto";
+import { SonidoVentas } from "@/components/notificaciones/SonidoVentas";
 import { MarcoApp } from "@/components/marco/MarcoApp";
 import type { GrupoNav } from "@/components/marco/tipos";
 import { itemsAdministracion } from "@/components/marco/menuAdministracion";
@@ -98,11 +99,6 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         : []),
       ...(vePublicidad ? [{ etiqueta: "Publicidad", href: "/panel/publicidad", icono: "publicidad" as const }] : []),
       ...(veActividad ? [{ etiqueta: "Actividad", href: "/panel/actividad", icono: "actividad" as const }] : []),
-      // Rama feat-promociones, punto 6 — "Conexión de IA" vive en
-      // Configuración, mismo permiso que Actividad (ambos leen
-      // "configuracion","consultar"). Primera pantalla real bajo este
-      // módulo.
-      ...(veActividad ? [{ etiqueta: "Configuración", href: "/panel/configuracion", icono: "configuracion" as const }] : []),
       // Issue #370 — Personas (miembros, invitaciones, cambiar rol), mismo
       // permiso que pide la página ("personas","consultar").
       ...(tienePermiso(permisos, "personas", "consultar") ? [{ etiqueta: "Personas", href: "/panel/personas", icono: "personas" as const }] : []),
@@ -112,6 +108,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       // Issue #623 — tickets de soporte: cualquier miembro de la empresa,
       // sin permiso de módulo (app/panel/tickets).
       { etiqueta: "Tickets de soporte", href: "/panel/tickets", icono: "soporte" as const },
+      // 28-nov — avisos de venta nueva en el celular: mismo permiso que Pedidos.
+      ...(vePedidosYDespachos ? [{ etiqueta: "Notificaciones", href: "/panel/notificaciones", icono: "avisosMl" as const }] : []),
     ],
   };
 
@@ -140,6 +138,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     >
       {/* Anuncios de la plataforma (25-nov): los vigentes que publicó el superadmin. */}
       <BandaAnuncios anuncios={anuncios} />
+      {/* 28-nov: con la app abierta, suena «caching» con cada venta nueva. */}
+      <SonidoVentas />
       {/* Guía de cada módulo (19-nov), arriba de su pantalla. */}
       <GuiaModulo />
       {children}

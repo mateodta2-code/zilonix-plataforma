@@ -120,6 +120,9 @@ REVOKE UPDATE, DELETE ON pagos_terceros_ventas FROM app_user;
 -- Pablo/Mateo: queda desconectada_ts como histórico, los tokens se
 -- limpian con UPDATE, no con DELETE) — por eso sin DELETE acá.
 GRANT SELECT, INSERT, UPDATE ON canva_conexiones TO app_user;
+-- Notificaciones de venta nueva (28-nov): cada persona guarda y borra la
+-- suscripción de su propio navegador.
+GRANT SELECT, INSERT, UPDATE, DELETE ON suscripciones_push TO app_user;
 -- Issue #422 (conciliación Falabella) — los movimientos del reporte de
 -- transacciones se UPSERTean al reimportar (solo cambian estado de pago
 -- y estado de cuenta) y nunca se borran: sin DELETE.
@@ -350,6 +353,8 @@ ALTER TABLE pagos_terceros_ventas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pagos_terceros_ventas FORCE ROW LEVEL SECURITY;
 ALTER TABLE canva_conexiones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE canva_conexiones FORCE ROW LEVEL SECURITY;
+ALTER TABLE suscripciones_push ENABLE ROW LEVEL SECURITY;
+ALTER TABLE suscripciones_push FORCE ROW LEVEL SECURITY;
 ALTER TABLE accesos_temporales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE accesos_temporales FORCE ROW LEVEL SECURITY;
 ALTER TABLE cuentas_ml ENABLE ROW LEVEL SECURITY;
@@ -675,6 +680,15 @@ CREATE POLICY aislamiento_pagos_terceros_ventas ON pagos_terceros_ventas
 -- deja ver ninguna fila (usuario_actual queda sin fijar → NULL).
 DROP POLICY IF EXISTS aislamiento_canva_conexiones ON canva_conexiones;
 CREATE POLICY aislamiento_canva_conexiones ON canva_conexiones
+  USING (
+    empresa_id = current_setting('app.empresa_actual', true)::uuid
+    AND usuario_id = NULLIF(current_setting('app.usuario_actual', true), '')::uuid
+  );
+
+-- Igual que canva_conexiones: una persona nunca ve ni borra la suscripción
+-- de otra persona de la misma empresa.
+DROP POLICY IF EXISTS aislamiento_suscripciones_push ON suscripciones_push;
+CREATE POLICY aislamiento_suscripciones_push ON suscripciones_push
   USING (
     empresa_id = current_setting('app.empresa_actual', true)::uuid
     AND usuario_id = NULLIF(current_setting('app.usuario_actual', true), '')::uuid
@@ -1827,3 +1841,198 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION registrar_ingreso_empresa() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registrar_ingreso_empresa() TO app_user;
+
+-- ---------------------------------------------------------------------
+-- Convenios entre empresas (28-nov, migración 0065). Es la ÚNICA excepción
+-- al aislamiento por empresa y es de dos partes, nunca de terceros: una
+-- fila de convenios_bodega / despachos_convenio / despacho_convenio_items
+-- la ven la empresa dueña de la bodega y la empresa vendedora, y nadie más.
+--   · convenios_bodega: la dueña decide (UPDATE de estado); la vendedora
+--     solo lee. Nace por solicitar_convenio() (SECURITY DEFINER), nunca
+--     por INSERT directo: así nadie pide convenio sobre una bodega
+--     privada ni a nombre de otra empresa.
+--   · despachos_convenio: solo se crea si existe un convenio ACTIVO de esa
+--     empresa vendedora con esa bodega (el WITH CHECK lo comprueba). La
+--     dueña lo marca despachado (estado, guía, quién y cuándo) y nada más.
+--   · Catálogo público: bodegas_publicas() y catalogo_bodega_publica()
+--     devuelven solo nombre, ciudad, dueña, SKU, nombre del producto y
+--     disponible de bodegas PÚBLICAS y activas — nunca costos, kardex ni
+--     ventas de la dueña.
+-- ---------------------------------------------------------------------
+ALTER TABLE convenios_bodega ENABLE ROW LEVEL SECURITY;
+ALTER TABLE convenios_bodega FORCE ROW LEVEL SECURITY;
+ALTER TABLE despachos_convenio ENABLE ROW LEVEL SECURITY;
+ALTER TABLE despachos_convenio FORCE ROW LEVEL SECURITY;
+ALTER TABLE despacho_convenio_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE despacho_convenio_items FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON convenios_bodega, despachos_convenio, despacho_convenio_items FROM PUBLIC;
+GRANT SELECT ON convenios_bodega, despachos_convenio, despacho_convenio_items TO app_user;
+GRANT INSERT ON despachos_convenio, despacho_convenio_items TO app_user;
+GRANT UPDATE (estado, decidido_por, decidido_ts, actualizado_ts) ON convenios_bodega TO app_user;
+GRANT UPDATE (estado, guia, despachado_por, despachado_ts) ON despachos_convenio TO app_user;
+
+DROP POLICY IF EXISTS convenio_ver ON convenios_bodega;
+CREATE POLICY convenio_ver ON convenios_bodega FOR SELECT TO app_user
+  USING (
+    empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+    OR empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+  );
+DROP POLICY IF EXISTS convenio_decidir ON convenios_bodega;
+CREATE POLICY convenio_decidir ON convenios_bodega FOR UPDATE TO app_user
+  USING (empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid)
+  WITH CHECK (empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid);
+
+DROP POLICY IF EXISTS despacho_convenio_ver ON despachos_convenio;
+CREATE POLICY despacho_convenio_ver ON despachos_convenio FOR SELECT TO app_user
+  USING (
+    empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+    OR empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+  );
+DROP POLICY IF EXISTS despacho_convenio_crear ON despachos_convenio;
+CREATE POLICY despacho_convenio_crear ON despachos_convenio FOR INSERT TO app_user
+  WITH CHECK (
+    empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+    AND estado = 'pendiente'
+    AND EXISTS (
+      SELECT 1 FROM convenios_bodega c
+      WHERE c.id = despachos_convenio.convenio_id
+        AND c.bodega_id = despachos_convenio.bodega_id
+        AND c.empresa_duena_id = despachos_convenio.empresa_duena_id
+        AND c.empresa_vendedora_id = despachos_convenio.empresa_vendedora_id
+        AND c.estado = 'activo'
+    )
+  );
+DROP POLICY IF EXISTS despacho_convenio_despachar ON despachos_convenio;
+CREATE POLICY despacho_convenio_despachar ON despachos_convenio FOR UPDATE TO app_user
+  USING (empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid AND estado = 'pendiente')
+  WITH CHECK (empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid AND estado = 'despachado');
+
+DROP POLICY IF EXISTS despacho_convenio_items_ver ON despacho_convenio_items;
+CREATE POLICY despacho_convenio_items_ver ON despacho_convenio_items FOR SELECT TO app_user
+  USING (
+    empresa_duena_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+    OR empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+  );
+DROP POLICY IF EXISTS despacho_convenio_items_crear ON despacho_convenio_items;
+CREATE POLICY despacho_convenio_items_crear ON despacho_convenio_items FOR INSERT TO app_user
+  WITH CHECK (
+    empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+    AND EXISTS (
+      SELECT 1 FROM despachos_convenio d
+      WHERE d.id = despacho_convenio_items.despacho_id
+        AND d.empresa_vendedora_id = despacho_convenio_items.empresa_vendedora_id
+        AND d.empresa_duena_id = despacho_convenio_items.empresa_duena_id
+    )
+  );
+
+-- Solicitar convenio: la empresa de la sesión (la vendedora) pide vender
+-- desde una bodega PÚBLICA y activa de OTRA empresa. Si ya hubo una
+-- solicitud rechazada o revocada, se reabre como pendiente; si está
+-- pendiente, activa o pausada no se toca (devuelve esa misma fila).
+CREATE OR REPLACE FUNCTION solicitar_convenio(p_bodega_id uuid, p_usuario_id uuid)
+RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_vendedora uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
+  v_bodega bodegas%ROWTYPE;
+  v_id uuid;
+BEGIN
+  IF v_vendedora IS NULL THEN
+    RAISE EXCEPTION 'Sin empresa activa';
+  END IF;
+  SELECT * INTO v_bodega FROM bodegas WHERE id = p_bodega_id AND visibilidad = 'publica' AND activa;
+  IF NOT FOUND OR v_bodega.empresa_id = v_vendedora THEN
+    RAISE EXCEPTION 'Esa bodega no está disponible para convenio';
+  END IF;
+  INSERT INTO convenios_bodega (bodega_id, empresa_duena_id, empresa_vendedora_id, bodega_nombre, duena_nombre, vendedora_nombre, solicitado_por)
+  VALUES (
+    v_bodega.id, v_bodega.empresa_id, v_vendedora, v_bodega.nombre,
+    (SELECT nombre FROM empresas WHERE id = v_bodega.empresa_id),
+    (SELECT nombre FROM empresas WHERE id = v_vendedora),
+    p_usuario_id
+  )
+  ON CONFLICT (bodega_id, empresa_vendedora_id) DO UPDATE
+    SET estado = 'pendiente', solicitado_por = EXCLUDED.solicitado_por, decidido_por = NULL, decidido_ts = NULL,
+        creado_ts = now(), actualizado_ts = now()
+    WHERE convenios_bodega.estado IN ('rechazado', 'revocado')
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN
+    SELECT id INTO v_id FROM convenios_bodega WHERE bodega_id = v_bodega.id AND empresa_vendedora_id = v_vendedora;
+  END IF;
+  RETURN v_id;
+END
+$fn$;
+REVOKE ALL ON FUNCTION solicitar_convenio(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION solicitar_convenio(uuid, uuid) TO app_user;
+
+-- Catálogo de bodegas públicas de OTRAS empresas (nunca las propias).
+CREATE OR REPLACE FUNCTION bodegas_publicas()
+RETURNS TABLE (bodega_id uuid, nombre text, ciudad text, duena_nombre text, productos bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT b.id, b.nombre, b.ciudad, e.nombre,
+    (SELECT count(*) FROM stock_bodega s WHERE s.bodega_id = b.id AND s.empresa_id = b.empresa_id AND s.disponible > 0)
+  FROM bodegas b
+  JOIN empresas e ON e.id = b.empresa_id
+  WHERE b.visibilidad = 'publica' AND b.activa
+    AND b.empresa_id IS DISTINCT FROM NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+  ORDER BY e.nombre, b.nombre
+$fn$;
+REVOKE ALL ON FUNCTION bodegas_publicas() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION bodegas_publicas() TO app_user;
+
+-- Productos de una bodega pública (SKU, nombre y disponible; nada más).
+CREATE OR REPLACE FUNCTION catalogo_bodega_publica(p_bodega_id uuid)
+RETURNS TABLE (sku text, nombre text, disponible integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT k.codigo, k.nombre, s.disponible
+  FROM bodegas b
+  JOIN stock_bodega s ON s.bodega_id = b.id AND s.empresa_id = b.empresa_id
+  JOIN skus k ON k.id = s.sku_id AND k.empresa_id = b.empresa_id
+  WHERE b.id = p_bodega_id AND b.visibilidad = 'publica' AND b.activa
+    AND b.empresa_id IS DISTINCT FROM NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+  ORDER BY k.nombre
+  LIMIT 500
+$fn$;
+REVOKE ALL ON FUNCTION catalogo_bodega_publica(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION catalogo_bodega_publica(uuid) TO app_user;
+
+-- Notificaciones de venta nueva (28-nov). El envío corre dentro de los
+-- procesos de ventas (avisos de ML, importación de Falabella), sin sesión
+-- de una persona: esta función devuelve las suscripciones de UNA empresa
+-- activa, solo de personas que hoy tienen permiso de ver ventas (si se lo
+-- quitan, dejan de recibir sin borrar nada). Solo para app_user.
+CREATE OR REPLACE FUNCTION suscripciones_push_venta(p_empresa uuid)
+RETURNS TABLE (endpoint text, p256dh text, auth text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT s.endpoint, s.p256dh, s.auth
+  FROM suscripciones_push s
+  JOIN empresas e ON e.id = s.empresa_id AND e.estado = 'activa'
+  WHERE s.empresa_id = p_empresa
+    AND EXISTS (
+      SELECT 1 FROM membresias m
+      JOIN permisos_rol p ON p.rol_id = m.rol_id
+      WHERE m.usuario_id = s.usuario_id AND m.empresa_id = s.empresa_id
+        AND p.modulo = 'ventas' AND p.accion = 'consultar'
+    )
+  LIMIT 200
+$fn$;
+REVOKE ALL ON FUNCTION suscripciones_push_venta(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION suscripciones_push_venta(uuid) TO app_user;
+
+-- El servicio de push respondió que esa suscripción ya no existe (404/410:
+-- desinstalaron la app o quitaron el permiso): se borra en todas las
+-- empresas. Solo el endpoint exacto.
+CREATE OR REPLACE FUNCTION borrar_suscripcion_push_vencida(p_endpoint text)
+RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  DELETE FROM suscripciones_push WHERE endpoint = p_endpoint
+$fn$;
+REVOKE ALL ON FUNCTION borrar_suscripcion_push_vencida(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION borrar_suscripcion_push_vencida(text) TO app_user;
+

@@ -1,0 +1,8 @@
+- **Bodegas con convenio entre empresas (28-nov, migración 0065).**
+  - «Configuración» baja del menú principal a Administración y ahora tiene tres pestañas: General, Bodegas y Convenios.
+  - Cada empresa crea sus bodegas (propia o externa de referencia) y las marca **privadas** o **públicas**, con opción de cambiar después. Solo una bodega propia puede ser pública.
+  - Convenios: una empresa vendedora ve las bodegas públicas de otras (con SKU, nombre y disponible), pide convenio y la dueña aprueba, rechaza, pausa, reactiva o revoca (aprobación siempre manual; pide `configuracion.autorizar`).
+  - Despachos: la vendedora manda un pedido a un convenio activo («Despachar desde un convenio»); a la dueña le aparece en Despachos → «Ventas de otros vendedores» con SKU, cantidades y precio de venta; al marcarlo despachado sale el stock de su bodega (kardex, origen `convenio`). Las dos partes ven todo; nadie ve las demás ventas de la otra.
+  - Seguridad: tablas `convenios_bodega`, `despachos_convenio` y `despacho_convenio_items` con RLS de dos partes (dueña y vendedora, nadie más); catálogo público y solicitud por funciones `SECURITY DEFINER` en `db/rls-setup.sql`. Prueba de aislamiento en `db/rls-convenios.test.ts`.
+  - La URL aparte de bodega (`/bodega`, `/invitacion-bodega`) queda **inactiva** (404) salvo que se ponga `BODEGA_URL_ACTIVA=true`; no se borró nada.
+  - Pendiente (fase 4): pagos entre las partes (convenios de pago o monedero) y suma de ventas de terceros en el Inicio de la dueña.

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { BotonMenuMovil } from "./BotonMenuMovil";
 import { cambiarEmpresaActiva } from "@/app/panel/actions";
 import { Boton } from "./Boton";
 import { BotonCerrarSesion } from "./BotonCerrarSesion";
@@ -25,6 +26,8 @@ export function BarraSuperior({
   return (
     <header className={styles.barra}>
       <div className={styles.izquierda}>
+        {/* Celular (28-nov): ☰ abre el menú deslizable (solo en pantalla angosta). */}
+        <BotonMenuMovil />
         {/* Corrección (fix-ui-claro-sidebar-marca, punto 1): el
             saludo vive acá (header) pero solo se pinta en /panel
             exacto — SaludoHeader decide con usePathname(), ver ese

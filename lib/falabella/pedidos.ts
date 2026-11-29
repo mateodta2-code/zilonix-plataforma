@@ -157,10 +157,12 @@ export async function importarPedidos(
     };
   });
 
+  // Las órdenes que no existían (para la notificación de venta nueva).
+  const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
     for (const { orderId, numeroOrden, fecha, total, moneda, estado, items } of filas) {
       try {
-        await tx
+        const [fila] = await tx
           .insert(pedidosFalabella)
           .values({
             empresaId,
@@ -182,7 +184,10 @@ export async function importarPedidos(
             // costo_manual y flete_manual NUNCA van acá: los escribe solo
             // la persona desde Finanzas y resincronizar no puede borrarlos.
             set: { estado, total, items, numeroOrden: sql`coalesce(excluded.numero_orden, ${pedidosFalabella.numeroOrden})` },
-          });
+          })
+          // xmax = 0 solo en la fila recién insertada.
+          .returning({ nueva: sql<boolean>`(xmax = 0)` });
+        if (fila?.nueva === true) nuevas.push({ orderId, numeroOrden, fecha, total, moneda });
       } catch (error) {
         // Issue #422: sin el OrderId, el log solo decía "invalid input
         // syntax" y no había cómo saber qué pedido revisar.
@@ -190,6 +195,14 @@ export async function importarPedidos(
       }
     }
   });
+  // Fuera de la transacción: notificar nunca puede tumbar la importación.
+  // Import diferido: solo carga el módulo de push (y su conexión) si hay
+  // una venta nueva que avisar.
+  const { notificarVentaNueva } = nuevas.length > 0 ? await import("@/lib/notificaciones/push") : { notificarVentaNueva: null };
+  for (const n of nuevas) {
+    if (!notificarVentaNueva) break;
+    await notificarVentaNueva({ empresaId, marketplace: "falabella", cuentaId: cuentaFalabellaId, pedido: n.numeroOrden ?? n.orderId, total: n.total, moneda: n.moneda, fecha: n.fecha });
+  }
   return { importados: ordenes.length, truncado };
 }
 

@@ -275,7 +275,7 @@ describe("middleware — /bodega y /domiciliario cerrados por defecto, con login
   const envOriginal = { ...process.env };
   beforeEach(() => {
     vi.resetModules();
-    process.env = { ...envOriginal, RAILWAY_PUBLIC_DOMAIN: "staging.zilonix.test" };
+    process.env = { ...envOriginal, RAILWAY_PUBLIC_DOMAIN: "staging.zilonix.test", BODEGA_URL_ACTIVA: "true" };
     delete process.env.APP_URL;
     delete process.env.PUBLIC_APP_URL;
     delete process.env.NEXT_PUBLIC_APP_URL;
@@ -303,6 +303,34 @@ describe("middleware — /bodega y /domiciliario cerrados por defecto, con login
       const res = await middleware(auth, peticion(`https://staging.zilonix.test${ruta}`));
       expect(res?.status ?? 200, ruta).not.toBe(307);
       expect(redirectToSignIn, ruta).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("middleware — la URL de bodega está inactiva salvo BODEGA_URL_ACTIVA=true", () => {
+  const envOriginal = { ...process.env };
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...envOriginal, RAILWAY_PUBLIC_DOMAIN: "staging.zilonix.test" };
+    delete process.env.BODEGA_URL_ACTIVA;
+  });
+  afterEach(() => {
+    process.env = { ...envOriginal };
+  });
+
+  it.each(["/bodega", "/bodega/personas", "/bodega/iniciar-sesion", "/invitacion-bodega/un-token"])("%s responde 404", async (ruta) => {
+    const middleware = await cargarMiddleware();
+    const { auth } = authFalso(null);
+    const res = await middleware(auth, peticion(`https://staging.zilonix.test${ruta}`));
+    expect(res?.status).toBe(404);
+  });
+
+  it("no toca /bodegas del panel ni /domiciliario", async () => {
+    const middleware = await cargarMiddleware();
+    for (const ruta of ["/panel/bodegas", "/domiciliario/iniciar-sesion"]) {
+      const { auth } = authFalso(null);
+      const res = await middleware(auth, peticion(`https://staging.zilonix.test${ruta}`));
+      expect(res?.status, ruta).not.toBe(404);
     }
   });
 });

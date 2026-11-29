@@ -141,7 +141,15 @@ export async function guardarOrdenMl(
   }
   const itemIds = (orden.order_items ?? []).map((i) => String(i.item?.id ?? ""));
   const publicaciones = itemIds.length ? await leerPublicaciones(token, itemIds, esperar) : new Map();
-  const guardada = await guardarVentaFinanzas(empresaId, cuentaMlId, ventaDesdeMl(orden, envio, costos, publicaciones));
+  const venta = ventaDesdeMl(orden, envio, costos, publicaciones);
+  const guardada = await guardarVentaFinanzas(empresaId, cuentaMlId, venta);
+  // 28-nov: aviso de venta nueva en el celular (solo si no existía y es de
+  // las últimas horas; notificarVentaNueva nunca lanza).
+  if (guardada.nueva) {
+    // Import diferido: solo carga el módulo de push si hay que avisar.
+    const { notificarVentaNueva } = await import("@/lib/notificaciones/push");
+    await notificarVentaNueva({ empresaId, marketplace: "ml", cuentaId: cuentaMlId, pedido: venta.pedidoIdExterno, total: venta.total, moneda: venta.moneda, fecha: venta.fecha });
+  }
   // Issue #280 — reserva / confirma / libera stock con lo recién
   // guardado (idempotente). Un fallo del inventario no tumba la venta:
   // la próxima sincronización de esta orden lo vuelve a intentar.

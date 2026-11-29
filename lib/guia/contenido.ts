@@ -383,6 +383,24 @@ export const GUIA: GrupoGuia[] = [
           "Un ticket resuelto ya no admite mensajes: si el problema sigue, abre uno nuevo.",
         ],
       },
+      {
+        id: "notificaciones",
+        titulo: "Notificaciones de ventas en el celular",
+        ruta: "/panel/notificaciones",
+        paraQue: "Enterarte en el celular de cada venta nueva de Mercado Libre o Falabella, aunque tengas la app cerrada.",
+        pasos: [
+          "Instala Zilonix en el celular. Android (Chrome): menú ⋮ → «Instalar app». iPhone (Safari): Compartir → «Agregar a pantalla de inicio» y ábrela desde el ícono (iOS 16.4 o más nuevo).",
+          "Abre Notificaciones y toca «Activar notificaciones de ventas»; acepta el permiso del celular. Suena un «caching» de prueba.",
+          "Toca «Enviar notificación de prueba» para confirmar que te llegan: en unos segundos aparece «Prueba de Zilonix». Pruébalo también con la app cerrada.",
+          "Cada venta nueva llega como aviso: «Nueva venta en Mercado Libre · tienda · monto». Al tocarlo se abren tus Pedidos.",
+          "Con la app abierta suena «caching». Con la app cerrada suena el tono normal de notificaciones del celular (los navegadores no dejan poner un sonido propio).",
+          "Para dejar de recibirlas en ese celular, toca «Desactivar en este celular».",
+        ],
+        consejos: [
+          "Se avisan solo las ventas de las últimas horas: traer ventas viejas («Traer ventas de este mes») no llena el celular de avisos.",
+          "Cada persona activa su propio celular; necesita permiso para ver ventas.",
+        ],
+      },
     ],
   },
 ];

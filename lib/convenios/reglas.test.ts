@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { agruparLineasConvenio, esEstadoConvenio, puedeSerPublica, puedeTransicionar, transicionesPermitidas } from "./reglas";
+
+describe("transiciones de un convenio", () => {
+  it("la dueña aprueba o rechaza una solicitud pendiente", () => {
+    expect(transicionesPermitidas("pendiente")).toEqual(["activo", "rechazado"]);
+  });
+  it("un convenio activo se pausa o se revoca, y uno pausado se reactiva", () => {
+    expect(puedeTransicionar("activo", "pausado")).toBe(true);
+    expect(puedeTransicionar("pausado", "activo")).toBe(true);
+    expect(puedeTransicionar("activo", "revocado")).toBe(true);
+  });
+  it("rechazado y revocado no se reactivan", () => {
+    expect(transicionesPermitidas("rechazado")).toEqual([]);
+    expect(puedeTransicionar("revocado", "activo")).toBe(false);
+  });
+  it("no se salta de pendiente a pausado", () => {
+    expect(puedeTransicionar("pendiente", "pausado")).toBe(false);
+  });
+  it("reconoce solo estados válidos", () => {
+    expect(esEstadoConvenio("activo")).toBe(true);
+    expect(esEstadoConvenio("otro")).toBe(false);
+  });
+});
+
+describe("bodega pública", () => {
+  it("solo las propias pueden ser públicas", () => {
+    expect(puedeSerPublica("propia")).toBe(true);
+    expect(puedeSerPublica("fulfillment_ml")).toBe(false);
+    expect(puedeSerPublica("tercero")).toBe(false);
+  });
+});
+
+describe("agruparLineasConvenio", () => {
+  it("suma SKU repetidos sin importar mayúsculas", () => {
+    expect(agruparLineasConvenio([{ sku: "a-1", cantidad: 1 }, { sku: "A-1 ", cantidad: 2 }])).toEqual([{ sku: "A-1", cantidad: 3 }]);
+  });
+  it("rechaza SKU vacío, cantidad inválida y pedido vacío", () => {
+    expect(() => agruparLineasConvenio([{ sku: " ", cantidad: 1 }])).toThrow(/sin SKU/);
+    expect(() => agruparLineasConvenio([{ sku: "A", cantidad: 0 }])).toThrow(/enteros/);
+    expect(() => agruparLineasConvenio([])).toThrow(/no tiene productos/);
+  });
+});

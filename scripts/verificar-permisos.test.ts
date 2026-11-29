@@ -112,6 +112,12 @@ const RUTAS_PROTEGIDAS = new Set([
   // ML, inventario.autorizar.
   "app/panel/bodegas/page.tsx",
   "app/panel/bodegas/actions.ts",
+  // Convenios entre empresas (28-nov) — Configuración: ver pide
+  // configuracion.consultar; crear/editar bodegas, inventario.crear/modificar;
+  // pedir o decidir un convenio, configuracion.autorizar (en cada acción).
+  "app/panel/configuracion/actions.ts",
+  "app/panel/configuracion/bodegas/page.tsx",
+  "app/panel/configuracion/convenios/[bodegaId]/page.tsx",
   "app/panel/inventario/page.tsx",
   "app/panel/inventario/actions.ts",
   "app/panel/inventario/kardex/page.tsx",
@@ -126,6 +132,8 @@ const RUTAS_PROTEGIDAS = new Set([
   // inventario.consultar igual que el menú.
   "app/panel/inventario/devoluciones/page.tsx",
   "app/panel/inventario/devoluciones/actions.ts",
+  "app/panel/notificaciones/page.tsx",
+  "app/panel/notificaciones/actions.ts",
   "app/panel/inventario/full/page.tsx",
   "app/panel/inventario/proyeccion/page.tsx",
   "app/panel/inventario/proyeccion/actions.ts",

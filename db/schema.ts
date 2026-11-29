@@ -1749,6 +1749,9 @@ export const publicidadSincronizaciones = pgTable("publicidad_sincronizaciones",
 // suma al disponible que se publica (ML ya lo conoce por su lado) y no
 // se reserva para pedidos: Full despacha solo.
 export const tipoBodegaEnum = pgEnum("tipo_bodega", ["propia", "fulfillment_ml", "tercero"]);
+// Bodegas con convenio (28-nov): privada = solo la empresa dueña; pública =
+// otros vendedores pueden pedir un convenio para despachar desde ella.
+export const visibilidadBodegaEnum = pgEnum("visibilidad_bodega", ["privada", "publica"]);
 
 export const bodegas = pgTable(
   "bodegas",
@@ -1765,6 +1768,10 @@ export const bodegas = pgTable(
     // Si su disponible cuenta para lo que se publica en ML. Nace en
     // false para fulfillment_ml (lib/inventario/bodegas.ts).
     sumaAlPublicado: boolean("suma_al_publicado").notNull().default(true),
+    // Convenios entre empresas: nace privada; el dueño la puede volver
+    // pública (y privada otra vez) cuando quiera.
+    visibilidad: visibilidadBodegaEnum("visibilidad").notNull().default("privada"),
+    ciudad: text("ciudad"),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
     actualizadoTs: timestamp("actualizado_ts", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1833,7 +1840,9 @@ export const tipoMovimientoEnum = pgEnum("tipo_movimiento", [
 // se confunde con un ajuste a mano.
 // «devolucion» (28-nov): la mercancía que vuelve de un cliente y se
 // recibe en Productos → Devoluciones (devoluciones_inventario).
-export const origenMovimientoEnum = pgEnum("origen_movimiento", ["manual", "recepcion", "pedido_ml", "traslado", "devolucion"]);
+// «convenio» (28-nov): la salida de stock cuando el dueño de una bodega
+// pública despacha la venta de otro vendedor (despachos_convenio).
+export const origenMovimientoEnum = pgEnum("origen_movimiento", ["manual", "recepcion", "pedido_ml", "traslado", "devolucion", "convenio"]);
 
 // Kardex append-only. Cada fila guarda el cambio (delta) y el saldo que
 // quedó después, así una auditoría no tiene que recalcular nada.
@@ -3316,3 +3325,112 @@ export const pagosMpPorCobrar = pgTable(
     tipoValido: check("pagos_mp_por_cobrar_tipo_valido", sql`${t.tipo} in ('por_liberar', 'retenido')`),
   })
 );
+
+// Convenios entre empresas (28-nov) — una empresa vendedora pide vender
+// desde una bodega pública de otra (la dueña). Las dos partes ven la fila
+// (db/rls-setup.sql): la dueña decide (aprobar, rechazar, pausar, revocar)
+// y la vendedora solo la lee. Los nombres se guardan al pedirlo porque
+// ninguna empresa puede leer la fila de `empresas` de la otra. La solicitud
+// entra por solicitar_convenio() (SECURITY DEFINER), nunca por INSERT directo.
+export const conveniosBodega = pgTable(
+  "convenios_bodega",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bodegaId: uuid("bodega_id").notNull().references(() => bodegas.id, { onDelete: "restrict" }),
+    empresaDuenaId: uuid("empresa_duena_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    empresaVendedoraId: uuid("empresa_vendedora_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    bodegaNombre: text("bodega_nombre").notNull(),
+    duenaNombre: text("duena_nombre").notNull(),
+    vendedoraNombre: text("vendedora_nombre").notNull(),
+    estado: text("estado").notNull().default("pendiente"),
+    solicitadoPor: uuid("solicitado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    decididoPor: uuid("decidido_por").references(() => usuarios.id, { onDelete: "set null" }),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+    decididoTs: timestamp("decidido_ts", { withTimezone: true }),
+    actualizadoTs: timestamp("actualizado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    unicoPorPar: unique("convenios_bodega_bodega_vendedora_unico").on(t.bodegaId, t.empresaVendedoraId),
+    porDuena: index("convenios_bodega_duena_idx").on(t.empresaDuenaId, t.estado),
+    porVendedora: index("convenios_bodega_vendedora_idx").on(t.empresaVendedoraId, t.estado),
+    estadoValido: check("convenios_bodega_estado_valido", sql`${t.estado} in ('pendiente', 'activo', 'pausado', 'rechazado', 'revocado')`),
+    distintasEmpresas: check("convenios_bodega_distintas_empresas", sql`${t.empresaDuenaId} <> ${t.empresaVendedoraId}`),
+  })
+);
+
+// Venta de la vendedora que se despacha desde la bodega de la dueña. Ambas
+// ven todo: número de pedido, SKU, cantidades y precio (decisión de Mateo,
+// 28-nov: nada se oculta entre las dos partes). La vendedora la crea desde
+// su pedido; la dueña la marca despachada, y ahí sale el stock de su
+// bodega por aplicarMovimientos (origen «convenio»).
+export const despachosConvenio = pgTable(
+  "despachos_convenio",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    convenioId: uuid("convenio_id").notNull().references(() => conveniosBodega.id, { onDelete: "restrict" }),
+    bodegaId: uuid("bodega_id").notNull().references(() => bodegas.id, { onDelete: "restrict" }),
+    empresaDuenaId: uuid("empresa_duena_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    empresaVendedoraId: uuid("empresa_vendedora_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    pedidoId: uuid("pedido_id").notNull(),
+    numeroPedido: text("numero_pedido").notNull(),
+    tipoEnvio: text("tipo_envio"),
+    vendedoraNombre: text("vendedora_nombre").notNull(),
+    estado: text("estado").notNull().default("pendiente"),
+    guia: text("guia"),
+    creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    despachadoPor: uuid("despachado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+    despachadoTs: timestamp("despachado_ts", { withTimezone: true }),
+  },
+  (t) => ({
+    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.pedidoId),
+    porDuena: index("despachos_convenio_duena_idx").on(t.empresaDuenaId, t.estado, t.creadoTs),
+    porVendedora: index("despachos_convenio_vendedora_idx").on(t.empresaVendedoraId, t.creadoTs),
+    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado')`),
+  })
+);
+
+export const despachoConvenioItems = pgTable(
+  "despacho_convenio_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    despachoId: uuid("despacho_id").notNull().references(() => despachosConvenio.id, { onDelete: "cascade" }),
+    empresaDuenaId: uuid("empresa_duena_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    empresaVendedoraId: uuid("empresa_vendedora_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    sku: text("sku").notNull(),
+    titulo: text("titulo"),
+    cantidad: integer("cantidad").notNull(),
+    // Precio de venta unitario de la vendedora; null si el pedido no lo trae.
+    precioUnitario: numeric("precio_unitario", { precision: 14, scale: 2 }),
+  },
+  (t) => ({
+    porDespacho: index("despacho_convenio_items_despacho_idx").on(t.despachoId),
+    cantidadPositiva: check("despacho_convenio_items_cantidad_positiva", sql`${t.cantidad} > 0`),
+  })
+);
+
+// Notificaciones de venta nueva en el celular (28-nov): la app web
+// instalable (manifest + service worker) se suscribe con la API de push
+// del navegador y aquí queda su suscripción. Una fila por navegador
+// (endpoint) y empresa. Cada persona solo ve y borra las suyas (RLS por
+// empresa Y usuario, como canva_conexiones); el envío lee las de la
+// empresa con suscripciones_push_venta() (db/rls-setup.sql), que solo
+// devuelve las de personas que siguen con permiso de ver ventas.
+export const suscripcionesPush = pgTable(
+  "suscripciones_push",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    usuarioId: uuid("usuario_id").notNull().references(() => usuarios.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    unicaPorNavegador: uniqueIndex("suscripciones_push_empresa_endpoint_unica").on(t.empresaId, t.endpoint),
+    endpointHttps: check("suscripciones_push_endpoint_https", sql`${t.endpoint} ~ '^https://' and char_length(${t.endpoint}) <= 1000`),
+    clavesLargo: check("suscripciones_push_claves_largo", sql`char_length(${t.p256dh}) <= 200 and char_length(${t.auth}) <= 100`),
+  })
+);
+

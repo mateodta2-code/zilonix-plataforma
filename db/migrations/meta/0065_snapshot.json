@@ -1,5 +1,5 @@
 {
-  "id": "a2a35433-38ef-4252-8280-307a99661896",
+  "id": "71a70e19-917f-47e8-bc54-15adcbfc714e",
   "prevId": "9263276a-1c90-4c8e-9aa8-b3ac7adebe17",
   "version": "7",
   "dialect": "postgresql",
@@ -612,6 +612,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "visibilidad": {
+          "name": "visibilidad",
+          "type": "visibilidad_bodega",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'privada'"
+        },
+        "ciudad": {
+          "name": "ciudad",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "creado_ts": {
           "name": "creado_ts",
@@ -1365,6 +1379,228 @@
         "configuracion_inventario_buffer_no_negativo": {
           "name": "configuracion_inventario_buffer_no_negativo",
           "value": "\"configuracion_inventario\".\"buffer_ml\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.convenios_bodega": {
+      "name": "convenios_bodega",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "bodega_id": {
+          "name": "bodega_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empresa_duena_id": {
+          "name": "empresa_duena_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empresa_vendedora_id": {
+          "name": "empresa_vendedora_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bodega_nombre": {
+          "name": "bodega_nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duena_nombre": {
+          "name": "duena_nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vendedora_nombre": {
+          "name": "vendedora_nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pendiente'"
+        },
+        "solicitado_por": {
+          "name": "solicitado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decidido_por": {
+          "name": "decidido_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_ts": {
+          "name": "creado_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "decidido_ts": {
+          "name": "decidido_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actualizado_ts": {
+          "name": "actualizado_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "convenios_bodega_duena_idx": {
+          "name": "convenios_bodega_duena_idx",
+          "columns": [
+            {
+              "expression": "empresa_duena_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "convenios_bodega_vendedora_idx": {
+          "name": "convenios_bodega_vendedora_idx",
+          "columns": [
+            {
+              "expression": "empresa_vendedora_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "convenios_bodega_bodega_id_bodegas_id_fk": {
+          "name": "convenios_bodega_bodega_id_bodegas_id_fk",
+          "tableFrom": "convenios_bodega",
+          "tableTo": "bodegas",
+          "columnsFrom": [
+            "bodega_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "convenios_bodega_empresa_duena_id_empresas_id_fk": {
+          "name": "convenios_bodega_empresa_duena_id_empresas_id_fk",
+          "tableFrom": "convenios_bodega",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_duena_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "convenios_bodega_empresa_vendedora_id_empresas_id_fk": {
+          "name": "convenios_bodega_empresa_vendedora_id_empresas_id_fk",
+          "tableFrom": "convenios_bodega",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_vendedora_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "convenios_bodega_solicitado_por_usuarios_id_fk": {
+          "name": "convenios_bodega_solicitado_por_usuarios_id_fk",
+          "tableFrom": "convenios_bodega",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "solicitado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "convenios_bodega_decidido_por_usuarios_id_fk": {
+          "name": "convenios_bodega_decidido_por_usuarios_id_fk",
+          "tableFrom": "convenios_bodega",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "decidido_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "convenios_bodega_bodega_vendedora_unico": {
+          "name": "convenios_bodega_bodega_vendedora_unico",
+          "nullsNotDistinct": false,
+          "columns": [
+            "bodega_id",
+            "empresa_vendedora_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "convenios_bodega_estado_valido": {
+          "name": "convenios_bodega_estado_valido",
+          "value": "\"convenios_bodega\".\"estado\" in ('pendiente', 'activo', 'pausado', 'rechazado', 'revocado')"
+        },
+        "convenios_bodega_distintas_empresas": {
+          "name": "convenios_bodega_distintas_empresas",
+          "value": "\"convenios_bodega\".\"empresa_duena_id\" <> \"convenios_bodega\".\"empresa_vendedora_id\""
         }
       },
       "isRLSEnabled": false
@@ -2189,6 +2425,129 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.despacho_convenio_items": {
+      "name": "despacho_convenio_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "despacho_id": {
+          "name": "despacho_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empresa_duena_id": {
+          "name": "empresa_duena_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empresa_vendedora_id": {
+          "name": "empresa_vendedora_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sku": {
+          "name": "sku",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "titulo": {
+          "name": "titulo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cantidad": {
+          "name": "cantidad",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "precio_unitario": {
+          "name": "precio_unitario",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "despacho_convenio_items_despacho_idx": {
+          "name": "despacho_convenio_items_despacho_idx",
+          "columns": [
+            {
+              "expression": "despacho_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "despacho_convenio_items_despacho_id_despachos_convenio_id_fk": {
+          "name": "despacho_convenio_items_despacho_id_despachos_convenio_id_fk",
+          "tableFrom": "despacho_convenio_items",
+          "tableTo": "despachos_convenio",
+          "columnsFrom": [
+            "despacho_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "despacho_convenio_items_empresa_duena_id_empresas_id_fk": {
+          "name": "despacho_convenio_items_empresa_duena_id_empresas_id_fk",
+          "tableFrom": "despacho_convenio_items",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_duena_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "despacho_convenio_items_empresa_vendedora_id_empresas_id_fk": {
+          "name": "despacho_convenio_items_empresa_vendedora_id_empresas_id_fk",
+          "tableFrom": "despacho_convenio_items",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_vendedora_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "despacho_convenio_items_cantidad_positiva": {
+          "name": "despacho_convenio_items_cantidad_positiva",
+          "value": "\"despacho_convenio_items\".\"cantidad\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.despacho_items_bodega_3pl": {
       "name": "despacho_items_bodega_3pl",
       "schema": "",
@@ -2503,6 +2862,254 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.despachos_convenio": {
+      "name": "despachos_convenio",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "convenio_id": {
+          "name": "convenio_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bodega_id": {
+          "name": "bodega_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empresa_duena_id": {
+          "name": "empresa_duena_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empresa_vendedora_id": {
+          "name": "empresa_vendedora_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pedido_id": {
+          "name": "pedido_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "numero_pedido": {
+          "name": "numero_pedido",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo_envio": {
+          "name": "tipo_envio",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "vendedora_nombre": {
+          "name": "vendedora_nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pendiente'"
+        },
+        "guia": {
+          "name": "guia",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_por": {
+          "name": "creado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "despachado_por": {
+          "name": "despachado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_ts": {
+          "name": "creado_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "despachado_ts": {
+          "name": "despachado_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "despachos_convenio_duena_idx": {
+          "name": "despachos_convenio_duena_idx",
+          "columns": [
+            {
+              "expression": "empresa_duena_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "creado_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "despachos_convenio_vendedora_idx": {
+          "name": "despachos_convenio_vendedora_idx",
+          "columns": [
+            {
+              "expression": "empresa_vendedora_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "creado_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "despachos_convenio_convenio_id_convenios_bodega_id_fk": {
+          "name": "despachos_convenio_convenio_id_convenios_bodega_id_fk",
+          "tableFrom": "despachos_convenio",
+          "tableTo": "convenios_bodega",
+          "columnsFrom": [
+            "convenio_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "despachos_convenio_bodega_id_bodegas_id_fk": {
+          "name": "despachos_convenio_bodega_id_bodegas_id_fk",
+          "tableFrom": "despachos_convenio",
+          "tableTo": "bodegas",
+          "columnsFrom": [
+            "bodega_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "despachos_convenio_empresa_duena_id_empresas_id_fk": {
+          "name": "despachos_convenio_empresa_duena_id_empresas_id_fk",
+          "tableFrom": "despachos_convenio",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_duena_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "despachos_convenio_empresa_vendedora_id_empresas_id_fk": {
+          "name": "despachos_convenio_empresa_vendedora_id_empresas_id_fk",
+          "tableFrom": "despachos_convenio",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_vendedora_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "despachos_convenio_creado_por_usuarios_id_fk": {
+          "name": "despachos_convenio_creado_por_usuarios_id_fk",
+          "tableFrom": "despachos_convenio",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "creado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "despachos_convenio_despachado_por_usuarios_id_fk": {
+          "name": "despachos_convenio_despachado_por_usuarios_id_fk",
+          "tableFrom": "despachos_convenio",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "despachado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "despachos_convenio_pedido_unico": {
+          "name": "despachos_convenio_pedido_unico",
+          "nullsNotDistinct": false,
+          "columns": [
+            "empresa_vendedora_id",
+            "pedido_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "despachos_convenio_estado_valido": {
+          "name": "despachos_convenio_estado_valido",
+          "value": "\"despachos_convenio\".\"estado\" in ('pendiente', 'despachado')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.despachos_ml": {
@@ -12049,12 +12656,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "archivado_en": {
-          "name": "archivado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -13401,7 +14002,8 @@
         "recepcion",
         "pedido_ml",
         "traslado",
-        "devolucion"
+        "devolucion",
+        "convenio"
       ]
     },
     "public.paso_pedido": {
@@ -13589,6 +14191,14 @@
       "values": [
         "persona",
         "sociedad"
+      ]
+    },
+    "public.visibilidad_bodega": {
+      "name": "visibilidad_bodega",
+      "schema": "public",
+      "values": [
+        "privada",
+        "publica"
       ]
     }
   },
