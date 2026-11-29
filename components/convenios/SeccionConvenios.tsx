@@ -1,40 +1,25 @@
 import Link from "next/link";
-import { requierePermiso, SinPermisoError } from "@/lib/permisos";
-import { obtenerContextoPanel } from "@/lib/panel-contexto";
 import { listarBodegasPublicas, listarConvenios } from "@/lib/convenios/bodegas";
 import { listarDespachosConvenioComoDuena } from "@/lib/convenios/despachos";
 import { ETIQUETA_ESTADO_CONVENIO, transicionesPermitidas, type EstadoConvenio } from "@/lib/convenios/reglas";
-import { tienePermiso } from "@/lib/roles";
-import { decidirConvenioAction, solicitarConvenioAction } from "../actions";
+import { decidirConvenioAction, solicitarConvenioAction } from "@/app/panel/configuracion/actions";
 import { Boton } from "@/components/marco/Boton";
 import { Chip, type EstadoChip } from "@/components/marco/Chip";
-import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
-import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
-import { AvisosUrl } from "@/components/inventario/Avisos";
-import { PestanasConfiguracion } from "@/components/convenios/PestanasConfiguracion";
-import styles from "../../inventario/inventario.module.css";
+import styles from "@/app/panel/inventario/inventario.module.css";
 
 const COLOR_ESTADO: Record<EstadoConvenio, EstadoChip> = { pendiente: "advertencia", activo: "exito", pausado: "neutro", rechazado: "peligro", revocado: "peligro" };
 const ETIQUETA_ACCION: Record<string, string> = { activo: "Aprobar", rechazado: "Rechazar", pausado: "Pausar", revocado: "Revocar" };
 
-// Administración → Configuración → Convenios (28-nov). Como dueña: solicitudes
-// de otros vendedores y vendedores con convenio. Como vendedora: los convenios
-// que pediste y las bodegas públicas disponibles (con sus productos).
-export default async function ConfiguracionConveniosPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const { usuario, activa, permisos, rolNombre } = await obtenerContextoPanel();
-  try {
-    await requierePermiso(usuario.id, activa.id, "configuracion", "consultar");
-  } catch (error) {
-    if (!(error instanceof SinPermisoError)) throw error;
-    return <SinAcceso mensaje={`Tu rol (${rolNombre}) no tiene acceso a esta pantalla.`} />;
-  }
-  const puedeDecidir = tienePermiso(permisos, "configuracion", "autorizar");
+// Sección «Convenios» al final de Configuración → Bodegas (pedido de Mateo,
+// 28-nov). Como dueña: solicitudes de otros vendedores y vendedores con
+// convenio. Como vendedora: bodegas públicas disponibles, con sus productos.
+export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId: string; puedeDecidir: boolean }) {
   const [convenios, publicas, despachos] = await Promise.all([
-    listarConvenios(activa.id),
-    listarBodegasPublicas(activa.id),
-    listarDespachosConvenioComoDuena(activa.id, {}, 500),
+    listarConvenios(empresaId),
+    listarBodegasPublicas(empresaId),
+    listarDespachosConvenioComoDuena(empresaId, {}, 500),
   ]);
   const conteoDespachos = new Map<string, number>();
   for (const d of despachos) conteoDespachos.set(d.convenioId, (conteoDespachos.get(d.convenioId) ?? 0) + 1);
@@ -44,12 +29,11 @@ export default async function ConfiguracionConveniosPage({ searchParams }: { sea
 
   return (
     <>
-      <EncabezadoPagina titulo="Configuración" descripcion="Convenios para vender desde la bodega de otra empresa, o para que otros vendan desde la tuya." />
-      <PestanasConfiguracion activa="convenios" />
-      <AvisosUrl searchParams={searchParams} />
-
+      <div style={{ height: 24 }} />
+      <h2>Convenios con otras empresas</h2>
+      <p className={styles.detalle}>Vende desde la bodega de otra empresa o deja que otros vendan desde las tuyas (bodegas públicas).</p>
       <Tarjeta>
-        <h2>Solicitudes pendientes</h2>
+        <h3>Solicitudes pendientes</h3>
         {pendientes.length === 0 ? (
           <EstadoVacio>No tienes solicitudes pendientes.</EstadoVacio>
         ) : (
@@ -72,7 +56,7 @@ export default async function ConfiguracionConveniosPage({ searchParams }: { sea
 
       <div style={{ height: 16 }} />
       <Tarjeta>
-        <h2>Vendedores con convenio en mis bodegas</h2>
+        <h3>Vendedores con convenio en mis bodegas</h3>
         {resto.length === 0 ? (
           <EstadoVacio>Aún nadie vende desde tus bodegas. Haz pública una bodega en la pestaña Bodegas.</EstadoVacio>
         ) : (
@@ -96,7 +80,7 @@ export default async function ConfiguracionConveniosPage({ searchParams }: { sea
 
       <div style={{ height: 16 }} />
       <Tarjeta>
-        <h2>Bodegas disponibles de otras empresas</h2>
+        <h3>Bodegas disponibles de otras empresas</h3>
         {publicas.length === 0 ? (
           <EstadoVacio>Ninguna empresa tiene bodegas públicas por ahora.</EstadoVacio>
         ) : (

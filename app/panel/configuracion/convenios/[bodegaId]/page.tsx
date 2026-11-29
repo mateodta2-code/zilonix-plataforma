@@ -27,9 +27,9 @@ export default async function CatalogoBodegaPublicaPage({ params }: { params: { 
         titulo={bodega ? `${bodega.nombre} · ${bodega.duenaNombre}` : "Bodega no disponible"}
         descripcion="Productos que podrías vender si te aprueban el convenio."
       />
-      <PestanasConfiguracion activa="convenios" />
+      <PestanasConfiguracion activa="bodegas" />
       <p>
-        <Link href="/panel/configuracion/convenios">← Volver a Convenios</Link>
+        <Link href="/panel/configuracion/bodegas">← Volver a Bodegas</Link>
       </p>
       {!bodega || productos.length === 0 ? (
         <EstadoVacio>Esta bodega no existe, ya no es pública o no tiene productos con stock.</EstadoVacio>
