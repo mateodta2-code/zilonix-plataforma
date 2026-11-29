@@ -1,0 +1,1 @@
+- Publicar en Falabella: casilla «Mostrar solo los obligatorios» (activa por defecto) que oculta los atributos recomendados, y el país de origen ahora se llama «Hecho en (origen)» y siempre se muestra, con China por defecto.

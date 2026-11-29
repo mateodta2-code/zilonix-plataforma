@@ -21,6 +21,11 @@ const YA_CUBIERTOS = new Set([
 // «Características de la categoría» de Falabella (el equivalente al bloque de
 // Mercado Libre). Título, descripción y portada van en «Título, descripción y
 // portada por cuenta»; precio, stock, SKU y fotos, en «Datos generales».
+// Atributo de país de origen («Hecho en»), sin confundirlo con ciudad.
+function esOrigen(a: { nombre: string; etiqueta: string }): boolean {
+  return /pais.*origen|origen|origin/i.test(`${a.nombre} ${a.etiqueta}`) && !/ciudad|city/i.test(a.nombre);
+}
+
 export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId: string; sku: string; titulo: string; inicial?: EstadoInicialFormulario["falabella"] }) {
   const [categoria, setCategoria] = useState<{ id: number; ruta: string } | null>(inicial?.categoriaId ? { id: inicial.categoriaId, ruta: "" } : null);
   const [lista, setLista] = useState<{ id: number; ruta: string }[] | null>(null);
@@ -29,6 +34,8 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
   const [error, setError] = useState<string | null>(null);
   const [atributos, setAtributos] = useState<AtributoCategoria[] | null>(null);
   const [cargandoAtributos, setCargandoAtributos] = useState(false);
+  // Filtro: por defecto solo lo que Falabella exige (el formulario completo es muy largo).
+  const [soloObligatorios, setSoloObligatorios] = useState(true);
   const [valores, setValores] = useState<Record<string, string>>(inicial?.atributos ?? {});
 
   // Como en Mercado Libre: la lista de categorías se trae sola al abrir la
@@ -106,7 +113,7 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
       // País de origen: siempre China (regla de Mateo). Si es lista, se elige la opción que diga China.
       const origen: Record<string, string> = {};
       for (const a of r.datos) {
-        if (!/pais.*origen|origen|origin/i.test(`${a.nombre} ${a.etiqueta}`) || /ciudad|city/i.test(a.nombre)) continue;
+        if (!esOrigen(a)) continue;
         const opcion = a.opciones.find((o) => /china/i.test(o));
         if (a.opciones.length === 0) origen[a.nombre] = "China";
         else if (opcion) origen[a.nombre] = opcion;
@@ -117,17 +124,20 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
 
   const modeloAtributo = atributos?.find((a) => a.nombre === "Modelo");
   // Obligatorios de ESTA categoría (los que Falabella pide y no cubrimos ya).
-  const obligatorios = (atributos ?? []).filter((a) => a.obligatorio && a.nombre !== "Modelo" && a.nombre !== "Variation" && !YA_CUBIERTOS.has(a.nombre));
+  const obligatorios = (atributos ?? []).filter((a) => a.obligatorio && !esOrigenNombre.has(a.nombre) && a.nombre !== "Modelo" && a.nombre !== "Variation" && !YA_CUBIERTOS.has(a.nombre));
   // Opcionales de la categoría: cada uno llenado suma puntos de calidad.
   // Con 71 o más Falabella aprueba sola; con menos, queda en revisión manual.
-  const opcionales = (atributos ?? []).filter((a) => !a.obligatorio && a.nombre !== "Modelo" && a.nombre !== "Variation" && !a.esVariacion && !YA_CUBIERTOS.has(a.nombre));
+  const opcionales = (atributos ?? []).filter((a) => !a.obligatorio && !esOrigenNombre.has(a.nombre) && a.nombre !== "Modelo" && a.nombre !== "Variation" && !a.esVariacion && !YA_CUBIERTOS.has(a.nombre));
   const ean = construirEan(sku);
+  // «Hecho en (origen)» se muestra siempre (arriba), aunque la categoría lo marque opcional.
+  const origenes = (atributos ?? []).filter((a) => esOrigen(a));
+  const esOrigenNombre = new Set(origenes.map((a) => a.nombre));
 
   function campo(a: { nombre: string; etiqueta: string; opciones: string[]; obligatorio: boolean }) {
     const v = valores[a.nombre] ?? "";
     const poner = (x: string) => setValores((actual) => ({ ...actual, [a.nombre]: x }));
     return (
-      <Campo key={a.nombre} etiqueta={`${a.etiqueta || a.nombre}${a.obligatorio ? " *" : ""}`}>
+      <Campo key={a.nombre} etiqueta={`${esOrigen(a) ? "Hecho en (origen)" : a.etiqueta || a.nombre}${a.obligatorio || esOrigen(a) ? " *" : ""}`}>
         {a.opciones.length > 0 ? (
           <select className="zx-control" required={a.obligatorio} value={v} onChange={(e) => poner(e.target.value)}>
             <option value="">Elegir…</option>
@@ -212,9 +222,16 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
               {/* Modelo (marca real) solo existe en algunas categorías: si la categoría no lo trae, Falabella lo rechaza. Si es lista, solo acepta esas opciones. */}
               {modeloAtributo && campo({ nombre: "Modelo", etiqueta: "Modelo (marca real del producto)", opciones: modeloAtributo.opciones, obligatorio: true })}
               {campo({ nombre: "Variation", etiqueta: "Variación (déjala en «Único» si el producto no tiene variantes)", opciones: [], obligatorio: false })}
+              {origenes.map((a) => campo(a))}
               {obligatorios.map((a) => campo(a))}
               {obligatorios.length === 0 && <p style={{ fontSize: 12, color: "var(--texto-suave)", marginTop: 8 }}>Esta categoría no pide más atributos obligatorios.</p>}
               {opcionales.length > 0 && (
+                <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 16 }}>
+                  <input type="checkbox" checked={soloObligatorios} onChange={(e) => setSoloObligatorios(e.target.checked)} />
+                  Mostrar solo los obligatorios ({opcionales.length} recomendados ocultos)
+                </label>
+              )}
+              {opcionales.length > 0 && !soloObligatorios && (
                 <>
                   <p className="zx-etiqueta" style={{ marginTop: 16 }}>
                     Recomendados — suben el puntaje de calidad
