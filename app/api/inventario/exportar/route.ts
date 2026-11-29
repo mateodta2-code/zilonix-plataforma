@@ -7,13 +7,15 @@ import { normalizarParametro } from "@/lib/filtros-listado";
 import { leerFichasProducto } from "@/lib/inventario/ficha-producto";
 import { listarInventarioPorBodegaParaExportar, TOPE_EXPORTAR_INVENTARIO_BODEGA } from "@/lib/inventario/vista-inventario";
 import { armarCsv, fechaArchivoBogota, type ValorCsv } from "@/lib/csv-exportar";
+import { armarXlsx, parsearFormatoExportar, TIPO_CONTENIDO_XLSX, type FormatoExportar } from "@/lib/xlsx-exportar";
 
-// Issue #280 — «Descargar CSV» de /panel/inventario: una fila por
+// Issue #280 — «Descargar CSV» y «Descargar Excel» (?formato=xlsx) de /panel/inventario: una fila por
 // SKU+bodega, con las mismas columnas que la tabla, sin páginas. Route
 // Handler (no Server Action) porque devuelve un archivo crudo. Mismo permiso que
 // ver la pantalla: inventario.consultar. Solo lee, y solo por
 // dbComoEmpresa (RLS).
 export async function GET(request: NextRequest) {
+  const formato = parsearFormatoExportar(request.nextUrl.searchParams);
   const usuario = await obtenerOCrearUsuarioActual();
   if (!usuario) return NextResponse.json({ error: "Sin sesión." }, { status: 401 });
 
@@ -58,10 +60,18 @@ export async function GET(request: NextRequest) {
   });
   if (recortado) cuerpo.push([`Archivo recortado a ${TOPE_EXPORTAR_INVENTARIO_BODEGA} filas: filtra por código o nombre para ver el resto`]);
 
-  return new NextResponse(armarCsv(encabezados, cuerpo), {
+  return respuestaArchivo(formato, "inventario", "Inventario", encabezados, cuerpo);
+}
+
+// El mismo encabezado y cuerpo, en el formato que se pidió (CSV por
+// defecto; .xlsx solo con ?formato=xlsx).
+function respuestaArchivo(formato: FormatoExportar, prefijo: string, nombreHoja: string, encabezados: string[], cuerpo: ValorCsv[][]) {
+  const nombre = `${prefijo}-${fechaArchivoBogota()}.${formato}`;
+  const cuerpoArchivo = formato === "xlsx" ? armarXlsx(encabezados, cuerpo, { nombreHoja }) : armarCsv(encabezados, cuerpo);
+  return new NextResponse(cuerpoArchivo, {
     headers: {
-      "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="inventario-${fechaArchivoBogota()}.csv"`,
+      "content-type": formato === "xlsx" ? TIPO_CONTENIDO_XLSX : "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${nombre}"`,
       "cache-control": "no-store",
     },
   });

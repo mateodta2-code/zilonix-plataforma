@@ -153,6 +153,9 @@ export default async function InventarioPage({ searchParams }: { searchParams: R
           <a href={`/api/inventario/exportar${q ? `?${new URLSearchParams({ q })}` : ""}`} download className={clasesBoton("secundario", true)}>
             Descargar CSV
           </a>
+          <a href={`/api/inventario/exportar?${new URLSearchParams({ ...(q ? { q } : {}), formato: "xlsx" })}`} download className={clasesBoton("secundario", true)}>
+            Descargar Excel
+          </a>
         </div>
       </form>
 

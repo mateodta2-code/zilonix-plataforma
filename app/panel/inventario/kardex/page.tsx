@@ -63,6 +63,9 @@ export default async function KardexPage({ searchParams }: { searchParams: Recor
     listarResponsablesKardex(activa.id),
   ]);
   const hrefExportar = hrefTrazabilidad(filtro, undefined, "/api/inventario/kardex/exportar");
+  // Excel = el mismo href del CSV más formato=xlsx (nunca dentro de
+  // parametrosTrazabilidad: la paginación y «Limpiar» no lo llevan).
+  const hrefExportarExcel = `${hrefExportar}${hrefExportar.includes("?") ? "&" : "?"}formato=xlsx`;
 
   return (
     <>
@@ -156,6 +159,9 @@ export default async function KardexPage({ searchParams }: { searchParams: Recor
           {/* <a> normal (no Link): es una descarga, no una navegación. */}
           <a href={hrefExportar} download className={clasesBoton("secundario", true)}>
             Descargar CSV
+          </a>
+          <a href={hrefExportarExcel} download className={clasesBoton("secundario", true)}>
+            Descargar Excel
           </a>
         </div>
       </form>
