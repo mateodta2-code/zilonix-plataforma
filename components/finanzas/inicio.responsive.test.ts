@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// InicioFinanzas incluye RefrescoAutomatico, que usa useRouter (necesita el app router montado).
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const leer = (ruta: string) => readFileSync(path.join(process.cwd(), ruta), "utf8");
 

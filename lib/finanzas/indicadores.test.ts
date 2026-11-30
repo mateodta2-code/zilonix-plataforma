@@ -128,6 +128,7 @@ describe("leerIndicadores (contra Postgres)", () => {
       tramo: { desde: "2026-11-01", hasta: "2026-11-13", dias: 13 },
       ventas: 3,
       sinSincronizar: 0,
+      desglose: { ml: 3, falabella: 0 },
       recaudo: [{ moneda: "COP", monto: "150000.00", ventasSincronizadas: 3, ticketPromedio: "50000.00" }],
       utilidad: { utilidad: "34000.00", ventasConCosto: 2, ventasSinCosto: 1 },
       margen: "34.00",

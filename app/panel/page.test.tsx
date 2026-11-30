@@ -44,6 +44,12 @@ vi.mock("@/components/panel/ChecklistOnboarding", () => ({
   ChecklistOnboarding: () => null,
 }));
 
+// RefrescoAutomatico (dentro de InicioFinanzas) usa useRouter, que fuera
+// de Next real falla con "expected app router to be mounted".
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+}));
+
 vi.mock("@/lib/finanzas/indicadores", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/finanzas/indicadores")>();
   return { ...real, leerIndicadores: vi.fn(real.leerIndicadores) };

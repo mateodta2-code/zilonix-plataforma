@@ -10,6 +10,7 @@ import { Tarjeta } from "@/components/marco/Tarjeta";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
 import { fijarMetaAction } from "@/app/panel/meta/actions";
 import { Comparativo, InversionPublicidad, Participacion } from "./GraficasCuenta";
+import { RefrescoAutomatico } from "./RefrescoAutomatico";
 import { plural } from "./textosTablero";
 import styles from "./inicio.module.css";
 
@@ -102,7 +103,11 @@ function Tarjetas({ ind, completo, tablero }: { ind: Indicadores; completo: bool
       <TarjetaKpi
         titulo="Número de ventas"
         valor={String(ind.ventas)}
-        detalle={[...(tablero ? [textoVariacion(tablero.ventas.variacion)] : []), ...avisoSinSincronizar(ind)]}
+        detalle={[
+          ...(tablero ? [textoVariacion(tablero.ventas.variacion)] : []),
+          `Mercado Libre ${ind.desglose.ml} · Falabella ${ind.desglose.falabella}`,
+          ...avisoSinSincronizar(ind),
+        ]}
       />
       <TarjetaKpi titulo="Recaudo" valor={recaudoTexto(ind)} detalle={[...varRecaudo, "Lo que pagó el cliente en las ventas sincronizadas."]} />
       <TarjetaKpi
@@ -267,7 +272,8 @@ export function InicioFinanzas(props: Props) {
           <h2 id="titulo-hoy" className={styles.titulo}>
             Hoy <span className={styles.rango}>({hoy.tramo.desde}, día de Bogotá)</span>
           </h2>
-          <p className={styles.ayuda}>Igual que en Finanzas · todas las cuentas de Mercado Libre de esta empresa.</p>
+          <p className={styles.ayuda}>Pagadas hoy, sin canceladas ni reembolsadas · Mercado Libre y Falabella juntos, todas las cuentas de esta empresa · se actualiza sola cada 20 s, junto con «En vivo».</p>
+          <RefrescoAutomatico />
         </Tarjeta>
         <Tarjetas ind={hoy} completo={false} tablero={null} />
       </section>
