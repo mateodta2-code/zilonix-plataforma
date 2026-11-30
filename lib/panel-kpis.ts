@@ -78,6 +78,8 @@ export type VentasDeHoy = {
   cantidad: number;
   montos: TotalPorMoneda[];
   porCuenta: VentasPorCuenta[];
+  // Desglose del total (ML + Falabella).
+  desglose: { ml: number; falabella: number };
 };
 
 // "Ventas de hoy" — día de Bogotá de `ahora`, todas las cuentas de ML:
@@ -87,9 +89,10 @@ export async function calcularVentasDeHoy(empresaId: string, ahora: Date = new D
   const tramo = rangoDiaBogota(ahora);
   const v = await dbComoEmpresa(empresaId, (tx) => ventasDelTramoEnTx(tx, empresaId, tramo));
   return {
-    cantidad: v.ml.cantidad,
-    montos: v.ml.montos.map((m) => ({ moneda: m.moneda, total: m.total })),
+    cantidad: v.total.cantidad,
+    montos: v.total.montos.map((m) => ({ moneda: m.moneda, total: m.total })),
     porCuenta: v.porCuentaMl,
+    desglose: { ml: v.ml.cantidad, falabella: v.falabella.cantidad },
   };
 }
 
@@ -182,7 +185,7 @@ export function formatearVentasDelMes(grupos: TotalPorMoneda[]): string {
 // de una cuenta hoy, "APODO: cantidad" por cuenta — con una sola
 // cuenta ese desglose repetiría la cifra grande.
 export function detalleVentasDeHoy(ventas: VentasDeHoy): string[] {
-  const lineas = [formatearVentasDelMes(ventas.montos)];
+  const lineas = [formatearVentasDelMes(ventas.montos), `Mercado Libre ${ventas.desglose.ml} · Falabella ${ventas.desglose.falabella}`];
   if (ventas.porCuenta.length > 1) {
     lineas.push(ventas.porCuenta.map((cuenta) => `${cuenta.nickname}: ${cuenta.cantidad}`).join(" · "));
   }

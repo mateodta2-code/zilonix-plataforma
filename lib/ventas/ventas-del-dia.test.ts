@@ -1,5 +1,8 @@
 import { randomUUID } from "crypto";
 import { describe, expect, it } from "vitest";
+import { dbComoEmpresa } from "@/db/empresa-context";
+import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
+import { leerEnVivo } from "@/lib/en-vivo/datos";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { calcularVentasDeHoy } from "@/lib/panel-kpis";
 import { guardarVentaFinanzas } from "@/lib/finanzas/guardar-venta";
@@ -79,5 +82,52 @@ describe("ventas del día — definición única (contra Postgres)", () => {
     // Ayer: solo la de las 23:59:59.
     const ayer = await leerVentasDelTramo(e.empresaId, e.usuarioId, { inicio: new Date("2026-11-19T05:00:00Z"), finExclusivo: tramo.inicio });
     expect(ayer.ml.cantidad).toBe(1);
+  });
+
+  it("2 ventas de ML + 1 de Falabella hoy: En vivo, panel y Finanzas dan 3, con el desglose 2 · 1", async () => {
+    const e = await crearEmpresaConPermisos("Ventas ML + Falabella", [
+      { modulo: "ventas", accion: "consultar" },
+      { modulo: "finanzas", accion: "consultar" },
+    ]);
+    const cuenta = await crearCuentaMlDePrueba(e.empresaId);
+    await guardarVentaFinanzas(e.empresaId, cuenta, venta("2026-11-20T15:00:00Z", "2026-11-20T15:05:00Z"));
+    await guardarVentaFinanzas(e.empresaId, cuenta, venta("2026-11-20T16:00:00Z", "2026-11-20T16:05:00Z"));
+    await dbComoEmpresa(e.empresaId, async (tx) => {
+      const [c] = await tx
+        .insert(cuentasFalabella)
+        .values({
+          empresaId: e.empresaId,
+          userId: `fala-${randomUUID()}@ejemplo.com`,
+          apiKeyCifrada: { version: 1, iv: "x", authTag: "y", datos: "z" },
+          sellerId: "TIENDA_VD",
+          nickname: "Tienda VD",
+        })
+        .returning({ id: cuentasFalabella.id });
+      const base = { empresaId: e.empresaId, cuentaFalabellaId: c.id, moneda: "COP", items: [] };
+      await tx.insert(pedidosFalabella).values([
+        { ...base, pedidoIdExterno: `f-${randomUUID()}`, fecha: new Date("2026-11-20T17:00:00Z"), total: "30000.00", estado: "delivered" },
+        { ...base, pedidoIdExterno: `f-${randomUUID()}`, fecha: new Date("2026-11-20T17:00:00Z"), total: "99000.00", estado: "canceled" }, // no cuenta
+      ]);
+    });
+
+    const tramo = rangoDiaBogota(AHORA);
+    const v = await leerVentasDelTramo(e.empresaId, e.usuarioId, tramo);
+    expect([v.ml.cantidad, v.falabella.cantidad, v.total.cantidad]).toEqual([2, 1, 3]);
+    expect(v.total.montos).toEqual([{ moneda: "COP", total: "130000.00", cantidad: 3 }]);
+
+    const vivo = await leerEnVivo(e.empresaId, e.usuarioId, AHORA);
+    expect(vivo.hoy).toEqual({ total: "130000.00", pedidos: 3 });
+    expect(vivo.desglose).toEqual({ ml: 2, falabella: 1 });
+
+    const panel = await calcularVentasDeHoy(e.empresaId, AHORA);
+    expect(panel.cantidad).toBe(3);
+    expect(panel.desglose).toEqual({ ml: 2, falabella: 1 });
+
+    const r = tramoDeFechas("2026-11-20", "2026-11-20");
+    if (!("tramo" in r)) throw new Error("tramo");
+    const ind = await leerIndicadores(e.empresaId, e.usuarioId, r.tramo);
+    expect(ind.ventas).toBe(3);
+    expect(ind.desglose).toEqual({ ml: 2, falabella: 1 });
+    expect(ind.recaudo).toMatchObject([{ moneda: "COP", monto: "130000.00" }]);
   });
 });

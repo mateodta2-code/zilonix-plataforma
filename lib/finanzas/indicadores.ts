@@ -106,6 +106,8 @@ export type Indicadores = {
   tramo: { desde: string; hasta: string; dias: number };
   ventas: number;
   sinSincronizar: number;
+  // Desglose de «ventas» (ML + Falabella juntos en el total).
+  desglose: { ml: number; falabella: number };
   recaudo: RecaudoMonedaTramo[];
   utilidad: UtilidadMes;
   margen: string | null;
@@ -119,14 +121,19 @@ export type Indicadores = {
 // «Número de ventas» y recaudo = la definición única (lib/ventas/ventas-del-dia.ts):
 // pago aprobado en el tramo, sin canceladas ni reembolsadas; monto = valor_venta.
 // Todas salen de pedidos_finanzas, así que ninguna queda «sin sincronizar».
+// El total es Mercado Libre + Falabella (sumados solo dentro de la misma moneda).
 async function leerVentasTramo(empresaId: string, tramo: Tramo) {
   const v = await dbComoEmpresa(empresaId, (tx) => ventasDelTramoEnTx(tx, empresaId, tramo));
-  return v.ml.montos.map((m) => ({ moneda: m.moneda, ventas: m.cantidad, sincronizadas: m.cantidad, recaudo: m.total }));
+  return {
+    filas: v.total.montos.map((m) => ({ moneda: m.moneda, ventas: m.cantidad, sincronizadas: m.cantidad, recaudo: m.total })),
+    desglose: { ml: v.ml.cantidad, falabella: v.falabella.cantidad },
+  };
 }
 
 export async function leerIndicadores(empresaId: string, usuarioId: string, tramo: Tramo): Promise<Indicadores> {
   await requierePermiso(usuarioId, empresaId, "finanzas", "consultar");
-  const filas = (await leerVentasTramo(empresaId, tramo)).sort((a, b) => a.moneda.localeCompare(b.moneda));
+  const { filas: filasSinOrden, desglose } = await leerVentasTramo(empresaId, tramo);
+  const filas = filasSinOrden.sort((a, b) => a.moneda.localeCompare(b.moneda));
   const ventas = filas.reduce((s, f) => s + f.ventas, 0);
   const sincronizadas = filas.reduce((s, f) => s + f.sincronizadas, 0);
   const recaudo = filas
@@ -153,6 +160,7 @@ export async function leerIndicadores(empresaId: string, usuarioId: string, tram
     tramo: { desde: tramo.desdeTexto, hasta: tramo.hastaTexto, dias: tramo.dias },
     ventas,
     sinSincronizar: ventas - sincronizadas,
+    desglose,
     recaudo,
     utilidad,
     margen,

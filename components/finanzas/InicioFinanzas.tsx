@@ -102,7 +102,11 @@ function Tarjetas({ ind, completo, tablero }: { ind: Indicadores; completo: bool
       <TarjetaKpi
         titulo="Número de ventas"
         valor={String(ind.ventas)}
-        detalle={[...(tablero ? [textoVariacion(tablero.ventas.variacion)] : []), ...avisoSinSincronizar(ind)]}
+        detalle={[
+          ...(tablero ? [textoVariacion(tablero.ventas.variacion)] : []),
+          `Mercado Libre ${ind.desglose.ml} · Falabella ${ind.desglose.falabella}`,
+          ...avisoSinSincronizar(ind),
+        ]}
       />
       <TarjetaKpi titulo="Recaudo" valor={recaudoTexto(ind)} detalle={[...varRecaudo, "Lo que pagó el cliente en las ventas sincronizadas."]} />
       <TarjetaKpi
@@ -267,7 +271,7 @@ export function InicioFinanzas(props: Props) {
           <h2 id="titulo-hoy" className={styles.titulo}>
             Hoy <span className={styles.rango}>({hoy.tramo.desde}, día de Bogotá)</span>
           </h2>
-          <p className={styles.ayuda}>Pagadas hoy, sin canceladas ni reembolsadas · todas las cuentas de Mercado Libre de esta empresa · se actualiza al cargar la página.</p>
+          <p className={styles.ayuda}>Pagadas hoy, sin canceladas ni reembolsadas · Mercado Libre y Falabella juntos, todas las cuentas de esta empresa · se actualiza al cargar la página.</p>
         </Tarjeta>
         <Tarjetas ind={hoy} completo={false} tablero={null} />
       </section>

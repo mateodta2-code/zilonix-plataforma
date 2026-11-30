@@ -450,6 +450,7 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
       { nickname: "HOY_A_1", cantidad: 2 },
       { nickname: "HOY_A_2", cantidad: 1 },
     ],
+    desglose: { ml: 3, falabella: 0 },
   };
 
   it("cuenta las ventas del día de Bogotá de todas las cuentas, sin cancelled ni invalid, ni ayer 23:59 ni mañana 00:00", async () => {
@@ -523,11 +524,17 @@ describe("detalleVentasDeHoy", () => {
           { nickname: "HOY_A_1", cantidad: 3 },
           { nickname: "HOY_A_2", cantidad: 1 },
         ],
+        desglose: { ml: 3, falabella: 1 },
       })
-    ).toEqual(["COP 19.500,5 · USD 20", "HOY_A_1: 3 · HOY_A_2: 1"]);
+    ).toEqual(["COP 19.500,5 · USD 20", "Mercado Libre 3 · Falabella 1", "HOY_A_1: 3 · HOY_A_2: 1"]);
     expect(
-      detalleVentasDeHoy({ cantidad: 2, montos: [{ moneda: "COP", total: "150000.00" }], porCuenta: [{ nickname: "UNA", cantidad: 2 }] })
-    ).toEqual(["COP 150.000"]);
+      detalleVentasDeHoy({
+        cantidad: 2,
+        montos: [{ moneda: "COP", total: "150000.00" }],
+        porCuenta: [{ nickname: "UNA", cantidad: 2 }],
+        desglose: { ml: 2, falabella: 0 },
+      })
+    ).toEqual(["COP 150.000", "Mercado Libre 2 · Falabella 0"]);
   });
 });
 

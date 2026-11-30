@@ -42,6 +42,8 @@ export type DatosEnVivo = {
   dia: string;
   moneda: string;
   hoy: { total: string; pedidos: number };
+  // Pedidos de hoy en la moneda elegida, por marketplace (suman hoy.pedidos).
+  desglose: { ml: number; falabella: number };
   ayerMismaHora: { total: string; pedidos: number };
   porHora: number[];
   ayerPorHora: number[];
@@ -188,6 +190,10 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     dia,
     moneda,
     hoy: { total: deLaMoneda?.total_hoy ?? "0", pedidos: Number(deLaMoneda?.pedidos_hoy ?? 0) },
+    desglose: {
+      ml: hoyV.ml.montos.find((m) => m.moneda === moneda)?.cantidad ?? 0,
+      falabella: hoyV.falabella.montos.find((m) => m.moneda === moneda)?.cantidad ?? 0,
+    },
     ayerMismaHora: { total: deLaMoneda?.total_ayer ?? "0", pedidos: Number(deLaMoneda?.pedidos_ayer ?? 0) },
     porHora: aSerie(true),
     ayerPorHora: aSerie(false),

@@ -222,7 +222,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
       <div className={styles.cuerpo}>
         <div className={styles.cifras}>
-          <p className={styles.etiqueta} title="Pagadas hoy, sin canceladas ni reembolsadas">
+          <p className={styles.etiqueta} title="Mercado Libre + Falabella: pagadas hoy, sin canceladas ni reembolsadas">
             Vendido hoy
           </p>
           <p className={styles.contador} aria-live="polite">
@@ -231,6 +231,9 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
           <ul className={styles.datos}>
             <li>
               <strong>{datos.hoy.pedidos}</strong> {datos.hoy.pedidos === 1 ? "pedido" : "pedidos"}
+            </li>
+            <li>
+              Mercado Libre <strong>{datos.desglose.ml}</strong> · Falabella <strong>{datos.desglose.falabella}</strong>
             </li>
             {ticket !== null && (
               <li>
