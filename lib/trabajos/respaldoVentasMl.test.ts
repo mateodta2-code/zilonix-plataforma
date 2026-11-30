@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { dbSuperadmin } from "@/db/superadmin-context";
-import { avisosMl, cuentasMl, empresas, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
+import { auditoria, avisosMl, cuentasMl, empresas, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
+import { sincronizarVentasCuenta } from "@/lib/ml/ventas-finanzas";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import {
   FRANJAS_RESPALDO,
@@ -172,5 +173,37 @@ describe("presupuesto y límite de ML", () => {
     const completa = await respaldarVentasCuenta({ empresaId, cuentaIdExterna }, r, enUnaHora(), sinEspera);
     expect(completa).toBe(false);
     expect(r.respaldoCortadas).toBe(1);
+  });
+
+  it("un respaldo sin órdenes nuevas no inserta fila en auditoria; el sync manual sí", async () => {
+    const { empresaId, cuentaId, cuentaIdExterna } = await empresaConCuenta();
+    vi.stubGlobal("fetch", mockMl(() => [orden(9301, true)], (id) => orden(id, true)));
+    const contar = async () =>
+      (await dbComoEmpresa(empresaId, (tx) => tx.select().from(auditoria).where(eq(auditoria.entidadId, cuentaId)))).length;
+    const par = { empresaId, cuentaIdExterna };
+    await respaldarVentasCuenta(par, resultadoRespaldoVacio(), enUnaHora(), sinEspera); // orden nueva: deja fila
+    expect(await contar()).toBe(1);
+    await respaldarVentasCuenta(par, resultadoRespaldoVacio(), enUnaHora(), sinEspera); // sin cambios: ninguna
+    expect(await contar()).toBe(1);
+    await sincronizarVentasCuenta(empresaId, cuentaId, cuentaIdExterna, { desde: new Date(Date.now() - 3600_000) }, sinEspera); // manual: siempre
+    expect(await contar()).toBe(2);
+  });
+
+  it("si el tiempo vence a mitad de la página guarda solo las órdenes anteriores y lo indica", async () => {
+    const { empresaId, cuentaId, cuentaIdExterna } = await empresaConCuenta();
+    vi.stubGlobal("fetch", mockMl(() => [orden(9401, true), orden(9402, true), orden(9403, true)], (id) => orden(id, true)));
+    // El reloj vence después de la primera orden.
+    let llamadas = 0;
+    const reloj = vi.spyOn(Date, "now").mockImplementation(() => (llamadas++ < 1 ? 0 : 10_000));
+    try {
+      const r = await sincronizarVentasCuenta(empresaId, cuentaId, cuentaIdExterna, { desde: new Date(Date.now() - 3600_000) }, sinEspera, { limiteMs: 5_000 });
+      expect(r.cortadaPorTiempo).toBe(true);
+      expect(r.cortadaPorLimite).toBe(false);
+      expect(r.guardadas).toBe(1);
+    } finally {
+      reloj.mockRestore();
+    }
+    const ps = await dbComoEmpresa(empresaId, (tx) => tx.select().from(pedidos));
+    expect(ps.map((p) => p.pedidoIdExterno)).toEqual(["9401"]);
   });
 });

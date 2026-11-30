@@ -32,7 +32,7 @@ export const FRANJAS_RESPALDO = 15;
 const VENTANA_RESPALDO_MS = 3 * 3600_000;
 const DIAS_SIN_FECHA_PAGO = 3;
 const TOPE_SIN_FECHA_POR_CUENTA = 20;
-const DIAS_PARES_EN_AVISOS = 30;
+const DIAS_PARES_EN_AVISOS = 7;
 const PATRON_ID_NUMERICO = /^\d+$/;
 
 export type ResultadoRespaldo = {
@@ -63,7 +63,7 @@ export function minutoDeFranja(ahora: Date): number {
 
 export type CuentaParaRespaldo = { empresaId: string; cuentaIdExterna: string };
 
-// Pares (empresa, cuenta externa) vistos en avisos_ml los últimos 30 días
+// Pares (empresa, cuenta externa) vistos en avisos_ml los últimos 7 días
 // cuya franja es la de este minuto. Una cuenta recién conectada que nunca
 // recibió un aviso queda fuera: no importa, su importación inicial ya
 // trae las ventas al conectar, y en cuanto reciba un aviso entra aquí.
@@ -137,10 +137,10 @@ export async function respaldarVentasCuenta(
   acumulado.respaldoCuentas += 1;
 
   const inicioVuelta = new Date();
-  const sync = await sincronizarVentasCuenta(par.empresaId, cuenta.cuentaId, par.cuentaIdExterna, { desde: new Date(ahora.getTime() - VENTANA_RESPALDO_MS) }, esperar);
+  const sync = await sincronizarVentasCuenta(par.empresaId, cuenta.cuentaId, par.cuentaIdExterna, { desde: new Date(ahora.getTime() - VENTANA_RESPALDO_MS) }, esperar, { auditoria: "si_hay_cambios", limiteMs });
   acumulado.respaldoLeidas += sync.leidas;
   acumulado.respaldoGuardadas += sync.guardadas;
-  if (sync.cortadaPorLimite) {
+  if (sync.cortadaPorLimite || sync.cortadaPorTiempo) {
     acumulado.respaldoCortadas += 1;
     return false;
   }

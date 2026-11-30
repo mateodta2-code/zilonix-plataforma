@@ -2,3 +2,5 @@
 - Cadencia sin estado: cada cuenta cae en una franja fija (0–14) y se respalda cuando el minuto actual coincide; así se reparte la carga y nunca van todas juntas.
 - Un 404 al pedir una orden o un envío por aviso ahora deja un log con el id (sin token ni datos del comprador).
 - Auditoría: ritmo de llamadas a ML (punto 7: solo lecturas, repartidas, dentro del presupuesto de la llamada) y límite de peticiones (`docs/seguridad-auditoria.md`, punto 11: se corta limpio ante un 429). Sin migración. Sin secretos en logs (solo conteos e ids de orden).
+- El respaldo ya no llena Actividad: solo deja fila de auditoría si hubo una orden nueva, una con error o un corte (el botón manual y la importación siguen registrando siempre).
+- El respaldo respeta el presupuesto de la llamada también dentro de la sincronización de cada cuenta: si se vence a mitad del lote, corta, lo cuenta como cortada y retoma en su próxima franja. Los pares de cuentas se buscan en los avisos de los últimos 7 días (antes 30).

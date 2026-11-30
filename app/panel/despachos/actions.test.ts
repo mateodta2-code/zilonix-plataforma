@@ -61,7 +61,7 @@ describe("sincronizarAhoraAction (issue 'pendientes no muestra venta nueva')", (
 
   it("con éxito, junta el resumen de cada cuenta en un solo texto", async () => {
     traerVentasDelMesMock.mockResolvedValue([
-      { cuentaMlId: "c1", nickname: "STOREKINGSAS", ok: true, sync: { leidas: 5, guardadas: 5, congeladas: 1, fallidas: 0, cortadaPorLimite: false } },
+      { cuentaMlId: "c1", nickname: "STOREKINGSAS", ok: true, sync: { leidas: 5, guardadas: 5, congeladas: 1, fallidas: 0, cortadaPorLimite: false, cortadaPorTiempo: false } },
     ]);
     const resultado = await sincronizarAhoraAction();
     expect(resultado).toEqual({ ok: true, resumen: "STOREKINGSAS: 5 de 5 ventas guardadas." });
