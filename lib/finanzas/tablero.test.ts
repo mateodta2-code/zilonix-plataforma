@@ -347,6 +347,8 @@ describe("leerUtilidadMes (#143)", () => {
       ventasConCosto: 3,
       ventasSinCosto: 1,
       utilidad: "51000.00",
+      utilidadMl: "51000.00",
+      falabella: null,
       recaudoSinCosto: "50000.00",
       porcentajeVentasConCosto: "75.00",
       rechazadas: 0,
