@@ -17,7 +17,8 @@ import { aCentavos, desdeCentavos } from "@/lib/finanzas/utilidad-venta";
 // (lib/finanzas/utilidad-falabella-consulta.ts). Listas fijas del código.
 //
 // Nada del comprador: producto, tienda, marketplace, monto y hora. Para el
-// mapa, solo el departamento de destino (pedidos.envio_departamento, ML).
+// mapa, solo el departamento de destino (envio_departamento de pedidos y
+// pedidos_falabella).
 
 export type VentaReciente = {
   id: string;
@@ -54,6 +55,16 @@ export type DatosEnVivo = {
 };
 
 const DIA_MS = 24 * 60 * 60 * 1000;
+
+// Un departamento con un nombre que el mapa no conoce (p. ej. Falabella lo
+// escribe distinto): se avisa una vez por proceso para agregar el alias en
+// lib/en-vivo/mapa-colombia.ts. Es solo el nombre de un departamento.
+const noReconocidos = new Set<string>();
+function avisarNoReconocido(nombre: string | null): void {
+  if (!nombre || noReconocidos.has(nombre) || noReconocidos.size > 50) return;
+  noReconocidos.add(nombre);
+  console.warn(`[en-vivo] departamento no reconocido en el mapa: ${JSON.stringify(nombre.slice(0, 80))}`);
+}
 
 type FilaTotal = { moneda: string; total_hoy: string; pedidos_hoy: number; total_ayer: string; pedidos_ayer: number };
 type FilaHora = { es_hoy: boolean; hora: number; moneda: string; total: string };
@@ -143,7 +154,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
         select 'falabella'::text, f.id::text, f.fecha, f.total::text, f.moneda,
                c.nickname, f.items -> 0 ->> 'Name', null::text,
                case when jsonb_typeof(f.items) = 'array' then jsonb_array_length(f.items) else null end,
-               null::text
+               f.envio_departamento
           from pedidos_falabella f
           join cuentas_falabella c on c.id = f.cuenta_falabella_id
          where f.empresa_id = ${empresaId}::uuid
@@ -153,15 +164,23 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
       order by fecha desc
       limit ${MAX_ULTIMAS_VENTAS}`)) as unknown as FilaUltima[];
 
-    // Mapa: ventas de hoy de ML por departamento (texto tal cual de ML; se
-    // traduce a código abajo). Falabella entra como «sin ubicar».
+    // Mapa: ventas de hoy por departamento, ML + Falabella (texto tal cual
+    // del marketplace; se traduce a código abajo).
     const departamentos = (await tx.execute(sql`
-      select p.envio_departamento as departamento, p.moneda, sum(p.total)::text as total, count(*)::int as pedidos
-        from pedidos p
-       where p.empresa_id = ${empresaId}::uuid
-         and p.fecha >= ${hoyDesde}::timestamptz and p.fecha < ${hoyHasta}::timestamptz
-         and p.estado not in ('cancelled', 'invalid')
-       group by 1, 2`)) as unknown as FilaDepartamento[];
+      select departamento, moneda, sum(total)::text as total, count(*)::int as pedidos from (
+        select p.envio_departamento as departamento, p.moneda, p.total
+          from pedidos p
+         where p.empresa_id = ${empresaId}::uuid
+           and p.fecha >= ${hoyDesde}::timestamptz and p.fecha < ${hoyHasta}::timestamptz
+           and p.estado not in ('cancelled', 'invalid')
+        union all
+        select f.envio_departamento, f.moneda, f.total
+          from pedidos_falabella f
+         where f.empresa_id = ${empresaId}::uuid
+           and f.fecha >= ${hoyDesde}::timestamptz and f.fecha < ${hoyHasta}::timestamptz
+           and f.estado not in ('canceled', 'failed')
+      ) d
+      group by 1, 2`)) as unknown as FilaDepartamento[];
     return { totales, horas, ultimas, departamentos };
   });
 
@@ -181,7 +200,10 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
   for (const f of departamentos) {
     if (f.moneda !== moneda) continue;
     const codigo = codigoDepartamento(f.departamento);
-    if (!codigo) continue;
+    if (!codigo) {
+      avisarNoReconocido(f.departamento);
+      continue;
+    }
     const previo = centavos.get(codigo) ?? { c: BigInt(0), pedidos: 0 };
     previo.c += aCentavos(f.total);
     previo.pedidos += Number(f.pedidos);

@@ -868,6 +868,11 @@ export const pedidosFalabella = pgTable(
     // por fecha y hora con el corte de noviembre. GetOrderItems no lo trae.
     // Nulo en filas viejas hasta que la próxima sincronización lo llene.
     numeroOrden: text("numero_orden"),
+    // Inicio «En vivo», mapa (30-nov): ciudad (City) y departamento
+    // (Region, «Departamento» en Colombia según la doc de GetOrders v2) de
+    // AddressShipping. Solo eso: nunca nombre, teléfono ni dirección.
+    envioCiudad: text("envio_ciudad"),
+    envioDepartamento: text("envio_departamento"),
     // Issue #422 — ajustes a mano desde Finanzas → Ventas y utilidad. Los
     // escribe SOLO la persona (nunca la sincronización ni el reporte):
     // costo_manual reemplaza el costo de la maestra para esta orden y

@@ -12,6 +12,12 @@ describe("mapa de Colombia (Inicio «En vivo»)", () => {
     expect(codigoDepartamento("San Andrés, Providencia y Santa Catalina")).toBe("SAP");
   });
 
+  it("reconoce cómo podría escribirlos Falabella (mayúsculas, coma en Bogotá)", () => {
+    expect(codigoDepartamento("BOGOTA, D.C.")).toBe("DC");
+    expect(codigoDepartamento("VALLE DEL CAUCA")).toBe("VAC");
+    expect(codigoDepartamento("ARCHIPIÉLAGO DE SAN ANDRÉS, PROVIDENCIA Y SANTA CATALINA")).toBe("SAP");
+  });
+
   it("lo que no reconoce queda fuera (nunca se adivina)", () => {
     expect(codigoDepartamento("Pichincha")).toBeNull();
     expect(codigoDepartamento("")).toBeNull();

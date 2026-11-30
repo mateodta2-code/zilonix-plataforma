@@ -9,7 +9,7 @@ import type { DatosEnVivo } from "@/lib/en-vivo/datos";
 import { formatearMonedaIso } from "@/lib/ml/sitios";
 import { DEPARTAMENTO_POR_CODIGO } from "@/lib/en-vivo/mapa-colombia";
 import styles from "./EnVivo.module.css";
-import { MapaVentas } from "./MapaVentas";
+import { MapaVentas, type Cometa } from "./MapaVentas";
 
 // Inicio «En vivo» (29-nov): contador grande de lo vendido hoy, gráfica
 // por hora contra ayer, últimas ventas, meta del día con celebración y
@@ -62,7 +62,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
   const [datos, setDatos] = useState(inicial);
   const [ahora, setAhora] = useState(() => new Date());
   const [nuevas, setNuevas] = useState<Set<string>>(new Set());
-  const [destellos, setDestellos] = useState<Set<string>>(new Set());
+  const [cometas, setCometas] = useState<Cometa[]>([]);
   const [celebrando, setCelebrando] = useState(false);
   const [modoTv, setModoTv] = useState(false);
   const [editandoMeta, setEditandoMeta] = useState(false);
@@ -106,11 +106,16 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
       if (recien.length > 0) {
         recien.forEach((id) => vistas.current.add(id));
         setNuevas(new Set(recien));
-        const deps = d.ultimas.filter((v) => recien.includes(v.id) && v.departamento).map((v) => v.departamento as string);
-        setDestellos(new Set(deps));
+        // La más vieja primero: las estelas caen en el orden en que entraron.
+        setCometas(
+          d.ultimas
+            .filter((v) => recien.includes(v.id) && v.departamento)
+            .reverse()
+            .map((v) => ({ id: v.id, codigo: v.departamento as string }))
+        );
         window.setTimeout(() => {
           setNuevas(new Set());
-          setDestellos(new Set());
+          setCometas([]);
         }, 8000);
         if (!conAvisos.current) tocarCaching();
       }
@@ -165,6 +170,19 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
     return () => window.removeEventListener("keydown", conEsc);
   }, [modoTv]);
 
+  // «Probar efecto»: una estela sobre el departamento que más vendió hoy
+  // (o Bogotá si todavía no hay) y el «caching», sin tocar ningún dato.
+  // También sirve para desbloquear el sonido en el TV antes de la primera venta.
+  const pruebas = useRef(0);
+  function probarEfecto() {
+    desbloquearSonido();
+    pruebas.current += 1;
+    const codigo = datos.porDepartamento[0]?.codigo ?? "DC";
+    setCometas([{ id: `prueba-${pruebas.current}`, codigo }]);
+    tocarCaching();
+    window.setTimeout(() => setCometas([]), 4000);
+  }
+
   async function guardarMeta() {
     setAvisoMeta(null);
     const r = await guardarMetaVentasDiaAction(textoMeta, datos.moneda);
@@ -195,9 +213,16 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
           <span className={desconectado ? styles.puntoApagado : styles.punto} aria-hidden="true" />
           En vivo · hoy
         </h2>
-        <Boton type="button" variante="fantasma" chico onClick={alternarTv}>
-          {modoTv ? "Salir del modo TV" : "⛶ Modo TV"}
-        </Boton>
+        <div className={styles.encabezadoAcciones}>
+          {!modoTv && (
+            <Boton type="button" variante="fantasma" chico onClick={probarEfecto}>
+              ✨ Probar efecto
+            </Boton>
+          )}
+          <Boton type="button" variante="fantasma" chico onClick={alternarTv}>
+            {modoTv ? "Salir del modo TV" : "⛶ Modo TV"}
+          </Boton>
+        </div>
       </header>
 
       <div className={styles.cuerpo}>
@@ -325,7 +350,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
         </div>
       </div>
 
-      <MapaVentas porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} destellos={destellos} formatear={(n) => plata(n, datos.moneda)} />
+      <MapaVentas porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={(n) => plata(n, datos.moneda)} />
 
       {celebrando && meta !== null && (
         <div className={styles.celebracion} role="status">

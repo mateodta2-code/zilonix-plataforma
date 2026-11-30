@@ -70,6 +70,26 @@ describe("importarPedidos", () => {
     expect(valoresGuardados[0]).toMatchObject({ pedidoIdExterno: "8002135931", numeroOrden: "3260783999" });
   });
 
+  // Mapa de Inicio (30-nov): solo City y Region de AddressShipping.
+  it("guarda ciudad y departamento de AddressShipping, nunca nombre ni dirección", async () => {
+    respuestas(
+      {
+        ...ordenBase,
+        AddressShipping: { FirstName: "Ana", LastName: "Pérez", Address1: "Calle 1 # 2-3", Phone: "3000000000", City: " MEDELLÍN ", Region: "ANTIOQUIA" },
+      },
+      itemBase
+    );
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados[0]).toMatchObject({ envioCiudad: "MEDELLÍN", envioDepartamento: "ANTIOQUIA" });
+    expect(JSON.stringify(valoresGuardados[0])).not.toMatch(/Ana|Pérez|Calle 1|3000000000/);
+  });
+
+  it("sin AddressShipping deja ciudad y departamento en null", async () => {
+    respuestas(ordenBase, itemBase);
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados[0]).toMatchObject({ envioCiudad: null, envioDepartamento: null });
+  });
+
   it("deja numeroOrden en null si la orden no trae OrderNumber", async () => {
     respuestas(ordenBase, itemBase);
     await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));

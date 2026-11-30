@@ -181,7 +181,7 @@ describe("Inicio (#143; Hoy · Meta · Período, 13-nov)", () => {
     const permisos: PermisoPrueba[] = [{ modulo: "ventas", accion: "consultar" }];
     const e = await crearEmpresaConPermisos("Inicio en vivo", permisos);
     const html = await pintarInicio(e, permisos);
-    for (const texto of ["En vivo · hoy", "Vendido hoy", "Modo TV", "Todavía no hay ventas hoy", "Sin meta de ventas del día.", "Por departamento", "Mapa de Colombia"]) {
+    for (const texto of ["En vivo · hoy", "Vendido hoy", "Modo TV", "Todavía no hay ventas hoy", "Sin meta de ventas del día.", "Por departamento", "Mapa de Colombia", "Probar efecto"]) {
       expect(html).toContain(texto);
     }
     // Quien no es Dueño no ve cómo ponerla.
