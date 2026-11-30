@@ -1,1 +1,0 @@
-- Celular (≤640px): el menú lateral sale del camino y se abre con ☰ arriba a la izquierda, como un menú que se desliza con los nombres completos (se cierra con ✕, tocando afuera, con Escape o al elegir una sección). El contenido usa todo el ancho y el saludo ya no se corta. Aplica a todos los paneles (vendedor, superadmin, bodega, domiciliario).

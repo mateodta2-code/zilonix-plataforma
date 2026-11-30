@@ -1,1 +1,0 @@
-- Falabella: los atributos de tipo «system» (por ejemplo país de origen) se envían a nivel producto, como pide Falabella, y el formulario puede listar todos los atributos de la categoría para diagnóstico.

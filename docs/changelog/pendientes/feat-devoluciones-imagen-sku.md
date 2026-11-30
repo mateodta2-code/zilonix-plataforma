@@ -1,1 +1,0 @@
-- Productos → Devoluciones: cada devolución muestra la foto del producto de su venta (ampliable). Si la venta tiene el código del SKU pero no quedó enlazada, el SKU se encuentra solo por su código (también en las ya traídas, al volver a traer).

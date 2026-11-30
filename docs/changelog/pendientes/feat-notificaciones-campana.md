@@ -1,1 +1,0 @@
-- **Notificaciones pasa a una campanita junto al usuario** (barra de arriba, al lado del avatar) en vez de un ítem de la barra lateral. Mismo permiso que Pedidos. La guía dice dónde está. Sin migración. No sube la versión.
