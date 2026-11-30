@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
+import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
 import { bodegas, cuentasMl, despachosMl, pedidoEventos, pedidoItems, pedidos, stockBodega } from "@/db/schema";
 import { listarCuentasConectadas, obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { obtenerEtiquetaPdfMl, obtenerShipmentMl, obtenerSlaEnvioMl } from "@/lib/ml/cliente";
@@ -773,7 +773,7 @@ export async function listarTarjetasDespacho(empresaId: string, filtro: FiltroTa
         titulo: item.titulo,
         cantidad: item.cantidad,
         skuCodigo: item.skuCodigo,
-        imagenUrl: item.imagenUrl ?? (item.skuCodigo ? fotosSku.get(item.skuCodigo) ?? null : null),
+        imagenUrl: item.imagenUrl ?? (item.skuCodigo ? fotosSku.get(claveSkuFoto(item.skuCodigo) ?? "") ?? null : null),
         precioUnitario: item.precioUnitario,
         stockDisponible: item.skuId ? stockPorSku.get(item.skuId) ?? 0 : null,
       });

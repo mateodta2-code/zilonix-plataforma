@@ -6,8 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // pedidos_falabella se prueba aparte contra Postgres real.
 const llamarFalabella = vi.fn();
 const valoresGuardados: Record<string, unknown>[] = [];
+// Filas que el tx falso devuelve al leer lo ya guardado (items previos).
+let filasPrevias: { id: string; items: unknown }[] = [];
 const dbComoEmpresa = vi.fn(async (_empresaId: string, fn: (tx: unknown) => Promise<unknown>) => {
   const tx = {
+    select: () => ({ from: () => ({ where: async () => filasPrevias }) }),
     insert: () => ({
       values: (valores: Record<string, unknown>) => {
         valoresGuardados.push(valores);
@@ -59,6 +62,7 @@ const itemBase = {
 describe("importarPedidos", () => {
   beforeEach(() => {
     valoresGuardados.length = 0;
+    filasPrevias = [];
     llamarFalabella.mockReset();
     dbComoEmpresa.mockClear();
   });
@@ -91,6 +95,18 @@ describe("importarPedidos", () => {
     await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
     expect(valoresGuardados).toHaveLength(1);
     expect((valoresGuardados[0].items as { ImagenUrl?: string }[])[0].ImagenUrl).toBeUndefined();
+  });
+
+  it("resincronizar con GetProducts en error conserva la ImagenUrl ya guardada", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    filasPrevias = [{ id: "777001", items: [{ Sku: "SKU-1", ImagenUrl: "https://img.ejemplo/a.jpg" }] }];
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: itemBase } };
+      throw new Error("falló");
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect((valoresGuardados[0].items as { ImagenUrl?: string }[])[0].ImagenUrl).toBe("https://img.ejemplo/a.jpg");
   });
 
   // Issue #422: el «Nº de orden» del Reporte de transacciones es el

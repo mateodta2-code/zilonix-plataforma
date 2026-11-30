@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
 import { llamarFalabella } from "@/lib/falabella/cliente";
@@ -193,6 +193,33 @@ export async function importarPedidos(
   // Las órdenes que no existían (para la notificación de venta nueva).
   const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
+    // Revisión de Pablo (#805): el upsert reemplaza `items` completo; si
+    // GetProducts falló o no trajo el SKU, la ImagenUrl ya guardada se
+    // perdía. Se lee lo existente (misma transacción RLS) y se conserva.
+    const previas = filas.length === 0
+      ? []
+      : await tx
+          .select({ id: pedidosFalabella.pedidoIdExterno, items: pedidosFalabella.items })
+          .from(pedidosFalabella)
+          .where(and(eq(pedidosFalabella.empresaId, empresaId), inArray(pedidosFalabella.pedidoIdExterno, filas.map((f) => f.orderId))));
+    const imagenPrevia = new Map<string, Map<string, string>>();
+    for (const previa of previas) {
+      const porSku = new Map<string, string>();
+      if (Array.isArray(previa.items)) {
+        for (const it of previa.items as { Sku?: unknown; ImagenUrl?: unknown }[]) {
+          if (typeof it?.Sku === "string" && typeof it.ImagenUrl === "string" && it.ImagenUrl !== "") porSku.set(it.Sku.trim(), it.ImagenUrl);
+        }
+      }
+      imagenPrevia.set(previa.id, porSku);
+    }
+    for (const fila of filas) {
+      const previas = imagenPrevia.get(fila.orderId);
+      if (!previas || previas.size === 0) continue;
+      fila.items = fila.items.map((item) => {
+        const sku = typeof item.Sku === "string" ? item.Sku.trim() : "";
+        return !item.ImagenUrl && previas.has(sku) ? { ...item, ImagenUrl: previas.get(sku) } : item;
+      });
+    }
     for (const { orderId, numeroOrden, fecha, total, moneda, estado, items, envioCiudad, envioDepartamento } of filas) {
       try {
         const [fila] = await tx

@@ -234,6 +234,27 @@ describe("lista unificada — Postgres real (RLS)", () => {
     expect(ml.productos.find((p) => p.nombre === "Sin foto")?.imagenUrl).toBe("https://http2.mlstatic.com/D_sku-ml.jpg");
   });
 
+  it("Falabella con SKU en mayúsculas y minúsculas mezcladas encuentra la foto del SKU normalizado", async () => {
+    const mixto = `FULPer${sufijo}`;
+    const cuentaFalaId = cuentasA.falabella[0].id;
+    await dbComoEmpresa(empresaAId, async (tx) => {
+      await tx.insert(skus).values({ empresaId: empresaAId, codigo: mixto.toUpperCase(), nombre: "Mixto", fotoUrl: "https://http2.mlstatic.com/D_mixto.jpg" });
+      await tx.insert(pedidosFalabella).values({
+        empresaId: empresaAId,
+        cuentaFalabellaId: cuentaFalaId,
+        pedidoIdExterno: `MIX-${sufijo}`,
+        fecha: new Date(BASE + 10 * 24 * 3_600_000),
+        total: "1000.00",
+        moneda: "COP",
+        estado: "pending",
+        items: [{ Name: "Mixto", Sku: mixto }],
+      });
+    });
+    const { pedidos: lista } = await listarPedidosUnificados(empresaAId, parsearFiltrosPedidos({}, cuentasA, ahora));
+    const p = lista.find((x) => x.pedidoIdExterno === `MIX-${sufijo}`);
+    expect(p?.productos[0].imagenUrl).toBe("https://http2.mlstatic.com/D_mixto.jpg");
+  });
+
   it("filtra por estado, marketplace, tienda y búsqueda", async () => {
     const enviados = await listarPedidosUnificados(empresaAId, parsearFiltrosPedidos({ estado: "enviado" }, cuentasA, ahora));
     expect(enviados.pedidos.map((p) => p.id)).toEqual([pedidoMlConItemsId]);

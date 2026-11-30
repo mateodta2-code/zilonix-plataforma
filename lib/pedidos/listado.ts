@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasFalabella, cuentasMl, despachosMl, pedidoItems, pedidos, pedidosFalabella } from "@/db/schema";
-import { fotoMostrable, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
+import { claveSkuFoto, fotoMostrable, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
 import { patronBusquedaLike } from "@/lib/filtros-listado";
 import {
   crudosDe,
@@ -225,7 +225,7 @@ export async function listarPedidosUnificados(empresaId: string, filtros: Filtro
     for (const f of filas) if (f.marketplace === "falabella") for (const p of productosFalabellaAgrupados(f.items)) if (!p.imagenUrl) sinFoto.push(p.sku);
     const fotosSku = await fotosPorCodigoSku(tx, empresaId, sinFoto);
     const conRespaldo = (lista: ProductoListado[]): ProductoListado[] =>
-      lista.map((p) => (p.imagenUrl || !p.sku ? p : { ...p, imagenUrl: fotosSku.get(p.sku) ?? null }));
+      lista.map((p) => (p.imagenUrl || !p.sku ? p : { ...p, imagenUrl: fotosSku.get(claveSkuFoto(p.sku) ?? "") ?? null }));
 
     return {
       hayMas,
