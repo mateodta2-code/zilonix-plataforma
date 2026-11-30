@@ -676,6 +676,12 @@ export const pedidos = pgTable(
     total: numeric("total", { precision: 14, scale: 2 }).notNull(),
     moneda: text("moneda").notNull(),
     estado: text("estado").notNull(),
+    // Inicio «En vivo», mapa (29-nov): ciudad y departamento de destino,
+    // de receiver_address de /shipments/{id} (ya se lee al guardar la
+    // venta). Solo eso del comprador: nunca nombre ni dirección. Nulo en
+    // ventas viejas o si ML no lo manda.
+    envioCiudad: text("envio_ciudad"),
+    envioDepartamento: text("envio_departamento"),
     importadoTs: timestamp("importado_ts", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -862,6 +868,11 @@ export const pedidosFalabella = pgTable(
     // por fecha y hora con el corte de noviembre. GetOrderItems no lo trae.
     // Nulo en filas viejas hasta que la próxima sincronización lo llene.
     numeroOrden: text("numero_orden"),
+    // Inicio «En vivo», mapa (30-nov): ciudad (City) y departamento
+    // (Region, «Departamento» en Colombia según la doc de GetOrders v2) de
+    // AddressShipping. Solo eso: nunca nombre, teléfono ni dirección.
+    envioCiudad: text("envio_ciudad"),
+    envioDepartamento: text("envio_departamento"),
     // Issue #422 — ajustes a mano desde Finanzas → Ventas y utilidad. Los
     // escribe SOLO la persona (nunca la sincronización ni el reporte):
     // costo_manual reemplaza el costo de la maestra para esta orden y
