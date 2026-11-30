@@ -185,7 +185,11 @@ export function formatearVentasDelMes(grupos: TotalPorMoneda[]): string {
 // de una cuenta hoy, "APODO: cantidad" por cuenta — con una sola
 // cuenta ese desglose repetiría la cifra grande.
 export function detalleVentasDeHoy(ventas: VentasDeHoy): string[] {
-  const lineas = [formatearVentasDelMes(ventas.montos), `Mercado Libre ${ventas.desglose.ml} · Falabella ${ventas.desglose.falabella}`];
+  const lineas = [formatearVentasDelMes(ventas.montos)];
+  // Con 0 ventas el desglose "ML 0 · Falabella 0" solo es ruido.
+  if (ventas.desglose.ml > 0 || ventas.desglose.falabella > 0) {
+    lineas.push(`Mercado Libre ${ventas.desglose.ml} · Falabella ${ventas.desglose.falabella}`);
+  }
   if (ventas.porCuenta.length > 1) {
     lineas.push(ventas.porCuenta.map((cuenta) => `${cuenta.nickname}: ${cuenta.cantidad}`).join(" · "));
   }
