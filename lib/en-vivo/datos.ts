@@ -10,7 +10,7 @@ import { ventasDelTramoEnTx, ventasFalabellaSql, ventasMlSql } from "@/lib/venta
 
 // Inicio «En vivo» (29-nov) — lo vendido HOY (día de Bogotá) en Mercado
 // Libre y Falabella, para el contador grande, la gráfica por hora y la
-// lista de últimas ventas. Pide ventas.consultar (lo mismo que Pedidos y la
+// detección de ventas nuevas (estelas del mapa). Pide ventas.consultar (lo mismo que Pedidos y la
 // tarjeta «Ventas de hoy»). Todo pasa por la RLS de la empresa.
 //
 // Qué es una venta (pago aprobado, sin canceladas ni reembolsadas, día de
@@ -22,14 +22,7 @@ import { ventasDelTramoEnTx, ventasFalabellaSql, ventasMlSql } from "@/lib/venta
 
 export type VentaReciente = {
   id: string;
-  marketplace: "ml" | "falabella";
-  titulo: string | null;
-  imagenUrl: string | null;
-  unidades: number | null;
-  total: string;
-  moneda: string;
   fecha: string; // ISO
-  tienda: string;
   // Código de lib/en-vivo/mapa-colombia.ts; null si no se sabe.
   departamento: string | null;
 };
@@ -72,12 +65,6 @@ type FilaUltima = {
   marketplace: "ml" | "falabella";
   id: string;
   fecha: Date | string;
-  total: string;
-  moneda: string;
-  tienda: string;
-  titulo: string | null;
-  imagen_url: string | null;
-  unidades: number | null;
   departamento: string | null;
 };
 type FilaDepartamento = { departamento: string | null; moneda: string; total: string; pedidos: number };
@@ -97,30 +84,13 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     const mlHoy = ventasMlSql(empresaId, { inicio, finExclusivo });
     const falaHoy = ventasFalabellaSql(empresaId, { inicio, finExclusivo });
 
-    // La foto y el título salen del primer ítem guardado del pedido (ML)
-    // o del primer ítem de GetOrderItems (Falabella, sin foto).
+    // Las más recientes de hoy (ML + Falabella): solo para detectar ventas
+    // nuevas en cada refresco y lanzar sus estelas en el mapa.
     const ultimas = (await tx.execute(sql`
       select * from (
-        select 'ml'::text as marketplace, v.id, v.fecha, v.total::text as total, v.moneda,
-               c.nickname as tienda, pi.titulo, pi.imagen_url, pu.unidades, v.departamento
-          from (${mlHoy}) v
-          join cuentas_ml c on c.id = v.cuenta_id::uuid and c.empresa_id = ${empresaId}::uuid
-          left join lateral (
-            select i.titulo, i.imagen_url from pedido_items i
-             where i.pedido_id = v.id::uuid and i.empresa_id = ${empresaId}::uuid
-             order by i.linea limit 1
-          ) pi on true
-          left join lateral (
-            select sum(i.cantidad)::int as unidades from pedido_items i
-             where i.pedido_id = v.id::uuid and i.empresa_id = ${empresaId}::uuid
-          ) pu on true
+        select 'ml'::text as marketplace, v.id, v.fecha, v.departamento from (${mlHoy}) v
         union all
-        select 'falabella'::text, v.id, v.fecha, v.total::text, v.moneda,
-               c.nickname, v.items -> 0 ->> 'Name', null::text,
-               case when jsonb_typeof(v.items) = 'array' then jsonb_array_length(v.items) else null end,
-               v.departamento
-          from (${falaHoy}) v
-          join cuentas_falabella c on c.id = v.cuenta_id::uuid and c.empresa_id = ${empresaId}::uuid
+        select 'falabella'::text, v.id, v.fecha, v.departamento from (${falaHoy}) v
       ) u
       order by fecha desc
       limit ${MAX_ULTIMAS_VENTAS}`)) as unknown as FilaUltima[];
@@ -199,15 +169,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     ayerPorHora: aSerie(false),
     ultimas: ultimas.map((u) => ({
       id: `${u.marketplace}-${u.id}`,
-      marketplace: u.marketplace,
-      titulo: u.titulo,
-      // Solo https (la CSP ya permite *.mlstatic.com); nada raro al <img>.
-      imagenUrl: u.imagen_url && u.imagen_url.startsWith("https://") ? u.imagen_url : null,
-      unidades: u.unidades === null ? null : Number(u.unidades),
-      total: u.total,
-      moneda: u.moneda,
       fecha: new Date(u.fecha).toISOString(),
-      tienda: u.tienda,
       departamento: codigoDepartamento(u.departamento),
     })),
     meta,

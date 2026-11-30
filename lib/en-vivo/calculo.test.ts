@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avanceMeta, cruzoMeta, elegirMoneda, etiquetaVenta, haceCuanto, idsNuevos, leerMontoMeta, serieHoras, variacionPct } from "./calculo";
+import { avanceMeta, cruzoMeta, elegirMoneda, idsNuevos, leerMontoMeta, serieHoras, variacionPct } from "./calculo";
 
 describe("en vivo — cálculos puros", () => {
   it("elige la moneda con más pedidos de hoy, COP si no hay ventas", () => {
@@ -60,13 +60,6 @@ describe("en vivo — cálculos puros", () => {
     expect(idsNuevos(new Set(["a", "b"]), [{ id: "c" }, { id: "a" }, { id: "d" }])).toEqual(["c", "d"]);
   });
 
-  it("hace cuánto", () => {
-    const ahora = new Date("2026-11-29T15:00:00Z");
-    expect(haceCuanto("2026-11-29T14:59:30Z", ahora)).toBe("justo ahora");
-    expect(haceCuanto("2026-11-29T14:57:00Z", ahora)).toBe("hace 3 min");
-    expect(haceCuanto("2026-11-29T12:30:00Z", ahora)).toBe("hace 2 h");
-  });
-
   it("lee el monto de la meta como se escribe en Colombia", () => {
     expect(leerMontoMeta("5.000.000")).toBe("5000000.00");
     expect(leerMontoMeta("$ 2,500,000")).toBe("2500000.00");
@@ -79,11 +72,7 @@ describe("en vivo — cálculos puros", () => {
   });
 });
 
-describe("etiquetaVenta y ventas nuevas de Falabella", () => {
-  it("rotula cada marketplace con su tienda", () => {
-    expect(etiquetaVenta("ml", "TIENDA1")).toBe("Mercado Libre · TIENDA1");
-    expect(etiquetaVenta("falabella", "Mi Falabella")).toBe("Falabella · Mi Falabella");
-  });
+describe("ventas nuevas de Falabella", () => {
   it("una venta nueva de Falabella en el siguiente refresco se detecta como nueva", () => {
     const vistas = new Set(["ml-1"]);
     expect(idsNuevos(vistas, [{ id: "falabella-9" }, { id: "ml-1" }])).toEqual(["falabella-9"]);
