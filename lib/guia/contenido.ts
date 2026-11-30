@@ -89,7 +89,10 @@ export const GUIA: GrupoGuia[] = [
           "Usa «Probar conexión» para confirmar que funciona.",
           "Marca la IA como principal y asígnala a los módulos que la van a usar.",
         ],
-        consejos: ["La suscripción mensual (ChatGPT Plus, Claude Pro, Gemini o SuperGrok) no sirve aquí: la API se paga aparte, según el uso."],
+        consejos: [
+          "La suscripción mensual (ChatGPT Plus, Claude Pro, Gemini o SuperGrok) no sirve aquí: la API se paga aparte, según el uso.",
+          "Si «Probar conexión» dice que tu cuenta no tiene cuota o saldo para el modelo, activa la facturación en el proveedor o elige un modelo más liviano (por ejemplo, en Google, gemini-3.5-flash-lite).",
+        ],
       },
     ],
   },

@@ -33,4 +33,28 @@ describe("probarConexionIA", () => {
     vi.stubGlobal("fetch", vi.fn(async () => respuesta(404)));
     expect(await probarConexionIA("empresa", "c1")).toEqual({ ok: false, error: ERRORES_PROBAR_IA.modelo });
   });
+
+  it("429 y 402 dicen que falta cuota o saldo (Gemini 3.8 de Mateo, 30-nov, caía en el genérico)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => respuesta(429, { error: { status: "RESOURCE_EXHAUSTED" } })));
+    expect(await probarConexionIA("empresa", "c1")).toEqual({ ok: false, error: ERRORES_PROBAR_IA.cuota });
+    vi.stubGlobal("fetch", vi.fn(async () => respuesta(402)));
+    expect(await probarConexionIA("empresa", "c1")).toEqual({ ok: false, error: ERRORES_PROBAR_IA.cuota });
+  });
+
+  it("5xx dice que el proveedor está saturado", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => respuesta(503)));
+    expect(await probarConexionIA("empresa", "c1")).toEqual({ ok: false, error: ERRORES_PROBAR_IA.saturado });
+  });
+
+  it("el log guarda proveedor, modelo y estado, nunca la llave", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => respuesta(429)));
+    await probarConexionIA("empresa", "c1");
+    const linea = aviso.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(linea).toContain("proveedor=openai");
+    expect(linea).toContain("modelo=gpt-5-mini");
+    expect(linea).toContain("estado=429");
+    expect(linea).not.toContain("clave-secreta");
+    aviso.mockRestore();
+  });
 });
