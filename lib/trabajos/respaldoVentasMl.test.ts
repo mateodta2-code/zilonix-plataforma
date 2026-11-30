@@ -194,12 +194,21 @@ describe("presupuesto y límite de ML", () => {
 
   it("si el tiempo vence a mitad de la página guarda solo las órdenes anteriores y lo indica", async () => {
     const { empresaId, cuentaId, cuentaIdExterna } = await empresaConCuenta();
-    vi.stubGlobal("fetch", mockMl(() => [orden(9401, true), orden(9402, true), orden(9403, true)], (id) => orden(id, true)));
-    // El reloj vence después de la primera orden.
-    let llamadas = 0;
-    const reloj = vi.spyOn(Date, "now").mockImplementation(() => (llamadas++ < 1 ? 0 : 10_000));
+    // El reloj depende de un flag (no de un conteo de llamadas, que otras lecturas
+    // de Date.now() —vigencia del token, etc.— desbaratan): vence cuando llega el
+    // detalle de la primera orden, así la 9401 se guarda completa y el corte
+    // ocurre antes de la segunda.
+    let vencido = false;
+    vi.stubGlobal("fetch", mockMl(() => [orden(9401, true), orden(9402, true), orden(9403, true)], (id) => {
+      if (id === 9401) vencido = true;
+      return orden(id, true);
+    }));
+    const desde = new Date(Date.now() - 3600_000);
+    const limiteMs = Date.now() + 60_000;
+    const real = Date.now.bind(Date);
+    const reloj = vi.spyOn(Date, "now").mockImplementation(() => (vencido ? limiteMs + 1 : real()));
     try {
-      const r = await sincronizarVentasCuenta(empresaId, cuentaId, cuentaIdExterna, { desde: new Date(Date.now() - 3600_000) }, sinEspera, { limiteMs: 5_000 });
+      const r = await sincronizarVentasCuenta(empresaId, cuentaId, cuentaIdExterna, { desde }, sinEspera, { limiteMs });
       expect(r.cortadaPorTiempo).toBe(true);
       expect(r.cortadaPorLimite).toBe(false);
       expect(r.guardadas).toBe(1);
