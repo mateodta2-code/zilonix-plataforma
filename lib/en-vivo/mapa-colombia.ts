@@ -52,7 +52,8 @@ export const DEPARTAMENTOS: readonly Departamento[] = [
   { codigo: "CES", nombre: "Cesar", lat: 9.4, lon: -73.6 },
   { codigo: "CHO", nombre: "Chocó", lat: 5.7, lon: -76.8 },
   { codigo: "COR", nombre: "Córdoba", lat: 8.4, lon: -75.8 },
-  { codigo: "CUN", nombre: "Cundinamarca", lat: 5.1, lon: -74.3 },
+  // Más al norte que su centro real para no taparse con Bogotá D.C.
+  { codigo: "CUN", nombre: "Cundinamarca", lat: 5.4, lon: -74.4 },
   { codigo: "DC", nombre: "Bogotá D.C.", lat: 4.6, lon: -74.1 },
   { codigo: "GUA", nombre: "Guainía", lat: 2.6, lon: -68.6 },
   { codigo: "GUV", nombre: "Guaviare", lat: 2.0, lon: -72.4 },
