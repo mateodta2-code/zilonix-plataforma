@@ -1,0 +1,5 @@
+- **fix-ia-probar-motivo** — **Conectar IA: «Probar conexión» dice el motivo cuando falta cuota o el proveedor falla.** Mateo probó Gemini con `gemini-3.8-flash` y salía «No se pudo probar la conexión» sin pista; con `gemini-3.5-flash-lite` y la misma llave funcionó (la cuenta no tenía cuota para ese modelo). Antes un 429/402 o un 5xx del proveedor caían en el mensaje genérico. Ahora:
+  - 402/429 → «Tu cuenta no tiene cuota o saldo para este modelo: activa la facturación en el proveedor o elige otro modelo.»
+  - 5xx → «El proveedor está saturado o con fallas: intenta de nuevo en unos minutos.»
+  - Cada prueba fallida deja en el log `[ia] Probar conexión falló: proveedor=… modelo=… estado=…` (nunca la llave).
+  - Guía de Conectar IA: consejo nuevo sobre la cuota. Sin migración.
