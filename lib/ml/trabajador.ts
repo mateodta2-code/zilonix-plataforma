@@ -8,6 +8,7 @@ import { sincronizarDespacho } from "@/lib/ml/despachos";
 import { guardarOrdenMl, type Esperar } from "@/lib/ml/ventas-finanzas";
 import type { OrdenMl } from "@/lib/finanzas/venta-ml";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
+import { resultadoRespaldoVacio, respaldarVentasMl, type ResultadoRespaldo } from "@/lib/trabajos/respaldoVentasMl";
 
 const TAMAÑO_LOTE = 50;
 // 25-nov: el cron de GitHub dice «cada minuto» pero en staging corre cada
@@ -48,7 +49,7 @@ const TOPICS_VENTA = new Set(["orders_v2", "shipments"]);
 // procesado o lo libera para el cron de respaldo.
 const TIMEOUT_PROCESO_WEBHOOK_MS = 5_000;
 
-export type ResultadoTrabajador = {
+export type ResultadoTrabajador = ResultadoRespaldo & {
   recibidosPendientes: number;
   procesados: number;
   fallidos: number;
@@ -78,8 +79,8 @@ export class CuentaDelAvisoNoConectadaError extends Error {
 // vuelta los MISMOS 50 avisos de cuentas ya desconectadas, que fallaban
 // siempre y se dejaban pendientes: nunca llegaba a los demás. Estos
 // fallos son permanentes: el aviso se marca procesado (omitido) y se
-// cuenta aparte. OJO: NO hay sincronización automática de respaldo — las
-// ventas de esos avisos solo vuelven si alguien de la empresa pulsa
+// cuenta aparte. OJO: el respaldo cubre solo cuentas CONECTADAS
+// (lib/trabajos/respaldoVentasMl.ts); las ventas de esos avisos solo vuelven si alguien de la empresa pulsa
 // «Traer ventas de este mes» (lib/finanzas/traer-ventas-mes.ts, manual y
 // solo el mes en curso) después de reconectar o de que la reactiven.
 function motivoOmision(error: unknown): "suspendida" | "sin_cuenta" | null {
@@ -183,11 +184,23 @@ export async function procesarAvisosPendientes(esperar: Esperar = esperarDeVerda
     }
   }
 
+  // 3) Respaldo de ventas (issue #814): solo con el tiempo que sobre y
+  // siempre DESPUÉS de los avisos en tiempo real. Nunca lanza.
+  let respaldo = resultadoRespaldoVacio();
+  try {
+    respaldo = await respaldarVentasMl(limite, esperar);
+  } catch (error) {
+    console.error("[lib/ml/trabajador] el respaldo de ventas falló:", error instanceof Error ? error.message : "error desconocido");
+  }
+  console.log(
+    `[lib/ml/trabajador] respaldo: ${respaldo.respaldoCuentas} cuenta(s), ${respaldo.respaldoLeidas} leídas, ${respaldo.respaldoGuardadas} guardadas, ${respaldo.respaldoSinFechaReintentadas} sin fecha de pago reintentadas, ${respaldo.respaldoCortadas} cortada(s) por límite.`
+  );
+
   if (omitidosViejos > 0) console.warn(`[lib/ml/trabajador] ${omitidosViejos} aviso(s) omitidos: no son de venta y tienen más de ${HORAS_AVISO_SIN_VENTA_VIEJO} h.`);
   if (omitidosSuspendida > 0) console.warn(`[lib/ml/trabajador] ${omitidosSuspendida} aviso(s) omitidos: empresa suspendida.`);
   if (omitidosSinCuenta > 0) console.warn(`[lib/ml/trabajador] ${omitidosSinCuenta} aviso(s) omitidos: la cuenta ya no está conectada.`);
   console.log(`[lib/ml/trabajador] llamada: ${lotes} lote(s), ${procesados} procesados, ${fallidos} con error.`);
-  return { recibidosPendientes, procesados, fallidos, omitidosSuspendida, omitidosSinCuenta, omitidosViejos, lotes };
+  return { recibidosPendientes, procesados, fallidos, omitidosSuspendida, omitidosSinCuenta, omitidosViejos, lotes, ...respaldo };
 }
 
 async function resolverCuentaYToken(aviso: typeof avisosMl.$inferSelect): Promise<{ cuentaId: string; accessToken: string }> {
@@ -372,7 +385,10 @@ async function sincronizarVentaDesdeAviso(
     if (!shipmentId) return; // recurso con forma rara — nada que hacer, no es un fallo real.
     const respEnvio = await pedirLecturaMl<{ order_id?: unknown }>(resource, accessToken);
     if (!respEnvio.ok) {
-      if (respEnvio.status === 404) return; // envío de prueba que nunca existió — no es un fallo.
+      if (respEnvio.status === 404) {
+        console.warn(`[lib/ml/trabajador] envío ${shipmentId} respondió 404 (topic shipments); no se guardó.`);
+        return; // envío de prueba que nunca existió — no es un fallo.
+      }
       throw new Error(`Mercado Libre respondió ${respEnvio.status} al consultar ${resource}.`);
     }
     orderId = respEnvio.data.order_id != null ? String(respEnvio.data.order_id) : null;
@@ -387,7 +403,10 @@ async function sincronizarVentaDesdeAviso(
   // guardar datos a medias.
   const respOrden = await pedirLecturaMl<OrdenMl>(`/orders/${orderId}`, accessToken);
   if (!respOrden.ok) {
-    if (respOrden.status === 404) return; // orden de prueba que nunca existió — no es un fallo.
+    if (respOrden.status === 404) {
+      console.warn(`[lib/ml/trabajador] orden ${orderId} respondió 404 (topic ${topic}); no se guardó.`);
+      return; // orden de prueba que nunca existió — no es un fallo.
+    }
     throw new Error(`Mercado Libre respondió ${respOrden.status} al consultar /orders/${orderId}.`);
   }
 

@@ -1,0 +1,4 @@
+- Respaldo automático de ventas de Mercado Libre: además de los avisos en tiempo real (que no cambian y siguen yendo primero), cada cuenta conectada se revisa cada ~15 minutos con las órdenes actualizadas en las últimas 3 h, y se vuelven a pedir las órdenes de los últimos 3 días que quedaron sin fecha de pago. Corrige ventas que no llegaban cuando fallaba un aviso (caso RUYGOLD, 30-nov).
+- Cadencia sin estado: cada cuenta cae en una franja fija (0–14) y se respalda cuando el minuto actual coincide; así se reparte la carga y nunca van todas juntas.
+- Un 404 al pedir una orden o un envío por aviso ahora deja un log con el id (sin token ni datos del comprador).
+- Auditoría: ritmo de llamadas a ML (punto 7: solo lecturas, repartidas, dentro del presupuesto de la llamada) y límite de peticiones (`docs/seguridad-auditoria.md`, punto 11: se corta limpio ante un 429). Sin migración. Sin secretos en logs (solo conteos e ids de orden).
