@@ -55,8 +55,11 @@ async function empresaConCuenta() {
   const empresaId = randomUUID();
   await dbComoEmpresa(empresaId, (tx) => tx.insert(empresas).values({ id: empresaId, nombre: "Empresa respaldo (prueba)", nit: `TEST-RESP-${empresaId.slice(0, 8)}` }));
   const cuentaId = await crearCuentaMlDePrueba(empresaId);
-  const [c] = await dbComoEmpresa(empresaId, (tx) => tx.select({ ext: cuentasMl.cuentaIdExterna }).from(cuentasMl).where(eq(cuentasMl.id, cuentaId)));
-  return { empresaId, cuentaId, cuentaIdExterna: c.ext };
+  // El id real de ML es numérico y sincronizarVentasCuenta lo valida; el helper
+  // genera `ml-user-<uuid>`, así que se reemplaza por uno numérico único.
+  const cuentaIdExterna = String(100_000_000 + Math.floor(Math.random() * 900_000_000));
+  await dbComoEmpresa(empresaId, (tx) => tx.update(cuentasMl).set({ cuentaIdExterna }).where(eq(cuentasMl.id, cuentaId)));
+  return { empresaId, cuentaId, cuentaIdExterna };
 }
 
 afterEach(() => vi.unstubAllGlobals());
