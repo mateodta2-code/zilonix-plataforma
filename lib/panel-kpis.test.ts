@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, despachosMl, empresas, membresias, pedidos, permisosRol, publicaciones, roles, skus, usuarios } from "@/db/schema";
+import { cuentasMl, despachosMl, empresas, membresias, pedidos, pedidosFinanzas, permisosRol, publicaciones, roles, skus, usuarios } from "@/db/schema";
 import { cifrarToken } from "@/lib/cifrado";
 import {
   calcularVentasDeHoy,
@@ -94,17 +94,28 @@ describe("KPIs del panel (empresa_id, aislamiento A/B)", () => {
         .values({ empresaId: empresaAId, cuentaMlId: cuentaA.id, pedidoIdExterno: `ORD-A3-${randomUUID()}`, fecha: MES_ANTERIOR, total: "999999", moneda: "COP", estado: "paid" })
         .returning({ id: pedidos.id })
     );
-    await dbComoEmpresa(empresaAId, (tx) =>
-      tx.insert(pedidos).values({
-        empresaId: empresaAId,
-        cuentaMlId: cuentaA.id,
-        pedidoIdExterno: `ORD-A4-${randomUUID()}`,
-        fecha: AHORA,
-        total: "500000",
-        moneda: "USD",
-        estado: "paid",
-      })
+    const [pedidoA4] = await dbComoEmpresa(empresaAId, (tx) =>
+      tx
+        .insert(pedidos)
+        .values({
+          empresaId: empresaAId,
+          cuentaMlId: cuentaA.id,
+          pedidoIdExterno: `ORD-A4-${randomUUID()}`,
+          fecha: AHORA,
+          total: "500000",
+          moneda: "USD",
+          estado: "paid",
+        })
+        .returning({ id: pedidos.id })
     );
+
+    // «Ventas de hoy» cuenta órdenes con pago aprobado (pedidos_finanzas):
+    // las de AHORA (A1, A2 y la USD) quedan pagadas en ese instante.
+    for (const [pedidoId, valor] of [[pedidoA1.id, "100000"], [pedidoA2.id, "50000"], [pedidoA4.id, "500000"]]) {
+      await dbComoEmpresa(empresaAId, (tx) =>
+        tx.insert(pedidosFinanzas).values({ empresaId: empresaAId, pedidoId, cuentaMlId: cuentaA.id, fechaPagoAprobado: AHORA, valorVenta: valor })
+      );
+    }
 
     // despachoA1: imprimible y sin etiqueta todavía -> pendiente.
     await dbComoEmpresa(empresaAId, (tx) =>
@@ -354,7 +365,7 @@ describe("KPIs del panel (empresa_id, aislamiento A/B)", () => {
     // Los tres pedidos de A con fecha AHORA son de hoy (15 de junio en
     // Bogotá) y no cancelados: Ventas de hoy los cuenta igual que el mes.
     expect(await obtenerKpisPanel(conAmbos, empresaAId, AHORA)).toEqual({
-      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }] },
+      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }], desglose: { ml: 3, falabella: 0 } },
       ventasDelMes: ventasA,
       pedidos: 4,
       despachosPendientes: 1,
@@ -363,7 +374,7 @@ describe("KPIs del panel (empresa_id, aislamiento A/B)", () => {
 
     const soloVentas = await membresiaCon(empresaAId, "Solo ventas KPIs", [{ modulo: "ventas", accion: "consultar" }]);
     expect(await obtenerKpisPanel(soloVentas, empresaAId, AHORA)).toEqual({
-      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }] },
+      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }], desglose: { ml: 3, falabella: 0 } },
       ventasDelMes: ventasA,
       pedidos: 4,
       despachosPendientes: 1,
@@ -431,16 +442,15 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
     await insertarPedido(empresaBId, cuentaB, "2026-07-20T17:00:00.000Z", "999999", "COP", "paid");
   });
 
+  // payment_required = pago pendiente (sin pago aprobado): no es venta.
   const ventasDeHoyA = {
-    cantidad: 4,
-    montos: [
-      { moneda: "COP", total: "19500.50" },
-      { moneda: "USD", total: "20.00" },
-    ],
+    cantidad: 3,
+    montos: [{ moneda: "COP", total: "19500.50" }],
     porCuenta: [
-      { nickname: "HOY_A_1", cantidad: 3 },
+      { nickname: "HOY_A_1", cantidad: 2 },
       { nickname: "HOY_A_2", cantidad: 1 },
     ],
+    desglose: { ml: 3, falabella: 0 },
   };
 
   it("cuenta las ventas del día de Bogotá de todas las cuentas, sin cancelled ni invalid, ni ayer 23:59 ni mañana 00:00", async () => {
@@ -448,8 +458,8 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
   });
 
   it("Ventas del mes tampoco suma el cancelled ni el invalid de hoy: las dos tarjetas cuadran", async () => {
-    // Julio en Bogotá: los 4 de hoy + ayer 23:59 (3000000) + mañana
-    // 00:00 (4000000), sin el cancelled (1000000) ni el invalid (2000000).
+    // Julio en Bogotá (pedidos, sin la regla de pago): los 4 de hoy + ayer
+    // 23:59 (3000000) + mañana 00:00 (4000000), sin cancelled ni invalid.
     expect(await calcularVentasDelMes(empresaAId, HOY)).toEqual([
       { moneda: "COP", total: "7019500.50" },
       { moneda: "USD", total: "20.00" },
@@ -474,6 +484,7 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
       cantidad: 1,
       montos: [{ moneda: "COP", total: "999999.00" }],
       porCuenta: [{ nickname: "HOY_B", cantidad: 1 }],
+      desglose: { ml: 1, falabella: 0 },
     });
   });
 
@@ -488,7 +499,7 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
 
   it("sin ventas hoy: 0, sin montos ni cuentas, y la tarjeta dice COP 0", async () => {
     const vacia = await calcularVentasDeHoy(empresaAId, new Date("2026-07-25T17:00:00.000Z"));
-    expect(vacia).toEqual({ cantidad: 0, montos: [], porCuenta: [] });
+    expect(vacia).toEqual({ cantidad: 0, montos: [], porCuenta: [], desglose: { ml: 0, falabella: 0 } });
     expect(detalleVentasDeHoy(vacia)).toEqual(["COP 0"]);
   });
 
@@ -514,11 +525,17 @@ describe("detalleVentasDeHoy", () => {
           { nickname: "HOY_A_1", cantidad: 3 },
           { nickname: "HOY_A_2", cantidad: 1 },
         ],
+        desglose: { ml: 3, falabella: 1 },
       })
-    ).toEqual(["COP 19.500,5 · USD 20", "HOY_A_1: 3 · HOY_A_2: 1"]);
+    ).toEqual(["COP 19.500,5 · USD 20", "Mercado Libre 3 · Falabella 1", "HOY_A_1: 3 · HOY_A_2: 1"]);
     expect(
-      detalleVentasDeHoy({ cantidad: 2, montos: [{ moneda: "COP", total: "150000.00" }], porCuenta: [{ nickname: "UNA", cantidad: 2 }] })
-    ).toEqual(["COP 150.000"]);
+      detalleVentasDeHoy({
+        cantidad: 2,
+        montos: [{ moneda: "COP", total: "150000.00" }],
+        porCuenta: [{ nickname: "UNA", cantidad: 2 }],
+        desglose: { ml: 2, falabella: 0 },
+      })
+    ).toEqual(["COP 150.000", "Mercado Libre 2 · Falabella 0"]);
   });
 });
 
@@ -540,17 +557,18 @@ async function crearCuenta(empresaId: string, nickname: string): Promise<string>
 }
 
 async function insertarPedido(empresaId: string, cuentaMlId: string, fecha: string, total: string, moneda: string, estado: string) {
-  await dbComoEmpresa(empresaId, (tx) =>
-    tx.insert(pedidos).values({
-      empresaId,
-      cuentaMlId,
-      pedidoIdExterno: `ORD-HOY-${randomUUID()}`,
-      fecha: new Date(fecha),
-      total,
-      moneda,
-      estado,
-    })
-  );
+  await dbComoEmpresa(empresaId, async (tx) => {
+    const [pedido] = await tx
+      .insert(pedidos)
+      .values({ empresaId, cuentaMlId, pedidoIdExterno: `ORD-HOY-${randomUUID()}`, fecha: new Date(fecha), total, moneda, estado })
+      .returning({ id: pedidos.id });
+    // Pago aprobado al crearse, salvo payment_required (pago pendiente).
+    if (estado !== "payment_required") {
+      await tx
+        .insert(pedidosFinanzas)
+        .values({ empresaId, pedidoId: pedido.id, cuentaMlId, fechaPagoAprobado: new Date(fecha), valorVenta: total });
+    }
+  });
 }
 
 async function membresiaCon(

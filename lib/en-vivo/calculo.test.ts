@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avanceMeta, cruzoMeta, elegirMoneda, haceCuanto, idsNuevos, leerMontoMeta, serieHoras, variacionPct } from "./calculo";
+import { avanceMeta, cruzoMeta, elegirMoneda, etiquetaVenta, haceCuanto, idsNuevos, leerMontoMeta, serieHoras, variacionPct } from "./calculo";
 
 describe("en vivo — cálculos puros", () => {
   it("elige la moneda con más pedidos de hoy, COP si no hay ventas", () => {
@@ -76,5 +76,16 @@ describe("en vivo — cálculos puros", () => {
     expect(leerMontoMeta("abc")).toBeNull();
     expect(leerMontoMeta("1234567890123")).toBeNull();
     expect(leerMontoMeta(42)).toBeNull();
+  });
+});
+
+describe("etiquetaVenta y ventas nuevas de Falabella", () => {
+  it("rotula cada marketplace con su tienda", () => {
+    expect(etiquetaVenta("ml", "TIENDA1")).toBe("Mercado Libre · TIENDA1");
+    expect(etiquetaVenta("falabella", "Mi Falabella")).toBe("Falabella · Mi Falabella");
+  });
+  it("una venta nueva de Falabella en el siguiente refresco se detecta como nueva", () => {
+    const vistas = new Set(["ml-1"]);
+    expect(idsNuevos(vistas, [{ id: "falabella-9" }, { id: "ml-1" }])).toEqual(["falabella-9"]);
   });
 });

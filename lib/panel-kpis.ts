@@ -1,10 +1,12 @@
 import { and, asc, eq, gte, lt, notInArray, sql, sum } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, pedidos } from "@/db/schema";
+import { pedidos } from "@/db/schema";
 import { rangoDiaBogota } from "@/lib/filtros-listado";
 import { contarDespachosPendientes } from "@/lib/ml/despachos";
 import { contarPublicacionesSinSku as contarSkuSinVincular } from "@/lib/ml/sku";
+import { ESTADOS_QUE_NO_SON_VENTA } from "@/lib/estados-venta";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
+import { ventasDelTramoEnTx } from "@/lib/ventas/ventas-del-dia";
 
 // Tarea de KPIs reales — cada tarjeta de app/panel/page.tsx calcula su
 // valor con las tablas que ya existen, siempre con dbComoEmpresa() (el
@@ -38,14 +40,8 @@ export function rangoMesActual(ahora: Date = new Date()): { inicio: Date; finExc
   };
 }
 
-// Estados de Mercado Libre que NO son una venta: todo lo demás —
-// paid, confirmed, payment_required, payment_in_process — cuenta. La
-// misma lista para "Ventas de hoy" (#153) y "Ventas del mes" (#160),
-// para que las dos tarjetas cuadren: un pedido cancelado hoy no puede
-// faltar en una y sumar en la otra. Lista fija del código, nunca un
-// valor de la petición. "Pedidos" (contarPedidos) no la usa: cuenta
-// pedidos, no ventas.
-const ESTADOS_QUE_NO_SON_VENTA = ["cancelled", "invalid"];
+// «Ventas de hoy» usa lib/ventas/ventas-del-dia.ts (definición única). «Ventas del
+// mes» y «Pedidos» siguen con ESTADOS_QUE_NO_SON_VENTA de lib/estados-venta.ts.
 
 export type TotalPorMoneda = { moneda: string; total: string };
 
@@ -82,45 +78,21 @@ export type VentasDeHoy = {
   cantidad: number;
   montos: TotalPorMoneda[];
   porCuenta: VentasPorCuenta[];
+  // Desglose del total (ML + Falabella).
+  desglose: { ml: number; falabella: number };
 };
 
-// "Ventas de hoy" — día de Bogotá de `ahora` (rangoDiaBogota), todas
-// las cuentas de Mercado Libre de la empresa. count(*) y sum() en
-// Postgres, mismo criterio que calcularVentasDelMes: el monto queda en
-// string, por moneda. El desglose por cuenta usa el mismo filtro que
-// el total, así que siempre suma la cifra grande (la prueba lo exige).
+// "Ventas de hoy" — día de Bogotá de `ahora`, todas las cuentas de ML:
+// órdenes con pago aprobado hoy, sin canceladas ni reembolsadas (definición
+// única en lib/ventas/ventas-del-dia.ts, la misma de En vivo y Finanzas).
 export async function calcularVentasDeHoy(empresaId: string, ahora: Date = new Date()): Promise<VentasDeHoy> {
-  const { inicio, finExclusivo } = rangoDiaBogota(ahora);
-  const filtro = and(
-    eq(pedidos.empresaId, empresaId),
-    gte(pedidos.fecha, inicio),
-    lt(pedidos.fecha, finExclusivo),
-    notInArray(pedidos.estado, ESTADOS_QUE_NO_SON_VENTA)
-  );
-  const { total, montos, cuentas } = await dbComoEmpresa(empresaId, async (tx) => {
-    const [total] = await tx
-      .select({ cantidad: sql<number>`count(*)`.mapWith(Number) })
-      .from(pedidos)
-      .where(filtro);
-    const montos = await tx
-      .select({ moneda: pedidos.moneda, total: sum(pedidos.total) })
-      .from(pedidos)
-      .where(filtro)
-      .groupBy(pedidos.moneda)
-      .orderBy(asc(pedidos.moneda));
-    const cuentas = await tx
-      .select({ nickname: cuentasMl.nickname, cantidad: sql<number>`count(*)`.mapWith(Number) })
-      .from(pedidos)
-      .innerJoin(cuentasMl, and(eq(cuentasMl.id, pedidos.cuentaMlId), eq(cuentasMl.empresaId, empresaId)))
-      .where(filtro)
-      .groupBy(cuentasMl.id, cuentasMl.nickname)
-      .orderBy(asc(cuentasMl.nickname));
-    return { total, montos, cuentas };
-  });
+  const tramo = rangoDiaBogota(ahora);
+  const v = await dbComoEmpresa(empresaId, (tx) => ventasDelTramoEnTx(tx, empresaId, tramo));
   return {
-    cantidad: total.cantidad,
-    montos: montos.flatMap((fila) => (fila.total == null ? [] : [{ moneda: fila.moneda, total: fila.total }])),
-    porCuenta: cuentas,
+    cantidad: v.total.cantidad,
+    montos: v.total.montos.map((m) => ({ moneda: m.moneda, total: m.total })),
+    porCuenta: v.porCuentaMl,
+    desglose: { ml: v.ml.cantidad, falabella: v.falabella.cantidad },
   };
 }
 
@@ -214,6 +186,10 @@ export function formatearVentasDelMes(grupos: TotalPorMoneda[]): string {
 // cuenta ese desglose repetiría la cifra grande.
 export function detalleVentasDeHoy(ventas: VentasDeHoy): string[] {
   const lineas = [formatearVentasDelMes(ventas.montos)];
+  // Con 0 ventas el desglose "ML 0 · Falabella 0" solo es ruido.
+  if (ventas.desglose.ml > 0 || ventas.desglose.falabella > 0) {
+    lineas.push(`Mercado Libre ${ventas.desglose.ml} · Falabella ${ventas.desglose.falabella}`);
+  }
   if (ventas.porCuenta.length > 1) {
     lineas.push(ventas.porCuenta.map((cuenta) => `${cuenta.nickname}: ${cuenta.cantidad}`).join(" · "));
   }
