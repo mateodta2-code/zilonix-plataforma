@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
 import { llamarFalabella } from "@/lib/falabella/cliente";
+import { consultarImagenesProductos } from "@/lib/falabella/producto";
 import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
 import { parsearMontoFalabella } from "@/lib/falabella/montos";
@@ -53,6 +54,8 @@ type ItemOrdenFalabella = {
   PaidPrice: string | number;
   Status: string;
   Currency: string;
+  // MainImage de GetProducts (por SellerSku); se guarda dentro del item, sin migración.
+  ImagenUrl?: string;
 };
 
 function estadoDeOrden(orden: OrdenFalabella): string {
@@ -151,6 +154,17 @@ export async function importarPedidos(
   const { ordenes, truncado } = await obtenerOrdenes(credenciales, desde);
   const itemsPorOrden = await itemsDeTodas(credenciales, ordenes);
 
+  // Issue #805: GetOrderItems no trae foto. Una sola consulta GetProducts por
+  // lote de SKU. Es un extra: si falla, los pedidos se importan igual (sin
+  // foto, y la próxima sincronización lo reintenta). El log no lleva datos.
+  let imagenes = new Map<string, string>();
+  try {
+    const skusLote = [...itemsPorOrden.values()].flat().map((i) => i.Sku).filter((s): s is string => typeof s === "string" && s !== "");
+    imagenes = await consultarImagenesProductos(credenciales, skusLote);
+  } catch (error) {
+    console.warn("[falabella] no se pudieron leer las fotos de los productos:", error instanceof Error ? error.name : "error");
+  }
+
   // Issue #422: los montos se normalizan ANTES de abrir la transacción —
   // un formato no reconocido corta acá, con campo y OrderId, sin haber
   // tocado la base.
@@ -158,6 +172,7 @@ export async function importarPedidos(
     const orderId = orden.OrderId;
     const items = (itemsPorOrden.get(orderId) ?? []).map((item) => ({
       ...item,
+      ...(typeof item.Sku === "string" && imagenes.has(item.Sku.trim()) ? { ImagenUrl: imagenes.get(item.Sku.trim()) } : {}),
       ItemPrice: parsearMontoFalabella(item.ItemPrice, { campo: "ItemPrice", orderId }),
       PaidPrice: parsearMontoFalabella(item.PaidPrice, { campo: "PaidPrice", orderId }),
     }));

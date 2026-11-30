@@ -1,9 +1,10 @@
 import { randomUUID } from "crypto";
 import { readFileSync } from "fs";
 import path from "path";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasFalabella, despachosMl, empresas, pedidoItems, pedidos, pedidosFalabella, pedidosFinanzas } from "@/db/schema";
+import { cuentasFalabella, despachosMl, empresas, pedidoItems, pedidos, pedidosFalabella, pedidosFinanzas, skus } from "@/db/schema";
 import { crearDosEmpresas } from "@/db/test-utils/aislamiento";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { parsearFiltrosPedidos, TAMANO_PAGINA_PEDIDOS, type CuentasEmpresa } from "./filtros";
@@ -52,6 +53,15 @@ describe("lista unificada — partes puras", () => {
       { nombre: "Bombillo", sku: "B-1", cantidad: 1, imagenUrl: null },
     ]);
     expect(productosFalabellaAgrupados({ no: "es arreglo" })).toEqual([]);
+  });
+
+  it("Falabella: usa ImagenUrl (MainImage) solo si su host lo deja mostrar el CSP", () => {
+    expect(
+      productosFalabellaAgrupados([
+        { Name: "Perro", Sku: "P-1", ImagenUrl: "https://http2.mlstatic.com/a.jpg" },
+        { Name: "Gato", Sku: "G-1", ImagenUrl: "https://host-no-confirmado.ejemplo/g.jpg" },
+      ]).map((p) => p.imagenUrl)
+    ).toEqual(["https://http2.mlstatic.com/a.jpg", null]);
   });
 });
 
@@ -192,6 +202,36 @@ describe("lista unificada — Postgres real (RLS)", () => {
     const json = JSON.stringify(lista);
     expect(json).not.toMatch(CAMPOS_PROHIBIDOS);
     expect(Object.keys(ml).sort()).toEqual(["clave", "cuenta", "estado", "fecha", "id", "marketplace", "moneda", "pedidoIdExterno", "productos", "total"]);
+  });
+
+  it("sin foto en la línea usa la foto propia del SKU (ML y Falabella); nunca pisa la que ya existe", async () => {
+    const codigoMl = `RESP-${sufijo}`;
+    const codigoFa = `RESPF-${sufijo}`;
+    const [{ id: pedidoId }] = await dbComoEmpresa(empresaAId, (tx) => tx.select({ id: pedidos.id }).from(pedidos).where(eq(pedidos.id, pedidoMlConItemsId)));
+    await dbComoEmpresa(empresaAId, async (tx) => {
+      await tx.insert(skus).values([
+        { empresaId: empresaAId, codigo: codigoMl, nombre: "Resp ML", fotoUrl: "https://http2.mlstatic.com/D_sku-ml.jpg" },
+        { empresaId: empresaAId, codigo: codigoFa, nombre: "Resp FA", fotoUrl: "https://http2.mlstatic.com/D_sku-fa.jpg" },
+        { empresaId: empresaAId, codigo: `GOR-${sufijo}`, nombre: "Gorra", fotoUrl: "https://http2.mlstatic.com/D_otra.jpg" },
+      ]);
+      await tx.insert(pedidoItems).values({
+        empresaId: empresaAId,
+        pedidoId,
+        linea: 2,
+        itemIdExterno: "MCO-2",
+        titulo: "Sin foto",
+        skuCodigo: codigoMl,
+        cantidad: 1,
+        precioUnitario: "1000.00",
+        valorLinea: "1000.00",
+        imagenUrl: null,
+      });
+    });
+    const { pedidos: lista } = await listarPedidosUnificados(empresaAId, parsearFiltrosPedidos({}, cuentasA, ahora));
+    const ml = lista.find((p) => p.id === pedidoId)!;
+    // La línea con foto propia en el pedido conserva la suya (no la del SKU).
+    expect(ml.productos.find((p) => p.nombre === "Gorra azul")?.imagenUrl).toBe("https://http2.mlstatic.com/D_foto-I.jpg");
+    expect(ml.productos.find((p) => p.nombre === "Sin foto")?.imagenUrl).toBe("https://http2.mlstatic.com/D_sku-ml.jpg");
   });
 
   it("filtra por estado, marketplace, tienda y búsqueda", async () => {

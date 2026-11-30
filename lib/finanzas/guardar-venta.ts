@@ -190,9 +190,11 @@ async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta:
       })
       .onConflictDoUpdate({
         target: [pedidoItems.pedidoId, pedidoItems.linea],
-        // Solo lo que ML sigue moviendo. Título e imagen quedan como
-        // se guardaron la primera vez.
-        set: { comisionMl: comisiones[i], fleteMl: fletes[i] },
+        // Solo lo que ML sigue moviendo. El título queda como se guardó la
+        // primera vez. La imagen también, salvo que estuviera vacía (issue
+        // #805: si /items falló en el webhook, la foto quedaba null para
+        // siempre): se completa, y una foto ya guardada nunca se pisa.
+        set: { comisionMl: comisiones[i], fleteMl: fletes[i], imagenUrl: sql`coalesce(${pedidoItems.imagenUrl}, ${linea.imagenUrl})` },
       });
   }
 }

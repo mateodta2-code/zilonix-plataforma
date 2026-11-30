@@ -268,14 +268,19 @@
    detalle): ahora es el modal reutilizable de components/marco/
    FotoConZoom.tsx, que recibe esta misma clase para el tamaño de la
    miniatura. */
-.imagenItem,
-.imagenItemVacia {
+.imagenItem {
   width: 110px;
   height: 110px;
   border-radius: 8px;
   object-fit: cover;
   background: var(--superficie-2);
   display: block;
+}
+
+/* Solo el tamaño: el aspecto lo da SinFotoProducto (respaldo de marca). */
+.imagenItemVacia {
+  width: 110px;
+  height: 110px;
 }
 
 .datosItem {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { SinFotoProducto } from "./SinFotoProducto";
 import { Tarjeta } from "./Tarjeta";
 import styles from "./FotoConZoom.module.css";
 
@@ -17,6 +18,8 @@ export type FotoConZoomProps = {
   // borrosa/mínima. srcAmpliada es opcional (no todo llamador tiene
   // una versión grande real); si no se pasa, el modal cae a `src`.
   srcAmpliada?: string;
+  // Tamaño del respaldo de marca si la URL falla; por defecto, el de la miniatura.
+  claseSinFoto?: string;
 };
 
 // Issue "zoom de despachos" (fix-despachos-zoom-fechas → fix-despachos-zoom-modal)
@@ -30,8 +33,10 @@ export type FotoConZoomProps = {
 // hoy solo lo usa TarjetaDespachoCliente (Pendientes y Despachados
 // comparten ese mismo componente), pero cualquier otra pantalla con
 // una miniatura de pedido_items lo puede reusar sin duplicar esto.
-export function FotoConZoom({ src, alt, claseMiniatura, srcAmpliada }: FotoConZoomProps) {
+export function FotoConZoom({ src, alt, claseMiniatura, srcAmpliada, claseSinFoto }: FotoConZoomProps) {
   const [abierta, setAbierta] = useState(false);
+  // Issue #805: una URL que falla no debe dejar el ícono roto del navegador.
+  const [fallo, setFallo] = useState(false);
   const cerrarRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -52,12 +57,14 @@ export function FotoConZoom({ src, alt, claseMiniatura, srcAmpliada }: FotoConZo
     };
   }, [abierta]);
 
+  if (fallo) return <SinFotoProducto nombre={alt} className={claseSinFoto ?? claseMiniatura} />;
+
   return (
     <>
       {/* Punto 4 de la tarea: sin hover — solo clic/tap abre el modal. */}
       <button type="button" className={styles.disparador} onClick={() => setAbierta(true)} aria-label={`Ver foto ampliada: ${alt}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- miniatura externa de Mercado Libre, no un asset propio del proyecto. */}
-        <img src={src} alt={alt} className={claseMiniatura} />
+        <img src={src} alt={alt} className={claseMiniatura} onError={() => setFallo(true)} />
       </button>
 
       {abierta &&
