@@ -57,6 +57,9 @@ export type OrdenMl = {
 
 export type EnvioMl = {
   logistic_type?: string | null;
+  // Documentado por ML como { city: { id, name }, state: { id, name } };
+  // se lee con cuidado (unknown) porque no está confirmado con datos reales.
+  receiver_address?: unknown;
   status_history?: { date_shipped?: string | null; date_delivered?: string | null } | null;
 };
 
@@ -93,6 +96,8 @@ export type VentaMl = {
   packIdExterno: string | null;
   fechaDespacho: Date | null;
   fechaEntrega: Date | null;
+  envioCiudad?: string | null;
+  envioDepartamento?: string | null;
   lineas: LineaVentaMl[];
 };
 
@@ -151,6 +156,21 @@ function textoONull(valor: unknown): string | null {
   return texto === "" ? null : texto;
 }
 
+// Nombre de un campo de receiver_address que puede venir como objeto
+// { name } o como texto. Recortado a 80 caracteres: va a la base y al mapa.
+function nombreLugar(valor: unknown): string | null {
+  const crudo = valor && typeof valor === "object" ? (valor as Record<string, unknown>).name : valor;
+  if (typeof crudo !== "string") return null;
+  const texto = crudo.trim().slice(0, 80);
+  return texto === "" ? null : texto;
+}
+
+// Inicio «En vivo», mapa: solo ciudad y departamento del destino.
+export function destinoDeEnvio(direccion: unknown): { envioCiudad: string | null; envioDepartamento: string | null } {
+  const d = direccion && typeof direccion === "object" ? (direccion as Record<string, unknown>) : {};
+  return { envioCiudad: nombreLugar(d.city), envioDepartamento: nombreLugar(d.state) };
+}
+
 export function ventaDesdeMl(
   orden: OrdenMl,
   envio: EnvioMl | null,
@@ -206,6 +226,7 @@ export function ventaDesdeMl(
     packIdExterno: textoONull(orden.pack_id),
     fechaDespacho: fechaONull(envio?.status_history?.date_shipped),
     fechaEntrega: fechaONull(envio?.status_history?.date_delivered),
+    ...destinoDeEnvio(envio?.receiver_address),
     lineas,
   };
 }

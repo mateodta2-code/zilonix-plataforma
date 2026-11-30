@@ -4,6 +4,8 @@ import { requierePermiso } from "@/lib/permisos";
 import { rangoDiaBogota } from "@/lib/filtros-listado";
 import { elegirMoneda, MAX_ULTIMAS_VENTAS, serieHoras, type TotalMoneda } from "./calculo";
 import { leerMetaVentasDia } from "./meta-dia";
+import { codigoDepartamento } from "./mapa-colombia";
+import { aCentavos, desdeCentavos } from "@/lib/finanzas/utilidad-venta";
 
 // Inicio «En vivo» (29-nov) — lo vendido HOY (día de Bogotá) en Mercado
 // Libre y Falabella, para el contador grande, la gráfica por hora y la
@@ -14,7 +16,8 @@ import { leerMetaVentasDia } from "./meta-dia";
 // (lib/panel-kpis.ts, ML) y la utilidad de Falabella
 // (lib/finanzas/utilidad-falabella-consulta.ts). Listas fijas del código.
 //
-// Nada del comprador: producto, tienda, marketplace, monto y hora.
+// Nada del comprador: producto, tienda, marketplace, monto y hora. Para el
+// mapa, solo el departamento de destino (pedidos.envio_departamento, ML).
 
 export type VentaReciente = {
   id: string;
@@ -26,7 +29,11 @@ export type VentaReciente = {
   moneda: string;
   fecha: string; // ISO
   tienda: string;
+  // Código de lib/en-vivo/mapa-colombia.ts; null si no se sabe.
+  departamento: string | null;
 };
+
+export type VentasDepartamento = { codigo: string; total: string; pedidos: number };
 
 export type DatosEnVivo = {
   generadoTs: string;
@@ -40,6 +47,10 @@ export type DatosEnVivo = {
   ultimas: VentaReciente[];
   meta: string | null;
   hayOtrasMonedas: boolean;
+  // Hoy, en la moneda elegida, de mayor a menor.
+  porDepartamento: VentasDepartamento[];
+  // Ventas de hoy que no se pueden ubicar (Falabella, ventas sin destino).
+  sinUbicar: number;
 };
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +67,9 @@ type FilaUltima = {
   titulo: string | null;
   imagen_url: string | null;
   unidades: number | null;
+  departamento: string | null;
 };
+type FilaDepartamento = { departamento: string | null; moneda: string; total: string; pedidos: number };
 
 // Ventas de ML y Falabella en un solo conjunto, entre `desde` y `hasta`.
 function ventasUnidas(empresaId: string, desde: string, hasta: string) {
@@ -84,7 +97,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
   const ayerCorte = new Date(ahora.getTime() - DIA_MS).toISOString();
   const dia = new Date(inicio.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  const { totales, horas, ultimas } = await dbComoEmpresa(empresaId, async (tx) => {
+  const { totales, horas, ultimas, departamentos } = await dbComoEmpresa(empresaId, async (tx) => {
     const v = ventasUnidas(empresaId, ayerDesde, hoyHasta);
     const totales = (await tx.execute(sql`
       with v as (${v})
@@ -111,7 +124,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     const ultimas = (await tx.execute(sql`
       select * from (
         select 'ml'::text as marketplace, p.id::text as id, p.fecha, p.total::text as total, p.moneda,
-               c.nickname as tienda, pi.titulo, pi.imagen_url, pu.unidades
+               c.nickname as tienda, pi.titulo, pi.imagen_url, pu.unidades, p.envio_departamento as departamento
           from pedidos p
           join cuentas_ml c on c.id = p.cuenta_ml_id
           left join lateral (
@@ -129,7 +142,8 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
         union all
         select 'falabella'::text, f.id::text, f.fecha, f.total::text, f.moneda,
                c.nickname, f.items -> 0 ->> 'Name', null::text,
-               case when jsonb_typeof(f.items) = 'array' then jsonb_array_length(f.items) else null end
+               case when jsonb_typeof(f.items) = 'array' then jsonb_array_length(f.items) else null end,
+               null::text
           from pedidos_falabella f
           join cuentas_falabella c on c.id = f.cuenta_falabella_id
          where f.empresa_id = ${empresaId}::uuid
@@ -138,7 +152,17 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
       ) u
       order by fecha desc
       limit ${MAX_ULTIMAS_VENTAS}`)) as unknown as FilaUltima[];
-    return { totales, horas, ultimas };
+
+    // Mapa: ventas de hoy de ML por departamento (texto tal cual de ML; se
+    // traduce a código abajo). Falabella entra como «sin ubicar».
+    const departamentos = (await tx.execute(sql`
+      select p.envio_departamento as departamento, p.moneda, sum(p.total)::text as total, count(*)::int as pedidos
+        from pedidos p
+       where p.empresa_id = ${empresaId}::uuid
+         and p.fecha >= ${hoyDesde}::timestamptz and p.fecha < ${hoyHasta}::timestamptz
+         and p.estado not in ('cancelled', 'invalid')
+       group by 1, 2`)) as unknown as FilaDepartamento[];
+    return { totales, horas, ultimas, departamentos };
   });
 
   const filasHoy: TotalMoneda[] = totales.map((t) => ({ moneda: t.moneda, total: t.total_hoy, pedidos: Number(t.pedidos_hoy) }));
@@ -150,6 +174,25 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
       horas.filter((h) => h.es_hoy === deHoy).map((h) => ({ hora: Number(h.hora), moneda: h.moneda, total: h.total })),
       moneda
     );
+
+  // Suma en centavos (BigInt) para no perder precisión al juntar alias.
+  const centavos = new Map<string, { c: bigint; pedidos: number }>();
+  let ubicados = 0;
+  for (const f of departamentos) {
+    if (f.moneda !== moneda) continue;
+    const codigo = codigoDepartamento(f.departamento);
+    if (!codigo) continue;
+    const previo = centavos.get(codigo) ?? { c: BigInt(0), pedidos: 0 };
+    previo.c += aCentavos(f.total);
+    previo.pedidos += Number(f.pedidos);
+    ubicados += Number(f.pedidos);
+    centavos.set(codigo, previo);
+  }
+  const porDepartamento = [...centavos.entries()]
+    .map(([codigo, v]) => ({ codigo, total: desdeCentavos(v.c), pedidos: v.pedidos, c: v.c }))
+    .sort((a, b) => (b.c > a.c ? 1 : b.c < a.c ? -1 : a.codigo.localeCompare(b.codigo)))
+    .map(({ codigo, total, pedidos }) => ({ codigo, total, pedidos }));
+  const pedidosHoy = Number(deLaMoneda?.pedidos_hoy ?? 0);
 
   return {
     generadoTs: ahora.toISOString(),
@@ -170,8 +213,11 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
       moneda: u.moneda,
       fecha: new Date(u.fecha).toISOString(),
       tienda: u.tienda,
+      departamento: codigoDepartamento(u.departamento),
     })),
     meta,
     hayOtrasMonedas: filasHoy.some((f) => f.moneda !== moneda && f.pedidos > 0),
+    porDepartamento,
+    sinUbicar: Math.max(0, pedidosHoy - ubicados),
   };
 }
