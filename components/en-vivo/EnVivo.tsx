@@ -14,9 +14,9 @@ import { MapaVentas, RankingDepartamentos, type Cometa } from "./MapaVentas";
 // por hora contra ayer, meta del día con celebración y
 // «Modo TV» (pantalla completa para dejarla en un televisor). Se refresca
 // sola cada SEGUNDOS_REFRESCO mientras la pestaña está visible. A la
-// derecha, el mapa de Colombia por departamento (MapaVentas); la lista de
-// «Últimas ventas» se quitó el 30-nov a pedido del usuario (las ventas
-// nuevas se siguen detectando con datos.ultimas para la estela y el sonido).
+// derecha, el mapa de Colombia por departamento (MapaVentas). Las ventas
+// recientes (datos.ultimas) ya no se listan: solo sirven para detectar las
+// nuevas en cada refresco y lanzar las estelas del mapa y el «caching».
 
 function plata(valor: number, moneda: string): string {
   return formatearMonedaIso(Math.round(valor), moneda).replace(/[,.]00$/, "");
@@ -222,13 +222,18 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
       <div className={styles.cuerpo}>
         <div className={styles.cifras}>
-          <p className={styles.etiqueta}>Vendido hoy</p>
+          <p className={styles.etiqueta} title="Mercado Libre + Falabella: pagadas hoy, sin canceladas ni reembolsadas">
+            Vendido hoy
+          </p>
           <p className={styles.contador} aria-live="polite">
             {plata(totalAnimado, datos.moneda)}
           </p>
           <ul className={styles.datos}>
             <li>
               <strong>{datos.hoy.pedidos}</strong> {datos.hoy.pedidos === 1 ? "pedido" : "pedidos"}
+            </li>
+            <li>
+              Mercado Libre <strong>{datos.desglose.ml}</strong> · Falabella <strong>{datos.desglose.falabella}</strong>
             </li>
             {ticket !== null && (
               <li>
