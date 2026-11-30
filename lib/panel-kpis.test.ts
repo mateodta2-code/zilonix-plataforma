@@ -365,7 +365,7 @@ describe("KPIs del panel (empresa_id, aislamiento A/B)", () => {
     // Los tres pedidos de A con fecha AHORA son de hoy (15 de junio en
     // Bogotá) y no cancelados: Ventas de hoy los cuenta igual que el mes.
     expect(await obtenerKpisPanel(conAmbos, empresaAId, AHORA)).toEqual({
-      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }] },
+      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }], desglose: { ml: 3, falabella: 0 } },
       ventasDelMes: ventasA,
       pedidos: 4,
       despachosPendientes: 1,
@@ -374,7 +374,7 @@ describe("KPIs del panel (empresa_id, aislamiento A/B)", () => {
 
     const soloVentas = await membresiaCon(empresaAId, "Solo ventas KPIs", [{ modulo: "ventas", accion: "consultar" }]);
     expect(await obtenerKpisPanel(soloVentas, empresaAId, AHORA)).toEqual({
-      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }] },
+      ventasDeHoy: { cantidad: 3, montos: ventasA, porCuenta: [{ nickname: "VENDEDOR_KPI_A", cantidad: 3 }], desglose: { ml: 3, falabella: 0 } },
       ventasDelMes: ventasA,
       pedidos: 4,
       despachosPendientes: 1,
@@ -484,6 +484,7 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
       cantidad: 1,
       montos: [{ moneda: "COP", total: "999999.00" }],
       porCuenta: [{ nickname: "HOY_B", cantidad: 1 }],
+      desglose: { ml: 1, falabella: 0 },
     });
   });
 
@@ -498,7 +499,7 @@ describe("Ventas de hoy (empresa_id, aislamiento A/B)", () => {
 
   it("sin ventas hoy: 0, sin montos ni cuentas, y la tarjeta dice COP 0", async () => {
     const vacia = await calcularVentasDeHoy(empresaAId, new Date("2026-07-25T17:00:00.000Z"));
-    expect(vacia).toEqual({ cantidad: 0, montos: [], porCuenta: [] });
+    expect(vacia).toEqual({ cantidad: 0, montos: [], porCuenta: [], desglose: { ml: 0, falabella: 0 } });
     expect(detalleVentasDeHoy(vacia)).toEqual(["COP 0"]);
   });
 
