@@ -5,7 +5,10 @@ import {
   armarVentaEntrada,
   hrefVentasUtilidad,
   mesActualBogota,
+  normalizarBusqueda,
+  ventaCoincideBusqueda,
   porcentajeVentasConCosto,
+  RANGO_MAXIMO_DIAS_FINANZAS,
   resolverRangoVentas,
   resumirPorCuenta,
   type CabeceraVentaFila,
@@ -175,6 +178,20 @@ describe("resolverRangoVentas (issue #131 Parte A)", () => {
   });
 });
 
+describe("resolverRangoVentas con tope de Finanzas (1 año)", () => {
+  const ahora = new Date("2026-11-27T15:00:00.000Z");
+  it("acepta hasta 366 días con el tope de Finanzas y rechaza 367", () => {
+    expect(RANGO_MAXIMO_DIAS_FINANZAS).toBe(366);
+    // Un año bisiesto completo (2028) = 366 días.
+    expect(resolverRangoVentas("2028-01-01", "2028-12-31", ahora, RANGO_MAXIMO_DIAS_FINANZAS).rango?.hasta).toBe("2028-12-31");
+    expect(resolverRangoVentas("2025-11-27", "2026-11-27", ahora, RANGO_MAXIMO_DIAS_FINANZAS).rango?.desde).toBe("2025-11-27");
+    expect(resolverRangoVentas("2027-12-31", "2028-12-31", ahora, RANGO_MAXIMO_DIAS_FINANZAS).error).toMatch(/máximo 366 días \(pediste 367\)/);
+  });
+  it("sin tope explícito sigue en 31 días (Pedidos no cambia)", () => {
+    expect(resolverRangoVentas("2026-10-01", "2026-11-01", ahora).error).toMatch(/máximo 31 días/);
+  });
+});
+
 describe("hrefVentasUtilidad (issue #131)", () => {
   it("la paginación conserva cuenta, rango y costo, sin ?vista=", () => {
     const filtros = { cuenta: "c1", desde: "2026-10-01", hasta: "2026-10-31", costo: "sin" as const };
@@ -187,5 +204,21 @@ describe("hrefVentasUtilidad (issue #131)", () => {
 
   it("los parámetros fijos de la ruta van primero", () => {
     expect(hrefVentasUtilidad("/x", { a: "1" }, { desde: "2026-10-01", hasta: "2026-10-01" }, 1)).toBe("/x?a=1&desde=2026-10-01&hasta=2026-10-01");
+  });
+});
+
+describe("buscador del detalle (27-nov)", () => {
+  const venta = { pedidoIdExterno: "2000019826695536", lineas: [{ sku: "FULCOL5737X2", titulo: "Bebedero Para Colibríes Con 5 Puertos" }] };
+  it("normaliza: sin espacios, sin #, minúscula y sin tildes; vacío = sin búsqueda", () => {
+    expect(normalizarBusqueda("  #2000019826695536 ")).toBe("2000019826695536");
+    expect(normalizarBusqueda("Colibríes")).toBe("colibries");
+    expect(normalizarBusqueda("   ")).toBeNull();
+    expect(normalizarBusqueda(undefined)).toBeNull();
+  });
+  it("coincide por número de orden, SKU o nombre (parcial)", () => {
+    expect(ventaCoincideBusqueda(normalizarBusqueda("6695536") as string, venta)).toBe(true);
+    expect(ventaCoincideBusqueda(normalizarBusqueda("fulcol5737") as string, venta)).toBe(true);
+    expect(ventaCoincideBusqueda(normalizarBusqueda("colibries") as string, venta)).toBe(true);
+    expect(ventaCoincideBusqueda(normalizarBusqueda("orejeras") as string, venta)).toBe(false);
   });
 });

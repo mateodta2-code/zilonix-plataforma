@@ -9,6 +9,20 @@ export type EncabezadoTabla = {
   contenido: ReactNode;
   ariaSort?: "ascending" | "descending" | "none";
   fija?: boolean;
+  // Alinea el título a la derecha, encima de celdas `numerica`.
+  numerica?: boolean;
+  // Clase extra del <th> (p. ej. resaltar una columna).
+  className?: string;
+};
+
+// Fila opcional de grupos encima de los encabezados (27-nov, detalle de
+// Ventas y utilidad): cada grupo abarca `columnas` columnas seguidas.
+// Etiqueta vacía = hueco sin título.
+export type GrupoEncabezado = {
+  clave: string;
+  etiqueta: string;
+  columnas: number;
+  className?: string;
 };
 
 // Tabla real (no la lista "celular primero" de ListaFilas) — para
@@ -18,21 +32,32 @@ export type EncabezadoTabla = {
 // empuje el resto de la página en un celular.
 //
 // `scroll` limita la altura y pega el encabezado adentro de ESA caja.
-// Si el sticky fuera contra la página, quedaría debajo de BarraSuperior,
-// que también es sticky.
+// BarraSuperior ya no es sticky (sube con el contenido), pero el
+// encabezado pegado sigue siendo contra esa caja, no contra la página.
 export function Tabla({
   encabezados,
   children,
   scroll,
+  grupos,
 }: {
   encabezados: readonly (string | EncabezadoTabla)[];
   children: ReactNode;
   scroll?: boolean;
+  grupos?: readonly GrupoEncabezado[];
 }) {
   return (
     <div className={scroll ? `${styles.envoltura} ${styles.scroll}` : styles.envoltura}>
       <table className={styles.tabla}>
         <thead>
+          {grupos && grupos.length > 0 && (
+            <tr>
+              {grupos.map((g) => (
+                <th key={g.clave} colSpan={g.columnas} className={[`zx-etiqueta ${styles.th}`, g.className ?? ""].filter(Boolean).join(" ")}>
+                  {g.etiqueta}
+                </th>
+              ))}
+            </tr>
+          )}
           <tr>
             {encabezados.map((encabezado, indice) => {
               if (typeof encabezado === "string") {
@@ -45,7 +70,9 @@ export function Tabla({
               return (
                 <th
                   key={encabezado.clave}
-                  className={`zx-etiqueta ${styles.th} ${encabezado.fija ? styles.thFija : ""}`}
+                  className={[`zx-etiqueta ${styles.th}`, encabezado.fija ? styles.thFija : "", encabezado.numerica ? styles.numerica : "", encabezado.className ?? ""]
+                    .filter(Boolean)
+                    .join(" ")}
                   aria-sort={encabezado.ariaSort}
                 >
                   {encabezado.contenido}
@@ -60,9 +87,9 @@ export function Tabla({
   );
 }
 
-export function FilaTabla({ children, id }: { children: ReactNode; id?: string }) {
+export function FilaTabla({ children, id, className }: { children: ReactNode; id?: string; className?: string }) {
   return (
-    <tr id={id} className={styles.tr}>
+    <tr id={id} className={className ? `${styles.tr} ${className}` : styles.tr}>
       {children}
     </tr>
   );

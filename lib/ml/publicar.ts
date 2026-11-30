@@ -49,6 +49,7 @@ import {
   type VariantesProducto,
 } from "@/lib/ml/publicar-tipos";
 import { datosSitioMl } from "@/lib/ml/sitios";
+import { textoErrorParaGuardar } from "@/lib/ml/publicar-errores-validacion";
 
 // Tarea 2.11 ("Publicar producto y clip") — orquestación real contra la
 // API de Mercado Libre. Cada paso numerado abajo corresponde 1:1 a la
@@ -541,7 +542,7 @@ async function publicarFamiliaUserProducts(
       const error =
         r.status === 0
           ? "Mercado Libre no respondió a tiempo; revisá en Mercado Libre si la publicación se creó antes de reintentar."
-          : r.textoCrudo.slice(0, 2000);
+          : textoErrorParaGuardar(r.textoCrudo);
       items.push({ valores: c.valores, sku: c.sku, ok: false, error });
       continue;
     }
@@ -715,7 +716,7 @@ export async function publicarProductoEnCuenta(
       ? "Faltan las dimensiones del paquete (peso, largo, ancho y/o alto) — Mercado Libre las exige para calcular el envío. Complétalas en el formulario y vuelve a intentar."
       : r.status === 0
         ? "Mercado Libre no respondió a tiempo; revisá en Mercado Libre si la publicación se creó antes de reintentar."
-        : r.textoCrudo.slice(0, 2000);
+        : textoErrorParaGuardar(r.textoCrudo);
     return { cuentaMlId: cuenta.id, ok: false, categoria: categoryName, error: errorFinal, bodyEnviado: body };
   }
 
@@ -892,6 +893,10 @@ export async function publicarProductoEnCuentas(empresaId: string, productoId: s
     } catch (e) {
       resultados.push({ cuentaMlId: cuenta.id, ok: false, error: e instanceof Error ? e.message : String(e) });
     }
+    // Resultado parcial: la barra de avance del historial lee el largo de
+    // `resultado` (sin migración). El estado sigue "publicando"; el final y
+    // la auditoría se escriben abajo. Si falla, no se tumba la publicación.
+    await dbComoEmpresa(empresaId, (tx) => tx.update(productosMl).set({ resultado: [...resultados] }).where(eq(productosMl.id, productoId))).catch(() => null);
   }
 
   const exitosos = resultados.filter((r) => r.ok).length;

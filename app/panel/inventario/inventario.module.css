@@ -54,6 +54,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  --alinear-boton: flex-end; /* los botones hijos directos bajan al nivel de los campos (ver Boton.module.css) */
   gap: 12px;
   margin: 20px 0;
   padding: 18px 18px 16px;
@@ -61,7 +62,7 @@
   border-radius: var(--radio-tarjeta);
   background:
     radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
-    var(--tarjeta-fondo) padding-box,
+    var(--tarjeta-fondo-capa) padding-box,
     var(--degradado-plata-borde) border-box;
   overflow: hidden;
 
@@ -109,6 +110,8 @@
 .accionesFiltro {
   display: flex;
   gap: 8px;
+  align-self: flex-end; /* al fondo de la fila: el botón queda a la altura del campo, no del rótulo */
+  align-items: flex-end;
 }
 
 .vacioConAccion {
@@ -144,13 +147,6 @@
 }
 
 /* Issue #280 — piezas propias de las pantallas de inventario. */
-.subnav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
 .avisoError {
   padding: 10px 14px;
   margin-bottom: 12px;
@@ -215,6 +211,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  --alinear-boton: flex-end; /* los botones hijos directos bajan al nivel de los campos (ver Boton.module.css) */
   gap: 12px;
 }
 
@@ -240,3 +237,172 @@
   gap: 6px;
   font-size: 13.5px;
 }
+
+/* Fila de filtros ordenada (#536): campos y botón en la misma línea,
+   cada campo crece parejo y las acciones van al final de la fila. El
+   align-self del .boton (flex-start) se anula dentro de las acciones
+   para que el contenedor defina la alineación. */
+.filtros > * {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.filtros > .campoBusqueda {
+  flex: 2 1 260px;
+}
+
+.filtros > .accionesFiltro {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.filtros > .accionesFiltro > * {
+  align-self: flex-end;
+}
+
+.filtros > * > * {
+  --alinear-boton: flex-start; /* columnas internas: el botón no se estira */
+}
+
+.filaForm > * > * {
+  --alinear-boton: flex-start; /* columnas internas: el botón no se estira */
+}
+
+/* Celular: la fila pasa a columna; campos y botón al 100 % del ancho, sin encimarse (#544). */
+@media (max-width: 640px) {
+  .filtros {
+    flex-direction: column;
+    align-items: stretch;
+    --alinear-boton: stretch;
+  }
+
+  .filtros > * {
+    width: 100%;
+    min-width: 0;
+    flex: 0 0 auto;
+    margin-left: 0;
+  }
+
+  .filaForm {
+    flex-direction: column;
+    align-items: stretch;
+    --alinear-boton: stretch;
+  }
+
+  .filaForm > * {
+    width: 100%;
+    min-width: 0;
+    flex: 0 0 auto;
+    margin-left: 0;
+  }
+}
+
+/* Issue #280 — miniatura de la fila de inventario (foto de la última
+   venta del SKU) y su lugar vacío; mismo radio y borde de zona oscura
+   que el resto del archivo. */
+.miniatura {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border: 1px solid var(--borde-zona-oscura);
+  border-radius: var(--radio-boton);
+}
+
+.miniaturaVacia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.accionesFila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Registro de compras (27-nov): el formulario «Agregar compra» ocupa todo
+   el cuadro en una cuadrícula de 6 columnas y 3 líneas; en celular, 2. */
+.gridCompra {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+.gridCompra > *,
+.gridCompra label {
+  min-width: 0;
+}
+
+.gridCompra :global(.zx-control) {
+  width: 100%;
+  min-width: 0;
+}
+
+.span2 {
+  grid-column: span 2;
+}
+
+.span3 {
+  grid-column: span 3;
+}
+
+.celdaBoton {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.celdaBoton > * {
+  width: 100%;
+}
+
+.skuConBoton {
+  display: flex;
+  gap: 6px;
+}
+
+.skuConBoton > button {
+  flex: none;
+}
+
+@media (max-width: 900px) {
+  .gridCompra {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .span3 {
+    grid-column: span 2;
+  }
+
+  .celdaBoton {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Productos → Devoluciones (28-nov): «por revisar» = Mercado Libre ya la
+   entregó y falta recibirla. Ámbar de advertencia de la paleta
+   (--kpi-advertencia-texto); en claro se oscurece con el --texto. */
+.chipRevisar {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--kpi-advertencia-texto);
+  border-radius: 999px;
+  color: var(--kpi-advertencia-texto);
+  background: color-mix(in srgb, var(--kpi-advertencia-texto) 12%, transparent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+:global(:root[data-tema="claro"]) .chipRevisar {
+  color: color-mix(in srgb, var(--kpi-advertencia-texto) 62%, var(--texto));
+  border-color: color-mix(in srgb, var(--kpi-advertencia-texto) 62%, var(--texto));
+}
+

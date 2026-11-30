@@ -24,9 +24,10 @@ import {
   type OrdenMl,
   type PublicacionVentaMl,
 } from "@/lib/finanzas/venta-ml";
-import { LimiteMercadoLibreError, PATRON_ID_PRODUCTO_O_ITEM, pedirLecturaMl, type RespuestaLecturaMl } from "@/lib/ml/cliente";
+import { LimiteMercadoLibreError, MlNoDisponibleError, MlSinPermisoAppError, PATRON_ID_PRODUCTO_O_ITEM, pedirLecturaMl, type RespuestaLecturaMl } from "@/lib/ml/cliente";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { sincronizarDespacho } from "@/lib/ml/despachos";
+import { sincronizarLiberacion, type ResultadoLiberacion } from "@/lib/ml/liberacion";
 import { registrarEventoPedido } from "@/lib/ml/pedidos";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
 
@@ -60,9 +61,24 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
   const resultado = new Map<string, PublicacionVentaMl>();
   for (let i = 0; i < validos.length; i += TAMANO_LOTE_ITEMS) {
     const lote = validos.slice(i, i + TAMANO_LOTE_ITEMS);
-    const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes`, esperar);
-    // Sin foto no es un error: la venta se guarda igual con imagen vacía.
-    if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
+    // Sin foto no es un error: la venta se guarda igual con imagen vacía
+    // (y con el SKU de la orden; el de la publicación solo es respaldo).
+    //
+    // Bug real (staging, 28-nov, cuenta MTTIENDA): 69 de 331 ventas no se
+    // guardaban. pedirLecturaMl no devuelve {ok:false} ante un 403 o un
+    // 5xx: LANZA MlSinPermisoAppError / MlNoDisponibleError, y aquí solo
+    // se miraba resp.ok, así que el 403 de /items tumbaba la venta entera
+    // («Mercado Libre no le da permiso a esta aplicación para esta
+    // consulta.», logs de Railway). Esos dos se toleran como «sin
+    // publicación»; el 429 (corta la cuenta) y el 401 (conexión vencida,
+    // falla todo lo demás) se siguen propagando.
+    try {
+      const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes`, esperar);
+      if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
+    } catch (error) {
+      if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
+      console.warn(`[ventas-finanzas] no se pudieron leer las publicaciones ${lote.join(",")}; la venta se guarda sin foto:`, error.message);
+    }
   }
   return resultado;
 }
@@ -101,7 +117,7 @@ async function leerDetalleOrden(token: string, orden: OrdenMl, esperar: Esperar)
 // vea afuera — dos objetos distintos, solo uno confiable. Se expone el
 // shipmentId YA resuelto para que el llamador nunca tenga que adivinar
 // cuál de los dos usar.
-export type ResultadoGuardarOrdenMl = ResultadoGuardarVenta & { shipmentIdExterno: string | null };
+export type ResultadoGuardarOrdenMl = ResultadoGuardarVenta & { shipmentIdExterno: string | null; liberacion: ResultadoLiberacion | "error" };
 
 // Una orden del listado: primero su detalle (comisión real), después
 // su envío, los costos del envío y las publicaciones. La usan
@@ -125,7 +141,15 @@ export async function guardarOrdenMl(
   }
   const itemIds = (orden.order_items ?? []).map((i) => String(i.item?.id ?? ""));
   const publicaciones = itemIds.length ? await leerPublicaciones(token, itemIds, esperar) : new Map();
-  const guardada = await guardarVentaFinanzas(empresaId, cuentaMlId, ventaDesdeMl(orden, envio, costos, publicaciones));
+  const venta = ventaDesdeMl(orden, envio, costos, publicaciones);
+  const guardada = await guardarVentaFinanzas(empresaId, cuentaMlId, venta);
+  // 28-nov: aviso de venta nueva en el celular (solo si no existía y es de
+  // las últimas horas; notificarVentaNueva nunca lanza).
+  if (guardada.nueva) {
+    // Import diferido: solo carga el módulo de push si hay que avisar.
+    const { notificarVentaNueva } = await import("@/lib/notificaciones/push");
+    await notificarVentaNueva({ empresaId, marketplace: "ml", cuentaId: cuentaMlId, pedido: venta.pedidoIdExterno, total: venta.total, moneda: venta.moneda, fecha: venta.fecha });
+  }
   // Issue #280 — reserva / confirma / libera stock con lo recién
   // guardado (idempotente). Un fallo del inventario no tumba la venta:
   // la próxima sincronización de esta orden lo vuelve a intentar.
@@ -154,7 +178,18 @@ export async function guardarOrdenMl(
       console.error(`[ventas-finanzas] no se pudo registrar el evento de entrega de la orden ${orden.id}:`, error instanceof Error ? error.message : "error desconocido");
     });
   }
-  return { ...guardada, shipmentIdExterno: shipmentId };
+  // Issue #422 (cuentas por cobrar) — fecha de liberación de la plata,
+  // solo de los pagos que siguen sin liberar (lib/ml/liberacion.ts). Un
+  // 429 persistente corta la cuenta como las demás llamadas; cualquier
+  // otro fallo no tumba la venta ya guardada: la próxima sync reintenta.
+  let liberacion: ResultadoLiberacion | "error" = "error";
+  try {
+    liberacion = await sincronizarLiberacion(empresaId, cuentaMlId, guardada.pedidoId, orden, (ruta) => leerConReintento(ruta, token, undefined, esperar));
+  } catch (error) {
+    if (error instanceof LimiteMercadoLibreError) throw error;
+    console.error(`[ventas-finanzas] la liberación de la orden ${orden.id} no se pudo leer:`, error instanceof Error ? error.message : "error desconocido");
+  }
+  return { ...guardada, shipmentIdExterno: shipmentId, liberacion };
 }
 
 export type ResultadoSyncVentas = {
@@ -181,7 +216,11 @@ export async function sincronizarVentasCuenta(
   const token = await obtenerAccessTokenVigente(empresaId, cuentaMlId);
   const resultado: ResultadoSyncVentas = { leidas: 0, guardadas: 0, congeladas: 0, fallidas: 0, cortadaPorLimite: false };
 
-  const filtroHasta = rango.hasta ? `&order.date_last_updated.to=${encodeURIComponent(rango.hasta.toISOString())}` : "";
+  // Una línea por cuenta con lo que pasó con la liberación (bug de
+  // staging del 19-nov: por-cobrar en 0 sin ningún rastro en los logs).
+  const liberaciones = new Map<string, number>();
+
+  const filtroHasta = rango.hasta ?`&order.date_last_updated.to=${encodeURIComponent(rango.hasta.toISOString())}` : "";
   try {
     for (let offset = 0; ; offset += TAMANO_PAGINA) {
       const query = `?seller=${cuentaIdExterna}&order.date_last_updated.from=${encodeURIComponent(rango.desde.toISOString())}${filtroHasta}&sort=date_asc&limit=${TAMANO_PAGINA}&offset=${offset}`;
@@ -194,6 +233,7 @@ export async function sincronizarVentasCuenta(
           const guardada = await guardarOrdenMl(empresaId, cuentaMlId, token, orden, esperar);
           resultado.guardadas += 1;
           if (guardada.recienCongelada) resultado.congeladas += 1;
+          liberaciones.set(guardada.liberacion, (liberaciones.get(guardada.liberacion) ?? 0) + 1);
           // Issue "Despachados (15 días)" — bug real: antes de esto,
           // despachos_ml SOLO se llenaba en la importación inicial
           // (lib/ml/importacion.ts, una sola vez al conectar la
@@ -233,6 +273,10 @@ export async function sincronizarVentasCuenta(
   } catch (error) {
     if (!(error instanceof LimiteMercadoLibreError)) throw error;
     resultado.cortadaPorLimite = true;
+  }
+  if (liberaciones.size > 0) {
+    const resumen = [...liberaciones].map(([estado, n]) => `${estado} ${n}`).join(", ");
+    console.info(`[liberacion] cuenta ${cuentaMlId}: ${resumen}.`);
   }
 
   await dbComoEmpresa(empresaId, (tx) =>

@@ -14,9 +14,10 @@ export const FACTOR_EXCELENTE = "1.2";
 // ROAS bajo este factor del objetivo: apagar y crear otra. 8,40 sobre
 // 12,00 es justo el 70 % y no entra.
 export const UMBRAL_ROAS_BAJO = "0.70";
-// Semáforo de campaña (14-nov, como el tablero de referencia de
-// Melisa): verde "En objetivo" desde el 90 % del ROAS objetivo, naranja
-// "Bajo objetivo" entre 70 % y 90 %, rojo "Muy bajo" bajo el 70 %.
+// Semáforo de campaña (16-nov, confirmado por Santiago con el tablero
+// de referencia): verde "En objetivo" desde el 90 % del ROAS objetivo
+// (se deja igual), amarillo "Bajo objetivo" entre 70 % y 90 %
+// (vigilar), rojo "Muy bajo" bajo el 70 % (apagar y crear una nueva).
 export const UMBRAL_EN_OBJETIVO = "0.90";
 // ROAS a esta altura del objetivo: el ACOS quedó holgado. La única
 // sugerencia es ajustar el objetivo, nunca subir presupuesto ni bajarlo.
@@ -25,6 +26,17 @@ export const FACTOR_ROAS_HOLGADO = "1.3";
 // vende bien: se queda donde está. No se mueve a enfriamiento.
 export const FACTOR_ROAS_VENDE_BIEN = "1.5";
 export const PERIODO_POR_DEFECTO = "mes_en_curso" as const;
+// Rentabilidad (14-nov, como el tablero de referencia de Melisa):
+// margen del producto ANTES de publicidad, y el mínimo que tiene que
+// quedar DESPUÉS de pagarla. Fijos por ahora: no hay tabla de ajustes.
+// Con 30 %, el ROAS de equilibrio es 1 / 0,30 = 3,33x.
+export const MARGEN_PRODUCTO = "0.30";
+export const MARGEN_MINIMO_POST_ADS = "0.20";
+// Semáforo de productos (16-nov): meta de margen de ganancia real por
+// defecto. Cada comercio la cambia en Publicidad
+// (configuracion_finanzas.meta_margen_publicidad). Verde desde la meta,
+// amarillo desde la mitad, rojo bajo la mitad.
+export const META_MARGEN_DEFECTO = "0.30";
 
 // Campaña a la que la pantalla sugiere pasar un anuncio que gasta y no
 // vende. ANTÁRTIDA es el paso siguiente, con presupuesto mínimo y ACOS
@@ -54,6 +66,8 @@ export type ConfigPublicidad = {
   diasAprendizaje: number;
   factorExcelente: string;
   periodoPorDefecto: typeof PERIODO_POR_DEFECTO;
+  margenProducto: string;
+  margenMinimoPostAds: string;
 };
 
 const DEFECTO: ConfigPublicidad = {
@@ -62,6 +76,8 @@ const DEFECTO: ConfigPublicidad = {
   diasAprendizaje: DIAS_APRENDIZAJE,
   factorExcelente: FACTOR_EXCELENTE,
   periodoPorDefecto: PERIODO_POR_DEFECTO,
+  margenProducto: MARGEN_PRODUCTO,
+  margenMinimoPostAds: MARGEN_MINIMO_POST_ADS,
 };
 
 // Hoy no existe una tabla de ajustes de publicidad.

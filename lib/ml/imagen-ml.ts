@@ -10,6 +10,20 @@
 // deduplicarFotosMl), nunca adivinado de nuevo acá. No se importa ese
 // archivo (es JS plano del content script de la extensión, build/
 // runtime aparte) — se reusa el mismo regex exacto.
+//
+// Issue #280 — la foto propia del producto (skus.foto_url) puede ser de
+// Cloudinary u otro host del CSP: ahí el sufijo «-x.jpg» es parte del
+// nombre real y cambiarlo rompería la ampliada. Solo se toca mlstatic.
 export function urlFotoGrandeMl(url: string): string {
+  if (!esUrlMlstatic(url)) return url;
   return url.replace(/-[A-Za-z]\.(jpg|jpeg|png|webp)(\?.*)?$/i, "-O.$1");
+}
+
+function esUrlMlstatic(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "mlstatic.com" || host.endsWith(".mlstatic.com");
+  } catch {
+    return false;
+  }
 }

@@ -8,7 +8,9 @@ import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerMiMembresia } from "@/lib/membresias";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
+import { ErrorPublicacion } from "../ErrorPublicacion";
 import type { ResultadoPublicacionCuenta } from "@/lib/ml/publicar-tipos";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 const ETIQUETA_ESTADO: Record<string, string> = {
   borrador: "Borrador",
@@ -20,18 +22,18 @@ const ETIQUETA_ESTADO: Record<string, string> = {
 function ResultadoCuenta({ resultado, nickname }: { resultado: ResultadoPublicacionCuenta; nickname: string }) {
   if ("familia" in resultado) {
     return (
-      <li style={{ padding: "10px 0", borderBottom: "1px solid #eee", fontSize: 14 }}>
+      <li style={{ padding: "10px 0", borderBottom: "1px solid var(--borde)", fontSize: 14 }}>
         <strong>{nickname}</strong> — familia &quot;{resultado.familia.familyName}&quot; (esta categoría no admite variantes clásicas)
         <ul style={{ marginTop: 6 }}>
           {resultado.familia.items.map((item, i) => (
-            <li key={i} style={{ fontSize: 13, opacity: item.ok ? 1 : 0.8, color: item.ok ? undefined : "#b00020" }}>
-              {JSON.stringify(item.valores)} {item.sku ? `(SKU ${item.sku})` : ""} —{" "}
+            <li key={i} style={{ fontSize: 13, opacity: item.ok ? 1 : 0.8, color: item.ok ? undefined : "var(--peligro-texto)" }}>
+              {JSON.stringify(item.valores)} {item.sku ? <SkuCopiable sku={item.sku} prefijo="(SKU " /> : ""}{item.sku ? ")" : ""} —{" "}
               {item.ok ? (
                 <a href={item.permalink} target="_blank" rel="noreferrer">
                   publicado ({item.status})
                 </a>
               ) : (
-                `error: ${item.error}`
+                <ErrorPublicacion error={item.error ?? "Error desconocido"} />
               )}
             </li>
           ))}
@@ -41,7 +43,7 @@ function ResultadoCuenta({ resultado, nickname }: { resultado: ResultadoPublicac
   }
   if (resultado.ok) {
     return (
-      <li style={{ padding: "10px 0", borderBottom: "1px solid #eee", fontSize: 14 }}>
+      <li style={{ padding: "10px 0", borderBottom: "1px solid var(--borde)", fontSize: 14 }}>
         <strong>{nickname}</strong> —{" "}
         <a href={resultado.permalink} target="_blank" rel="noreferrer">
           publicado ({resultado.status})
@@ -66,8 +68,8 @@ function ResultadoCuenta({ resultado, nickname }: { resultado: ResultadoPublicac
     );
   }
   return (
-    <li style={{ padding: "10px 0", borderBottom: "1px solid #eee", fontSize: 14 }}>
-      <strong>{nickname}</strong> — <span style={{ color: "#b00020" }}>{resultado.error}</span>
+    <li style={{ padding: "10px 0", borderBottom: "1px solid var(--borde)", fontSize: 14 }}>
+      <strong>{nickname}</strong> — <ErrorPublicacion error={resultado.error} />
       {resultado.bodyEnviado !== undefined && (
         <details style={{ marginTop: 6, fontSize: 12 }}>
           <summary>Ver atributos enviados (diagnóstico)</summary>

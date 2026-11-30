@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Boton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
@@ -9,6 +9,11 @@ import { crearYPublicarProductoAction } from "./actions";
 import { ConectarCanva } from "./ConectarCanva";
 import { mensajeErrorConectarCanva } from "./canva-mensajes-error";
 import { CuentasDestino, type Cuenta } from "./CuentasDestino";
+import { SeccionFalabella } from "./SeccionFalabella";
+import { CrearConIA } from "./CrearConIA";
+import { GenerarConIA } from "./GenerarConIA";
+import { borrarBorradoresIA, CLAVES_BORRADOR_IA, useBorradorIA } from "./ia/borradorIA";
+import type { Ficha } from "@/lib/publicaciones/ficha";
 import { GaleriaFotos } from "./GaleriaFotos";
 import { PortadaCuenta } from "./PortadaCuenta";
 import { SelectorCategoria, type CategoriaElegida } from "./SelectorCategoria";
@@ -17,6 +22,7 @@ import { EditorVariantes, type VariantesEditadas } from "./EditorVariantes";
 import {
   esRellenoFalsoDimensiones,
   fotosDentroDelLimite,
+  reemplazarOAgregarFoto,
   serializarCategoriaOverride,
   serializarClaveValor,
   type EstadoInicialFormulario,
@@ -46,12 +52,21 @@ type RespuestaCaracteristicas = {
 // falta un efecto que "reseedee" el estado a mano.
 export function FormularioPublicar({
   cuentas,
+  cuentasFalabella,
+  pestana,
   inicial,
   cloudinaryConfigurado,
   canva,
   canvaCodigo,
 }: {
   cuentas: Cuenta[];
+  // Cuentas de Falabella conectadas: van en «Cuentas destino» como otro grupo,
+  // pero nunca entran a las secciones por cuenta de Mercado Libre.
+  cuentasFalabella: Cuenta[];
+  // Subpestaña activa (la elige PaginaPublicar). Las dos vistas quedan
+  // montadas siempre — solo se ocultan — para no perder lo escrito ni lo
+  // generado al cambiar de una a otra, y para que todo viaje en el mismo envío.
+  pestana: "publicar" | "imagenes";
   inicial: EstadoInicialFormulario;
   cloudinaryConfigurado: boolean;
   canva: string;
@@ -96,6 +111,59 @@ export function FormularioPublicar({
   const [categoriaElegida, setCategoriaElegida] = useState<CategoriaElegida | null>(null);
   const [caracteristicas, setCaracteristicas] = useState<{ principales: CaracteristicaCategoria[]; secundarias: CaracteristicaCategoria[] } | null>(null);
   const [maxFotos, setMaxFotos] = useState<number | null>(null);
+  // Zona de fotos: «Subir mis fotos» (lo de siempre) o «Generar con IA» (PR2).
+  const [fichaIA, setFichaIA] = useState<{ ficha: Ficha; categoriaId: string | null } | null>(null);
+  // Imágenes creadas con IA que ya están en la galería: no se usan como
+  // «foto real» de referencia para analizar ni para crear otras.
+  const [generadasIA, setGeneradasIA] = useState<string[]>([]);
+  const fotosReales = imagenes.filter((u) => u && !generadasIA.includes(u));
+  // «Imágenes de referencia» (1 o 2) del generador: solo se usan como
+  // referencia para la IA, nunca se publican. Sin ellas, se usan las fotos
+  // reales de la galería.
+  const [referenciasIA, setReferenciasIA] = useState<string[]>([]);
+  // Se guardan 2 horas con el resto del generador (ia/borradorIA.ts).
+  useBorradorIA<string[]>(CLAVES_BORRADOR_IA.referencias, referenciasIA, setReferenciasIA);
+  // «Empezar de cero»: borra lo guardado y remonta el generador entero.
+  const [reinicioIA, setReinicioIA] = useState(0);
+  function empezarDeCeroIA() {
+    borrarBorradoresIA();
+    setReferenciasIA([]);
+    setFichaIA(null);
+    setReinicioIA((n) => n + 1);
+  }
+  const fotosParaIA = referenciasIA.filter(Boolean).length > 0 ? referenciasIA.filter(Boolean) : fotosReales;
+
+  // Una imagen creada entra sola a la galería (al regenerar, en el lugar
+  // de la anterior). false = galería llena según la categoría.
+  // Se crean de a 2 a la vez: se trabaja sobre la lista más reciente (ref)
+  // para que una imagen no pise a la otra.
+  const imagenesRef = useRef(imagenes);
+  imagenesRef.current = imagenes;
+  // Desde «Imágenes creadas» (24-nov): nada entra solo a la galería.
+  // «Agregar a la galería» la pone al final; false = galería llena.
+  function agregarGeneradaAGaleria(url: string): boolean {
+    const resultado = reemplazarOAgregarFoto(imagenesRef.current.filter(Boolean), url, null, maxFotos);
+    if (!resultado) return false;
+    imagenesRef.current = resultado;
+    setImagenes(resultado);
+    setGeneradasIA((g) => (g.includes(url) ? g : [...g, url]));
+    return true;
+  }
+
+  // Al regenerar una imagen creada: la nueva toma el lugar de la anterior
+  // en la galería y en la portada de las cuentas que la usaban.
+  function reemplazarGenerada(anterior: string, nueva: string) {
+    const actuales = imagenesRef.current.filter(Boolean);
+    if (actuales.includes(anterior)) {
+      const resultado = actuales.map((f) => (f === anterior ? nueva : f));
+      imagenesRef.current = resultado;
+      setImagenes(resultado);
+      setGeneradasIA((g) => (g.includes(nueva) ? g : [...g, nueva]));
+    }
+    setDatosPorCuenta((actual) =>
+      Object.fromEntries(Object.entries(actual).map(([id, d]) => [id, d.portadaUrl === anterior ? { ...d, portadaUrl: nueva } : d]))
+    );
+  }
   const [variantes, setVariantes] = useState<VariantesEditadas | null>(inicial.variantes);
   const [portadasPorVariante, setPortadasPorVariante] = useState<Record<string, string>>(inicial.portadasPorVariante);
   // Punto 7 del pedido — "ACTIVADO por defecto" en una publicación
@@ -109,6 +177,7 @@ export function FormularioPublicar({
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
 
   const cuentasMarcadas = useMemo(() => cuentas.filter((c) => incluidas[c.id]), [cuentas, incluidas]);
+  const falabellaMarcadas = useMemo(() => cuentasFalabella.filter((c) => incluidas[c.id]), [cuentasFalabella, incluidas]);
   const cuentaReferencia = cuentasMarcadas[0]?.id ?? null;
   // Issue #315 — la categoría se detecta/guarda en el site_id REAL de
   // la cuenta de referencia (la primera marcada), nunca "MCO" fijo.
@@ -194,12 +263,13 @@ export function FormularioPublicar({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     setErrorEnvio(null);
-    if (cuentasMarcadas.length === 0) {
+    if (cuentasMarcadas.length === 0 && falabellaMarcadas.length === 0) {
       e.preventDefault();
-      setErrorEnvio("Elige al menos una cuenta de Mercado Libre donde publicar.");
+      setErrorEnvio("Elige al menos una cuenta (Mercado Libre o Falabella) donde publicar.");
       return;
     }
-    if (esRellenoFalsoDimensiones(dimensiones)) {
+    // Las medidas de Mercado Libre solo se exigen si hay una cuenta de Mercado Libre marcada.
+    if (cuentasMarcadas.length > 0 && esRellenoFalsoDimensiones(dimensiones)) {
       e.preventDefault();
       setErrorEnvio(
         "Las 4 medidas del paquete están en 1 o menos — parece un relleno sin medir de verdad. Mercado Libre usa esto para calcular el envío real: completá el peso/largo/ancho/alto reales del paquete."
@@ -209,6 +279,7 @@ export function FormularioPublicar({
 
   return (
     <form id="formulario-publicar" action={crearYPublicarProductoAction} onSubmit={onSubmit}>
+      <div hidden={pestana !== "publicar"}>
       {/* --- Primer paso visible: conectar Canva (antes vivía dentro de
       GaleriaFotos.tsx, debajo de las miniaturas — se mueve arriba
       porque resuelve de dónde van a salir las fotos antes de armar el
@@ -229,7 +300,10 @@ export function FormularioPublicar({
       {/* --- Punto 3: Cuentas destino --- */}
       <Tarjeta className={styles.seccion}>
         <p className="zx-etiqueta">Cuentas destino</p>
-        <CuentasDestino grupos={[{ titulo: "Cuentas", cuentas }]} incluidas={incluidas} onCambiar={setIncluidas} />
+        <CuentasDestino
+          grupos={[{ titulo: "Mercado Libre", cuentas }, ...(cuentasFalabella.length > 0 ? [{ titulo: "Falabella", cuentas: cuentasFalabella }] : [])]} incluidas={incluidas}
+          onCambiar={setIncluidas}
+        />
       </Tarjeta>
 
       {/* --- Punto 4: Datos generales --- */}
@@ -241,7 +315,7 @@ export function FormularioPublicar({
         <Campo etiqueta="Stock (c/u)">
           <input name="stock" type="number" className="zx-control" value={stock} onChange={(e) => setStock(e.target.value)} />
         </Campo>
-        <Campo etiqueta="SKU propio (opcional)">
+        <Campo etiqueta="SKU (el mismo para Mercado Libre y Falabella; en Falabella es obligatorio)">
           <input name="sku" className="zx-control" value={sku} onChange={(e) => setSku(e.target.value)} />
         </Campo>
         <Campo etiqueta="Condición">
@@ -299,6 +373,7 @@ export function FormularioPublicar({
         el envío si nadie la completaba); la tarjeta "+" de
         GaleriaFotos.tsx ya cubre lo mismo, pidiendo la URL antes de
         agregar nada. */}
+        {/* Las imágenes creadas en «Generación de imágenes para Meli» se agregan a esta galería desde «Imágenes creadas» (botón o arrastrándolas); las portadas van a cada cuenta, no aquí. */}
         <GaleriaFotos urls={imagenes} onChange={setImagenes} cloudinaryConfigurado={cloudinaryConfigurado} limiteFotos={maxFotos} />
         {maxFotos != null && (
           <p style={{ fontSize: 12, color: "var(--texto-suave)", marginTop: 8 }}>
@@ -312,17 +387,62 @@ export function FormularioPublicar({
         <textarea name="imagenes" value={fotosDentroDelLimite(imagenes.filter(Boolean), maxFotos).join("\n")} readOnly hidden />
       </Tarjeta>
 
+      </div>
+
+      <div hidden={pestana !== "imagenes"}>
+      {/* --- «Generación de imágenes para Meli» (antes «Crear con IA», 23-nov):
+          imágenes de referencia (solo para la IA), información y 1. ficha
+          arriba; debajo, sub pestañas Generar imágenes / Títulos /
+          Descripción (24-nov), guardadas 2 horas en la pestaña. «Usar en» llena la cuenta
+          de abajo y las imágenes entran a la galería de arriba. --- */}
+      <Tarjeta className={styles.seccion}>
+        <p className="zx-etiqueta">Generación de imágenes para Meli</p>
+        {cuentasMarcadas.length === 0 && (
+          <p style={{ fontSize: 13, color: "var(--texto-suave)", marginTop: 8 }}>
+            Para usar un título, descripción o portada generados, primero elige las cuentas destino en la pestaña Publicar.
+          </p>
+        )}
+        <CrearConIA
+          key={reinicioIA}
+          cuentas={cuentasMarcadas}
+          fotos={fotosParaIA}
+          referencias={
+            <GaleriaFotos urls={referenciasIA} onChange={setReferenciasIA} cloudinaryConfigurado={cloudinaryConfigurado} limiteFotos={2} conCanva={false} etiquetaPortada={false} />
+          }
+          onUsarTitulo={(id, titulo) => actualizarCuenta(id, "titulo", titulo)}
+          onUsarDescripcion={(id, descripcion) => actualizarCuenta(id, "descripcion", descripcion)}
+          onFicha={setFichaIA}
+          onEmpezarDeCero={empezarDeCeroIA}
+          pasoImagenes={
+            <GenerarConIA
+              cuentas={cuentasMarcadas}
+              ficha={fichaIA?.ficha ?? null}
+              categoriaId={categoriaElegida?.categoryId ?? fichaIA?.categoriaId ?? null}
+              fotos={fotosParaIA}
+              espacioLibre={maxFotos == null ? null : Math.max(0, maxFotos - imagenes.filter(Boolean).length)}
+              galeria={imagenes}
+              portadas={Object.fromEntries(cuentasMarcadas.map((c) => [c.id, datosPorCuenta[c.id]?.portadaUrl ?? ""]))}
+              onAgregarAGaleria={agregarGeneradaAGaleria}
+              onUsarPortada={(id, url) => actualizarCuenta(id, "portadaUrl", url)}
+              onReemplazar={reemplazarGenerada}
+            />
+          }
+        />
+      </Tarjeta>
+      </div>
+
+      <div hidden={pestana !== "publicar"}>
       {/* --- Punto 5: título/descripción/portada por cuenta ELEGIDA --- */}
       <Tarjeta className={styles.seccion}>
         <div className={styles.filaAccion}>
           <p className="zx-etiqueta">Título, descripción y portada por cuenta</p>
           {cuentasMarcadas.length >= 2 && (
-            <Boton type="button" variante="secundario" chico onClick={copiarPrimeroATodas}>
+            <Boton type="button" variante="primario" onClick={copiarPrimeroATodas}>
               Copiar el primero a todas
             </Boton>
           )}
         </div>
-        {cuentasMarcadas.length === 0 ? (
+        {cuentasMarcadas.length === 0 && falabellaMarcadas.length === 0 ? (
           <p style={{ fontSize: 13, color: "var(--texto-suave)", marginTop: 8 }}>Elige al menos una cuenta destino arriba para completar su título y descripción.</p>
         ) : (
           <div style={{ marginTop: 10 }}>
@@ -356,6 +476,53 @@ export function FormularioPublicar({
                 </div>
               </div>
             ))}
+            {falabellaMarcadas.map((c) => {
+              const titulo = datosPorCuenta[c.id]?.titulo ?? "";
+              return (
+                <div key={c.id} className={`${styles.recuadroMarca} ${styles.filaCuentaDetalle}`}>
+                  <PortadaCuenta
+                    portadaUrl={datosPorCuenta[c.id]?.portadaUrl ?? ""}
+                    onChange={(url) => actualizarCuenta(c.id, "portadaUrl", url)}
+                    cloudinaryConfigurado={cloudinaryConfigurado}
+                    previaGaleria={imagenes[0] ?? null}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <Campo etiqueta={`Título en ${c.nickname} (Falabella, máximo 60, sin marcas)`}>
+                      <input name={`titulo_${c.id}`} className="zx-control" value={titulo} onChange={(e) => actualizarCuenta(c.id, "titulo", e.target.value)} />
+                    </Campo>
+                    <p style={{ fontSize: 12, color: titulo.length > 60 ? "var(--kpi-peligro-texto)" : "var(--texto-suave)", marginTop: 4 }}>
+                      {titulo.length}/60
+                      {tituloReferencia && (
+                        <>
+                          {" · "}
+                          <button type="button" className="zx-enlace" onClick={() => actualizarCuenta(c.id, "titulo", tituloReferencia.slice(0, 60))}>
+                            Usar el título de Mercado Libre
+                          </button>
+                        </>
+                      )}
+                    </p>
+                    <Campo etiqueta={`Descripción en ${c.nickname}`}>
+                      <textarea
+                        name={`descripcion_${c.id}`}
+                        rows={2}
+                        className="zx-control"
+                        value={datosPorCuenta[c.id]?.descripcion ?? ""}
+                        onChange={(e) => actualizarCuenta(c.id, "descripcion", e.target.value)}
+                      />
+                    </Campo>
+                    {(() => {
+                      const palabras = (datosPorCuenta[c.id]?.descripcion ?? "").trim().split(/\s+/).filter(Boolean).length;
+                      return (
+                        <p style={{ fontSize: 12, color: palabras < 50 ? "var(--kpi-peligro-texto)" : "var(--texto-suave)", marginTop: 4 }}>
+                          {palabras} palabras · Falabella da más puntos de calidad con 50 o más
+                        </p>
+                      );
+                    })()}
+                    <input type="hidden" name={`portada_${c.id}`} value={datosPorCuenta[c.id]?.portadaUrl ?? ""} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
         {/* Todas las cuentas CONECTADAS necesitan su propio campo
@@ -369,7 +536,7 @@ export function FormularioPublicar({
 
       {/* --- Punto 6: características de la categoría (variantes adentro) --- */}
       <Tarjeta className={styles.seccion}>
-        <p className="zx-etiqueta">Características de la categoría</p>
+        <p className="zx-etiqueta">Características de la categoría — Mercado Libre</p>
         <p style={{ fontSize: 13, color: "var(--texto-suave)", marginTop: 8 }}>
           Mercado Libre exige elegir una categoría real y completar sus atributos antes de poder publicar — detectamos la categoría según el
           título de la primera cuenta elegida; si se equivoca, puedes buscarla a mano o navegar el árbol real.
@@ -383,7 +550,7 @@ export function FormularioPublicar({
             <span style={{ color: "var(--texto-suave)" }}>Todavía sin detectar.</span>
           )}
         </p>
-        <Boton type="button" variante="secundario" chico onClick={() => cargarCaracteristicas()} disabled={cargando || !cuentaReferencia}>
+        <Boton type="button" variante="primario" onClick={() => cargarCaracteristicas()} disabled={cargando || !cuentaReferencia}>
           {cargando ? "Detectando…" : "Detectar según el título"}
         </Boton>
         {errorCategoria && <p style={{ fontSize: 13, color: "var(--kpi-peligro-texto)", marginTop: 8 }}>{errorCategoria}</p>}
@@ -417,6 +584,9 @@ export function FormularioPublicar({
         <textarea name="variantes" value={variantesTexto} readOnly hidden />
       </Tarjeta>
 
+      {/* --- Características de la categoría en Falabella (mismo lugar que las de Mercado Libre) --- */}
+      {falabellaMarcadas.length > 0 && <SeccionFalabella cuentaId={falabellaMarcadas[0].id} inicial={inicial.falabella} sku={sku} titulo={datosPorCuenta[falabellaMarcadas[0].id]?.titulo || tituloReferencia} />}
+
       {/* --- Punto 7: modo prueba + publicar --- */}
       <Tarjeta className={styles.seccion}>
         <label style={{ fontSize: 13, display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 16 }}>
@@ -424,10 +594,11 @@ export function FormularioPublicar({
           <span>Modo prueba — publicar pausado (se crea de verdad pero nunca queda visible al público, para poder probarlo y borrarlo después)</span>
         </label>
 
-        <Boton type="submit" variante="primario" disabled={cuentasMarcadas.length === 0}>
-          Publicar en {cuentasMarcadas.length} cuenta{cuentasMarcadas.length === 1 ? "" : "s"}
+        <Boton type="submit" variante="primario" disabled={cuentasMarcadas.length + falabellaMarcadas.length === 0}>
+          Publicar en {cuentasMarcadas.length + falabellaMarcadas.length} cuenta{cuentasMarcadas.length + falabellaMarcadas.length === 1 ? "" : "s"}
         </Boton>
       </Tarjeta>
+      </div>
     </form>
   );
 }

@@ -8,6 +8,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  --alinear-boton: flex-end; /* los botones hijos directos bajan al nivel de los campos (ver Boton.module.css) */
   gap: 12px;
   margin-bottom: 20px;
   padding: 18px 18px 16px;
@@ -15,7 +16,7 @@
   border-radius: var(--radio-tarjeta);
   background:
     radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
-    var(--tarjeta-fondo) padding-box,
+    var(--tarjeta-fondo-capa) padding-box,
     var(--degradado-plata-borde) border-box;
   overflow: hidden;
 
@@ -73,6 +74,8 @@
 .accionesFiltro {
   display: flex;
   gap: 8px;
+  align-self: flex-end; /* al fondo de la fila: el botón queda a la altura del campo, no del rótulo */
+  align-items: flex-end;
 }
 
 .vacioConAccion {
@@ -346,4 +349,52 @@ a.tituloItem:hover {
   margin: 8px 0 0;
   font-size: 12.5px;
   color: var(--peligro-texto);
+}
+
+/* Fila de filtros ordenada (#536): campos y botón en la misma línea,
+   cada campo crece parejo y las acciones van al final de la fila. El
+   align-self del .boton (flex-start) se anula dentro de las acciones
+   para que el contenedor defina la alineación. */
+.filtros > * {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.filtros > .campoBusqueda {
+  flex: 2 1 260px;
+}
+
+.filtros > .accionesFiltro {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.filtros > .accionesFiltro > * {
+  align-self: flex-end;
+}
+
+.sincronizarAhora > * {
+  align-self: center;
+}
+
+.filtros > * > * {
+  --alinear-boton: flex-start; /* columnas internas: el botón no se estira */
+}
+
+/* Celular: la fila pasa a columna; campos y botón al 100 % del ancho, sin encimarse (#544). */
+@media (max-width: 640px) {
+  .filtros {
+    flex-direction: column;
+    align-items: stretch;
+    --alinear-boton: stretch;
+  }
+
+  .filtros > * {
+    width: 100%;
+    min-width: 0;
+    flex: 0 0 auto;
+    margin-left: 0;
+  }
 }

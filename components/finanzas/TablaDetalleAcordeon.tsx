@@ -5,10 +5,11 @@ import Link from "next/link";
 import type { DiaDetalle } from "@/lib/finanzas/detalle-ventas";
 import { Chip } from "@/components/marco/Chip";
 import { IconoChevron } from "@/components/marco/iconos";
-import { CeldaTabla, Tabla } from "@/components/marco/Tabla";
+import { CeldaTabla, Tabla, type EncabezadoTabla, type GrupoEncabezado } from "@/components/marco/Tabla";
 import { CeldasMontos } from "./CeldasMontos";
-import { ETIQUETA_FORMA } from "./formato";
+import { ETIQUETA_FORMA, fechaDiaLegible } from "./formato";
 import estilos from "./ventasUtilidad.module.css";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 // Issue #131 — «Detalle día a día · cuenta · producto» como acordeón,
 // igual que Zilonix OS: el día pliega sus cuentas y productos, la
@@ -19,12 +20,15 @@ import estilos from "./ventasUtilidad.module.css";
 // de filtro el server cambia la `key` y el estado vuelve a empezar.
 
 type Props = {
-  encabezados: string[];
+  encabezados: readonly (string | EncabezadoTabla)[];
+  // Fila de grupos encima de los encabezados (vendiste/descuenta/ganaste).
+  grupos?: readonly GrupoEncabezado[];
   dias: DiaDetalle[];
   // pedido_id → número de orden de ML, solo de los pedidos de la página.
   pedidoIdExterno: Record<string, string>;
-  // Pedidos con reembolsos > 0.
-  conDevolucion: string[];
+  // Pedidos con reembolsos > 0. Finanzas → Ventas ya no los manda: desde
+  // el 28-nov las ventas con reembolso van a «Canceladas y devoluciones».
+  conDevolucion?: string[];
 };
 
 function diaMasNuevo(dias: DiaDetalle[]): string | null {
@@ -35,7 +39,7 @@ function plural(n: number, uno: string, varios: string): string {
   return n === 1 ? uno : varios;
 }
 
-export function TablaDetalleAcordeon({ encabezados, dias, pedidoIdExterno, conDevolucion }: Props) {
+export function TablaDetalleAcordeon({ encabezados, grupos, dias, pedidoIdExterno, conDevolucion = [] }: Props) {
   const [diasAbiertos, setDiasAbiertos] = useState<Set<string>>(() => {
     const nuevo = diaMasNuevo(dias);
     return new Set(nuevo === null ? [] : [nuevo]);
@@ -52,12 +56,19 @@ export function TablaDetalleAcordeon({ encabezados, dias, pedidoIdExterno, conDe
   }
 
   return (
-    <Tabla encabezados={encabezados}>
+    // scroll: el encabezado queda fijo arriba de la caja al bajar (27-nov).
+    // Estilo Zilonix OS (27-nov): el día y la cuenta llevan sus totales por
+    // columna (la cuenta resaltada); abajo los productos.
+    <Tabla encabezados={encabezados} grupos={grupos} scroll>
       {dias.map((dia) => {
         const diaAbierto = diasAbiertos.has(dia.dia);
-        const textoDia = `${dia.dia} · ${dia.numero_cuentas} ${plural(dia.numero_cuentas, "cuenta", "cuentas")} · ${dia.numero_ventas} ${plural(dia.numero_ventas, "venta", "ventas")}`;
+        const textoDia = `${fechaDiaLegible(dia.dia)} · ${dia.numero_cuentas} ${plural(dia.numero_cuentas, "cuenta", "cuentas")} · ${dia.numero_ventas} ${plural(dia.numero_ventas, "venta", "ventas")}`;
         return (
           <Fragment key={dia.dia}>
+            {/* 27-nov: el día lleva sus totales debajo de cada columna (como
+                la cuenta). Con una sola franja y el resumen a la derecha, los
+                días cerrados dejaban las columnas vacías y todo amontonado a
+                la derecha. */}
             <tr className={estilos.filaDia}>
               <CeldaTabla>
                 <button
@@ -68,9 +79,12 @@ export function TablaDetalleAcordeon({ encabezados, dias, pedidoIdExterno, conDe
                   title={textoDia}
                 >
                   <IconoChevron size={12} className={estilos.chevron} />
-                  {/* Corto, para que la 1ª columna no estire la tabla: «2 cta · 12 vtas». */}
+                  {/* Fecha legible y palabras completas («Vie 27 nov 2026 · 2 cuentas · 12 ventas»). */}
                   <span className={estilos.textoNivel}>
-                    {dia.dia} · {dia.numero_cuentas} cta · {dia.numero_ventas} {plural(dia.numero_ventas, "vta", "vtas")}
+                    <span className={estilos.fechaDia}>{fechaDiaLegible(dia.dia)}</span>
+                    <span className={estilos.conteoNivel}>
+                      {dia.numero_cuentas} {plural(dia.numero_cuentas, "cuenta", "cuentas")} · {dia.numero_ventas} {plural(dia.numero_ventas, "venta", "ventas")}
+                    </span>
                   </span>
                 </button>
               </CeldaTabla>
@@ -93,7 +107,7 @@ export function TablaDetalleAcordeon({ encabezados, dias, pedidoIdExterno, conDe
                         >
                           <IconoChevron size={12} className={estilos.chevron} />
                           <span className={estilos.textoNivel}>
-                            {cuenta.nickname} · {cuenta.numero_ventas} Vta
+                            {cuenta.nickname} · {cuenta.numero_ventas} {plural(cuenta.numero_ventas, "venta", "ventas")}
                           </span>
                         </button>
                       </CeldaTabla>
@@ -103,33 +117,37 @@ export function TablaDetalleAcordeon({ encabezados, dias, pedidoIdExterno, conDe
                       cuenta.productos.map((p) => (
                         <tr key={`${p.pedido_id}-${p.linea}`} className={estilos.filaProducto}>
                           <CeldaTabla className={estilos.sangriaProducto}>
-                            {/* Bloque de ancho fijo en dos líneas, como Zilonix OS: el
-                                título usa el ancho de la columna (si aún no cabe, «…»)
-                                y SKU y número de pedido van debajo. Todo se lee entero
-                                al pasar el mouse. */}
+                            {/* Bloque de ancho fijo, como Zilonix OS: el título entero
+                                en hasta 2 líneas (27-nov; antes 1 línea con «…») y debajo
+                                la forma de entrega, el SKU y el número de pedido. Todo
+                                se lee entero al pasar el mouse. */}
                             <div
                               className={estilos.lineaProducto}
                               title={`${p.titulo} · ${p.sku_codigo ?? "sin SKU"} · ${ETIQUETA_FORMA[p.forma_entrega]} · #${pedidoIdExterno[p.pedido_id]}`}
                             >
-                              {/* Línea 1: título y chips; línea 2: SKU y número de pedido. */}
-                              <div className={estilos.filaTituloProducto}>
-                                <Link href={`/panel/finanzas/ventas/${p.pedido_id}`} className={`${estilos.enlace} ${estilos.tituloProducto}`}>
-                                  {p.titulo}
-                                </Link>
-                                <Chip>{ETIQUETA_FORMA[p.forma_entrega]}</Chip>
+                              {/* 27-nov: el título es texto normal (se puede seleccionar y
+                                  copiar); el detalle de la venta se abre desde el número
+                                  de pedido. */}
+                              <span className={estilos.tituloProducto}>{p.titulo}</span>
+                              <div className={estilos.filaDatosProducto}>
+                                {/* Etiqueta de entrega con color, como el OS: Full azul,
+                                    Flex ámbar, Agencia gris. */}
+                                <span className={estilos.chipForma} data-forma={p.forma_entrega}>
+                                  {ETIQUETA_FORMA[p.forma_entrega]}
+                                </span>
                                 {devoluciones.has(p.pedido_id) && (
                                   <Chip estado="peligro" title="Con devolución: revisar">
                                     devolución
                                   </Chip>
                                 )}
-                              </div>
-                              <div className={estilos.filaDatosProducto}>
-                                <span className={estilos.datoProducto}>[{p.sku_codigo ?? "sin SKU"}]</span>
-                                <span className={estilos.datoProducto}>#{pedidoIdExterno[p.pedido_id]}</span>
+                                <span className={estilos.datoProducto}>[{p.sku_codigo ? <SkuCopiable sku={p.sku_codigo} comoSpan /> : "sin SKU"}]</span>
+                                <Link href={`/panel/finanzas/ventas/${p.pedido_id}`} className={`${estilos.datoProducto} ${estilos.enlacePedido}`} title="Ver el detalle de esta venta">
+                                  #{pedidoIdExterno[p.pedido_id]}
+                                </Link>
                               </div>
                             </div>
                           </CeldaTabla>
-                          <CeldasMontos t={p} costo={p.costo_producto} utilidad={p.utilidad} />
+                          <CeldasMontos t={p} costo={p.costo_producto} utilidad={p.utilidad} sku={p.sku_codigo} />
                         </tr>
                       ))}
                   </Fragment>

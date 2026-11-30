@@ -169,6 +169,321 @@
       "when": 1794679209810,
       "tag": "0023_chief_sister_grimm",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1794777420896,
+      "tag": "0024_curious_loa",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1794785412422,
+      "tag": "0025_wet_garia",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794796099652,
+      "tag": "0026_lyrical_war_machine",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1794799095611,
+      "tag": "0027_awesome_tyrannus",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1794800947642,
+      "tag": "0028_curved_payback",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795103125138,
+      "tag": "0029_mushy_pixie",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795131832002,
+      "tag": "0030_sparkling_doorman",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795131848110,
+      "tag": "0031_conectar_ia_varias",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795137134486,
+      "tag": "0032_exotic_rocket_racer",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795137955851,
+      "tag": "0033_handy_eddie_brock",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795144218976,
+      "tag": "0034_slim_hiroim",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795232091437,
+      "tag": "0035_third_doctor_doom",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795289884765,
+      "tag": "0036_wise_cerise",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795390145233,
+      "tag": "0037_gastos_externos",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795390164291,
+      "tag": "0038_sembrar_categorias_gasto",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795396759245,
+      "tag": "0039_last_marvel_apes",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795400352556,
+      "tag": "0040_ordenes_compra_pago",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795481651180,
+      "tag": "0041_ordinary_cobalt_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795566027560,
+      "tag": "0042_chubby_grandmaster",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795566916104,
+      "tag": "0043_soporte_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795567836217,
+      "tag": "0044_bodega_empresas",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795573083401,
+      "tag": "0045_entregas_domiciliario",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1795574382380,
+      "tag": "0046_despachos_bodega_3pl",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795638041398,
+      "tag": "0047_square_johnny_blaze",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795642987770,
+      "tag": "0048_ordinary_white_queen",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795645276636,
+      "tag": "0049_wise_longshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795647297953,
+      "tag": "0050_curly_molecule_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795649318671,
+      "tag": "0051_adorable_hannibal_king",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795653198575,
+      "tag": "0052_cooing_vanisher",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795720029386,
+      "tag": "0053_wonderful_ink",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795725901475,
+      "tag": "0054_calm_kingpin",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795732768548,
+      "tag": "0055_competidores_extension",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795736536757,
+      "tag": "0056_sharp_champions",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795741837165,
+      "tag": "0057_quick_justice",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795825079751,
+      "tag": "0058_pale_thunderbolt",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795827544436,
+      "tag": "0059_even_siren",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795836369267,
+      "tag": "0060_flat_slyde",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795882398357,
+      "tag": "0061_chemical_sharon_ventura",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795905121369,
+      "tag": "0062_massive_black_panther",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795906250115,
+      "tag": "0063_fair_thena",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795906955659,
+      "tag": "0064_clumsy_iron_fist",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795917591740,
+      "tag": "0065_young_mariko_yashida",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795923626550,
+      "tag": "0066_neat_newton_destine",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795936445497,
+      "tag": "0067_wild_captain_britain",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795975109970,
+      "tag": "0068_groovy_sinister_six",
+      "breakpoints": true
     }
   ]
 }

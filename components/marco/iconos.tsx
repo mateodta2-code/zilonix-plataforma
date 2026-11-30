@@ -142,6 +142,28 @@ export function IconoSoporte(props: IconoProps) {
 }
 
 // Dos globos de conversación — foro de la comunidad.
+// Gráfica que sube con una flecha (Optimización).
+export function IconoOptimizacion(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 19h16" />
+      <path d="M5 15l4-4 3 3 6-6" />
+      <path d="M14 8h4v4" />
+    </Svg>
+  );
+}
+
+// Globo de diálogo con un signo de pregunta (Preguntas y reclamos).
+export function IconoPreguntas(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 5h16v11H10l-4 4v-4H4z" />
+      <path d="M10 9a2 2 0 1 1 2.8 1.8c-.5.2-.8.7-.8 1.2" />
+      <path d="M12 14h.01" />
+    </Svg>
+  );
+}
+
 export function IconoForo(props: IconoProps) {
   return (
     <Svg {...props}>
@@ -157,6 +179,15 @@ export function IconoConectarMl(props: IconoProps) {
       <path d="M9 15 15 9" />
       <path d="M11 6.5 13 4.3a3 3 0 0 1 4.3 4.3L15 10.7" />
       <path d="M13 17.5 11 19.7a3 3 0 0 1-4.3-4.3L9 13.3" />
+    </Svg>
+  );
+}
+
+export function IconoConectarIa(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18l-1.8-5.4L4.5 10.8 10.2 9z" />
+      <path d="M18.5 3v3M17 4.5h3" />
     </Svg>
   );
 }
@@ -281,7 +312,7 @@ export function IconoPromociones(props: IconoProps) {
 }
 
 // Rama feat-promociones — engranaje simple, para la sección de
-// Configuración (hoy solo "Conexión de IA").
+// Configuración (hoy solo un aviso hacia Conectar IA).
 export function IconoConfiguracion(props: IconoProps) {
   return (
     <Svg {...props}>
@@ -353,14 +384,61 @@ export function IconoCerrarSesion(props: IconoProps) {
   );
 }
 
+// PR superadmin-marco-app — íconos del menú del superadmin.
+export function IconoEmpresas(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 20V5l8-2v17" />
+      <path d="M13 9h6v11" />
+      <path d="M3 20h18" />
+      <path d="M8.5 8.5h1M8.5 12h1M8.5 15.5h1" />
+    </Svg>
+  );
+}
+
+export function IconoMetricas(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 20V10" />
+      <path d="M10 20V4" />
+      <path d="M16 20v-7" />
+      <path d="M21 20H3" />
+    </Svg>
+  );
+}
+
+export function IconoAuditoria(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <path d="M9 4V3h6v1" />
+      <path d="M8.5 10h7M8.5 14h7M8.5 17.5h4" />
+    </Svg>
+  );
+}
+
+export function IconoEquipoAdmin(props: IconoProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z" />
+      <path d="m9 12 2.2 2.2L15.5 10" />
+    </Svg>
+  );
+}
+
 const MAPA_ICONOS: Record<string, (props: IconoProps) => React.ReactElement> = {
   inicio: IconoInicio,
   pedidos: IconoPedidos,
   despachos: IconoDespachos,
+  preguntas: IconoPreguntas,
   sku: IconoSku,
+  // Productos (módulo que agrupa SKU, inventario y bodegas) usa las
+  // cajas apiladas de inventario.
+  productos: IconoInventario,
   inventario: IconoInventario,
   bodegas: IconoBodegas,
   investigacion: IconoInvestigacion,
+  optimizacion: IconoOptimizacion,
   publicar: IconoPublicar,
   finanzas: IconoFinanzas,
   publicidad: IconoPublicidad,
@@ -373,10 +451,15 @@ const MAPA_ICONOS: Record<string, (props: IconoProps) => React.ReactElement> = {
   soporte: IconoSoporte,
   foro: IconoForo,
   conectarMl: IconoConectarMl,
+  conectarIa: IconoConectarIa,
   avisosMl: IconoAvisosMl,
   cuenta: IconoCuenta,
   crearEmpresa: IconoCrearEmpresa,
   datosPersonales: IconoDatosPersonales,
+  empresas: IconoEmpresas,
+  metricas: IconoMetricas,
+  auditoria: IconoAuditoria,
+  equipoAdmin: IconoEquipoAdmin,
 };
 
 export function iconoDeClave(clave: keyof typeof MAPA_ICONOS, props?: IconoProps) {

@@ -3,6 +3,12 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { creaContador, limpiarVencidos, superaLimite } from "@/lib/limite-peticiones";
 import { esRutaPublica } from "@/lib/rutas-publicas";
 import { urlPublicaDesdeEnv } from "@/lib/url-publica-env";
+import {
+  NOMBRE_COOKIE_SUPERADMIN,
+  firmarCookieSuperadmin,
+  opcionesCookieSuperadmin,
+  verificarCookieSuperadmin,
+} from "@/lib/superadmin-sesion";
 
 // Tarea 1.5 — toda ruta cerrada por defecto (regla de CLAUDE.md), salvo
 // las que se listan explícitamente en lib/rutas-publicas.ts (se saca a
@@ -67,7 +73,30 @@ const RUTA_WEBHOOKS_ML = "/api/ml/webhooks";
 const LIMITE_WEBHOOKS_ML = 1200;
 const contadorWebhooksMl = creaContador();
 
+// /bodega y /domiciliario (y solo ellos: segmento completo) mandan al
+// login propio de su panel, nunca a /sign-in.
+function rutaLoginPropia(pathname: string): string | null {
+  for (const panel of ["bodega", "domiciliario"]) {
+    if (pathname === `/${panel}` || pathname.startsWith(`/${panel}/`)) return `/${panel}/iniciar-sesion`;
+  }
+  return null;
+}
+
+// 28-nov: la URL aparte de bodega (/bodega y la invitación de bodega) queda
+// INACTIVA — el vendedor opera todo desde su panel y las bodegas con
+// convenio viven en Administración → Configuración. No se borra nada (ni
+// código, ni tablas, ni cuentas de bodega): para reactivarla basta poner
+// BODEGA_URL_ACTIVA=true en el servicio y redesplegar.
+function esRutaBodegaInactiva(pathname: string): boolean {
+  if (process.env.BODEGA_URL_ACTIVA === "true") return false;
+  return pathname === "/bodega" || pathname.startsWith("/bodega/") || pathname === "/invitacion-bodega" || pathname.startsWith("/invitacion-bodega/");
+}
+
 export default clerkMiddleware(async (auth, req) => {
+  if (esRutaBodegaInactiva(req.nextUrl.pathname)) {
+    return new NextResponse("Esta página ya no está disponible.", { status: 404 });
+  }
+
   // Opcional/deseable (digest 960283135, bug real en vivo en staging):
   // Clerk completa ciertos pasos de login (SSO, verificación por link)
   // navegando a "<ruta actual>/sso-callback" — si la "ruta actual" en
@@ -84,9 +113,14 @@ export default clerkMiddleware(async (auth, req) => {
   if (
     req.nextUrl.pathname.endsWith("/sso-callback") &&
     !req.nextUrl.pathname.startsWith("/sign-in") &&
-    !req.nextUrl.pathname.startsWith("/sign-up")
+    !req.nextUrl.pathname.startsWith("/sign-up") &&
+    !req.nextUrl.pathname.startsWith("/superadmin/iniciar-sesion") &&
+    !req.nextUrl.pathname.startsWith("/bodega/iniciar-sesion") &&
+    !req.nextUrl.pathname.startsWith("/bodega/registro") &&
+    !req.nextUrl.pathname.startsWith("/domiciliario/iniciar-sesion") &&
+    !req.nextUrl.pathname.startsWith("/domiciliario/registro")
   ) {
-    const destino = new URL("/sign-in/sso-callback", req.url);
+    const destino = new URL("/sign-in/sso-callback", urlPublicaBaseDesdeMiddleware(req));
     destino.search = req.nextUrl.search;
     return NextResponse.redirect(destino);
   }
@@ -136,11 +170,34 @@ export default clerkMiddleware(async (auth, req) => {
     // middleware, otra etapa previa a los Route Handlers/Server
     // Components) — se recalcula el mismo criterio acá, directo contra
     // el request del middleware, que ya trae sus propias cabeceras.
+    // El panel superadmin tiene su login aparte: nunca /sign-in.
+    if (req.nextUrl.pathname.startsWith("/superadmin")) {
+      return NextResponse.redirect(new URL("/superadmin/iniciar-sesion", urlPublicaBaseDesdeMiddleware(req)));
+    }
+    // Bodega y domiciliario también tienen login aparte.
+    const loginPropio = rutaLoginPropia(req.nextUrl.pathname);
+    if (loginPropio) {
+      return NextResponse.redirect(new URL(loginPropio, urlPublicaBaseDesdeMiddleware(req)));
+    }
     return sesion.redirectToSignIn({ returnBackUrl: `${urlPublicaBaseDesdeMiddleware(req)}${req.nextUrl.pathname}${req.nextUrl.search}` });
   }
 
   if (sesion.userId && superaLimite(contadorPorUsuario, sesion.userId, LIMITE_POR_USUARIO, VENTANA_MS)) {
     return new NextResponse("Demasiadas peticiones de tu cuenta — espera un minuto.", { status: 429 });
+  }
+
+  // Sesión propia del superadmin: vence por INACTIVIDAD, así que cada
+  // uso con cookie válida (de ESTE usuario) la reemite con 30 min
+  // nuevos. Aquí solo se renueva; el candado real es
+  // requiereSesionSuperadmin() en cada página y action.
+  const secretoSuperadmin = process.env.SUPERADMIN_SESION_SECRETO;
+  if (sesion.userId && secretoSuperadmin && req.nextUrl.pathname.startsWith("/superadmin")) {
+    const actual = req.cookies.get(NOMBRE_COOKIE_SUPERADMIN)?.value;
+    if (await verificarCookieSuperadmin(actual, sesion.userId, Date.now(), secretoSuperadmin)) {
+      const respuesta = NextResponse.next();
+      respuesta.cookies.set(NOMBRE_COOKIE_SUPERADMIN, await firmarCookieSuperadmin(sesion.userId, Date.now(), secretoSuperadmin), opcionesCookieSuperadmin());
+      return respuesta;
+    }
   }
 });
 

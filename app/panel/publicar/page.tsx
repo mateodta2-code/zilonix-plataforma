@@ -8,6 +8,8 @@ import { obtenerMiMembresia } from "@/lib/membresias";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { listarCuentasConectadas } from "@/lib/ml/cuentas";
+import { listarCuentasConectadas as listarCuentasFalabella } from "@/lib/falabella/cuentas";
+import { listarPublicaciones as listarPublicacionesFalabella } from "@/lib/falabella/publicaciones";
 import { marcarPublicacionesColgadas } from "@/lib/ml/publicar";
 import { linkHttpSeguro } from "@/lib/ml/listadoCliente";
 import { SinAcceso } from "@/components/marco/SinAcceso";
@@ -43,7 +45,6 @@ export default async function PublicarPage({
     importarCuentaId?: string;
     importarOrigen?: string;
     importarSkuNoEncontrado?: string;
-    importarLinkError?: string;
     canva?: string;
     codigo?: string;
   };
@@ -69,6 +70,20 @@ export default async function PublicarPage({
   // Filas «Publicando…» de hace más de 10 min nunca van a terminar: se
   // cierran como con_errores ANTES de leer el historial.
   await marcarPublicacionesColgadas(empresa.id).catch((error) => console.error("No se pudieron cerrar las publicaciones colgadas:", error instanceof Error ? error.message : error));
+
+  const cuentasFalabella = (await listarCuentasFalabella(empresa.id)).filter((c) => !c.desconectadaTs);
+  const nombreCuentaFalabella = new Map(cuentasFalabella.map((c) => [c.id, c.nickname]));
+  const historialFalabella = (await listarPublicacionesFalabella(empresa.id)).map((p) => ({
+    id: p.id,
+    cuenta: nombreCuentaFalabella.get(p.cuentaFalabellaId) ?? "Falabella",
+    cuentaId: p.cuentaFalabellaId,
+    sku: p.sku,
+    titulo: p.titulo,
+    estado: p.estado,
+    borrador: p.borrador,
+    errores: p.errores,
+    creadoTs: p.creadoTs.toISOString(),
+  }));
 
   const filasHistorial = await dbComoEmpresa(empresa.id, (tx) =>
     tx.select().from(productosMl).where(eq(productosMl.empresaId, empresa.id)).orderBy(desc(productosMl.creadoTs)).limit(50)
@@ -109,35 +124,32 @@ export default async function PublicarPage({
   };
 
   // Parte 3, punto A — importarItemId/importarCuentaId llegan de
-  // importadores/actions.ts (por SKU o por link, ver importarOrigen).
+  // importadores/actions.ts (por SKU, ver importarOrigen).
   // El lookup real (importarItemCompleto) sigue siendo SOLO del
   // servidor (token de la cuenta).
   // null = Mercado Libre no deja traer ese ítem por la API (403/404,
-  // típico de una publicación ajena) — la UI manda a usar el
-  // bookmarklet/extensión en su lugar, nunca se reintenta scrapeando.
+  // típico de una publicación ajena) — nunca se reintenta scrapeando.
   let itemImportado: ItemImportado | null = null;
-  let importarNoDisponible = false;
   const cuentaImportar = cuentas.find((c) => c.id === searchParams.importarCuentaId);
   if (cuentaImportar && searchParams.importarItemId) {
     itemImportado = await importarItemCompleto(empresa.id, cuentaImportar.id, searchParams.importarItemId);
-    importarNoDisponible = itemImportado === null;
   }
 
   return (
     <>
       <EncabezadoPagina
-        titulo="Publicar en Mercado Libre"
+        titulo="Publicar en Mercado Libre y Falabella"
         descripcion="Elige las cuentas destino — cada una tiene su propio título, descripción y foto de portada. Precio, stock, SKU y el resto de fotos son iguales para todas. Publicación tipo Premium con garantía del vendedor de 30 días, siempre."
       />
       <PaginaPublicar
         cuentas={cuentas.map((c) => ({ id: c.id, nickname: c.nickname, siteId: c.siteId, moneda: c.moneda, idioma: c.idioma }))}
+        cuentasFalabella={cuentasFalabella.map((c) => ({ id: c.id, nickname: c.nickname, siteId: "FACO", moneda: "COP", idioma: "es" }))}
+        historialFalabella={historialFalabella}
         historial={historial}
         prefillNuevo={prefillNuevo}
         itemImportado={itemImportado}
         importarOrigen={searchParams.importarOrigen ?? ""}
         importarSkuNoEncontrado={searchParams.importarSkuNoEncontrado ?? ""}
-        importarLinkError={searchParams.importarLinkError ?? ""}
-        importarNoDisponible={importarNoDisponible}
         cloudinaryConfigurado={cloudinaryConfigurado()}
         canva={searchParams.canva ?? ""}
         canvaCodigo={searchParams.codigo ?? ""}

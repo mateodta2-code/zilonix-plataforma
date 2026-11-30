@@ -533,3 +533,41 @@ Si "Vendidos (exacto)" de Mercado Libre empieza a salir siempre como "(aproximad
 ## v0.3.45 — dominio de producción y configuración remota (issue #414)
 
 Producción = `https://seller.zilonix.com` (default en `config.js`/`background.js`); staging se conserva. `background.js` descarga `GET /api/extension/config` (público, sin credenciales, cada 6 h como máximo), valida claves/tipos/largos y la guarda en `chrome.storage.local` (`zilonixConfigRemota`); `config.js` la expone como `ZilonixConfig.interruptor(clave)` / `.texto(clave)`. Sin config o con config rara: valores por defecto seguros (Alibaba apagado). Alibaba sigue EN PAUSA: su botón en la plataforma queda tras `INTERRUPTORES_EXTENSION.alibaba` (`lib/extension/configuracion.ts`).
+
+## v0.3.46 — "Buscar 10 competidores" en Optimización (fuera del catálogo)
+
+En `/panel/optimizacion`, al desplegar una publicación que **no** es de catálogo, la extensión busca a los competidores del mismo producto (Mercado Libre no los enlaza por API fuera del catálogo). Junta dos flujos que ya existían:
+
+1. **Clic real** en "Buscar 10 competidores" (`app/panel/optimizacion/CompetidoresExtension.tsx`, término editable, por defecto las primeras 8 palabras del título) → `postMessage({fuente:"zilonix-panel", tipo:"iniciar-competidores", payload:{termino, pais, excluirItemId}})` → `marcador-zilonix.js` (sus `matches` ahora incluyen `/panel/optimizacion*` en los 3 dominios de Seller) → `"zilonix:iniciar-competidores"`.
+2. **`background.js`** revalida todo: el remitente real tiene que ser `/panel/optimizacion` (`esRemitenteOptimizacion`, `tab.url` lo pone Chrome), término de hasta 120 caracteres, `excluirItemId` con forma de id de ML, cooldown de 10 s (`chrome.storage.session`). Abre UNA pestaña activa con el listado (`urlListadoMl`, marcador `_zilonix_escaneo=1`, igual que "Analizar"); `content.js` manda solo el listado (`"zilonix:escaneo-resultado"`).
+3. **Candidatos** (`elegirCandidatosCompetidores`): solo links con el dominio anclado de Mercado Libre, sin la publicación propia, sin repetidos, los 10 primeros en el orden del listado (sin Ads, como siempre).
+4. **Cada ficha, en la misma pestaña** (`chrome.tabs.update`, marcador `_zilonix_competidor=1`): al terminar de cargar en un dominio de ML, background le pide `"zilonix:leer-competidor"` por el id de la pestaña. `content.js` (`leerCompetidor`) contesta con lo mismo que muestra el panel al analizar un producto — `leerProducto` (precio, anterior, descuento, vendidos exacto/"+N", vendedor, calificación, opiniones, catálogo, Full, envío gratis, inventario) + `leerGaleriaYDescripcion` (cantidad de fotos, foto principal, si tiene descripción) + el análisis aprox. (`calcularAnalisisAproximado`, el mismo cálculo del bloque "Análisis aprox.": vendidos estimados, antigüedad, ventas/mes, facturación/mes). Vacío si la página todavía no es una ficha (redirect): se espera la siguiente carga. Tope de 15 s por ficha: si no contesta, queda con lo que mostraba el listado (`leidoDeFicha:false`). Pausa de 500 ms entre fichas.
+5. **Fin**: cierra la pestaña, devuelve el foco a Optimización y manda `"zilonix:competidores-resultado"` (o `"zilonix:competidores-error"` con `razon`: `captcha`, `sin_resultados`, `no_se_pudo_abrir`, `cerrada`) SOLO a la pestaña que lo pidió → `"competidores-leidos"`/`"competidores-error"`. La página valida todo otra vez (`lib/optimizacion/competidoresExtension.ts`: links y fotos anclados, números, tope de 10) y lo guarda 1 hora en `localStorage`.
+
+Reglas de siempre: nunca inicia sesión ni pasa un captcha (si ML pide verificar, se avisa y se corta), nunca hay scraper de servidor, nunca simula clics/carrito/compra. Las fichas con `_zilonix_competidor=1` no dibujan el panel flotante ni alimentan Seguimiento (y background.js descarta un `"zilonix:dato-pagina-seguimiento"` de esa pestaña aunque un redirect pierda el marcador). Mismo límite conocido de Manifest V3 que el resto de escaneos: si Chrome recicla el Service Worker a mitad de camino, la búsqueda se pierde; la página tiene su propio tope de 4 minutos.
+
+**Pruebas**: `extension/background.test.ts` (remitente/término/itemId inválidos no abren nada; listado → 10 fichas sin la propia → resultado; ficha que no contesta queda con datos del listado; captcha y búsqueda vacía; links fuera de ML y cooldown; nunca alimenta Seguimiento), `extension/marcador-zilonix.test.ts` (los 3 mensajes nuevos y los `matches` del manifest), `lib/optimizacion/competidoresExtension.test.ts`.
+
+**Hay que reinstalar la extensión** (cambian los `matches` del manifest): "Recargar" no alcanza. Bajar el ZIP solo cuando `version.json` ya muestre 0.3.46.
+
+## v0.3.48 — competidores: fichas que sí se leen, agregar por link, parecido
+
+- **Bug real corregido (afectaba también a "Traer datos de ese link")**: la extensión no pide el permiso `tabs` ni `host_permissions` de Mercado Libre (a propósito, para la Chrome Web Store), así que Chrome le oculta `tab.url` de esas pestañas. `background.js` trataba "url ausente" como "no es Mercado Libre" y nunca pedía leer la ficha: los 10 competidores salían "solo datos del listado" (sin Full, envío, fotos, antigüedad, ventas/mes). Ahora `urlPermiteLeerFicha`: url ausente = se pide leer igual (`content.js` solo existe en dominios de Mercado Libre); url visible y ajena = nunca se lee.
+- **Los 10 más parecidos, no los 10 primeros**: con `tituloPropio`, del listado (~48) se eligen los 10 cuyo título comparte más palabras clave con la publicación propia (`parecidoDeTitulos`; empates en el orden de Mercado Libre). Compara palabras, no fotos.
+- **Modo links** (`"zilonix:iniciar-competidores"` con `links`): lee solo esos links (mismo allowlist de dominio, hasta 30), sin abrir listado. Lo usan "Agregar competidor" (un link) y "Actualizar datos" (todos los guardados). El resultado trae `modo: "links"`.
+- La ficha ya traía tienda (`vendedor`) y disponibles (`inventario`, `+50`); ahora se muestran como columnas en Optimización.
+
+Pruebas en `extension/background.test.ts` (url oculta, url ajena, ranking por parecido, modo links, links ajenos). **Hay que reinstalar la extensión** (cambia el código de `background.js`); bajar el ZIP solo cuando `version.json` ya muestre 0.3.48.
+
+## v0.3.49 — tienda con link y qué cambió en cada competidor
+
+- **Tienda (nombre + link)**: los selectores de clase de siempre ya no coincidían en las fichas actuales y la tienda salía vacía. `elegirVendedor` (lectores/mercadolibre.js) busca, sin depender de nombres de clase: un link `/tienda/…`, `/perfil/…` o `_CustId_…` (de preferencia dentro de un bloque cuya clase diga "seller"), luego el `nickname` del JSON incrustado, y por último solo el link armado con el `seller_id`. Solo dominios de Mercado Libre por https; sin datos, `null`. `vendedorLink` viaja en el resultado de la ficha.
+- Pruebas con estructuras que imitan la ficha: no se pudo comparar contra una ficha real desde el entorno de desarrollo (Mercado Libre pide verificación de cuenta).
+
+**Hay que reinstalar la extensión.** Bajar el ZIP solo cuando `version.json` ya muestre 0.3.49.
+
+## v0.3.50 — más formas de leer el nombre de la tienda
+
+Cuando el link de la tienda dice «Ver tienda» (o similar) y no el nombre, `elegirVendedor` ahora prueba, en orden: el texto del link, su `title`/`aria-label`, el «Vendido por X» del bloque del vendedor (corta en MercadoLíder, «Tienda oficial», un número o «|») y el nickname del JSON incrustado (junto al `seller_id`, dentro de `seller` o `seller_name`). Sin nada confirmado, `null`: nunca se inventa. Además, «Actualizar datos» avisa **cuáles** fichas no se pudieron leer.
+
+**Hay que reinstalar la extensión.** Bajar el ZIP solo cuando `version.json` ya muestre 0.3.50.

@@ -1,6 +1,10 @@
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { obtenerContextoPanel } from "@/lib/panel-contexto";
 import { listarBodegas, TIPOS_BODEGA } from "@/lib/inventario/bodegas";
+import { listarBodegasQueAtiendenEmpresa } from "@/lib/bodega/empresas";
+import { listarStockDeEmpresa } from "@/lib/bodega/inventario";
+import { formatearNumero } from "@/lib/ml/sitios";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 import { tienePermiso } from "@/lib/roles";
 import { actualizarBodegaAction, crearBodegaAction } from "./actions";
 import { Boton } from "@/components/marco/Boton";
@@ -11,7 +15,7 @@ import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { Tarjeta } from "@/components/marco/Tarjeta";
-import { AvisosUrl, SeccionesInventario } from "@/components/inventario/Avisos";
+import { AvisosUrl } from "@/components/inventario/Avisos";
 import styles from "../inventario/inventario.module.css";
 
 // Issue #280 — bodegas de la empresa. Ver pide inventario.consultar;
@@ -28,6 +32,8 @@ export default async function BodegasPage({ searchParams }: { searchParams: Reco
   const puedeCrear = tienePermiso(permisos, "inventario", "crear");
   const puedeEditar = tienePermiso(permisos, "inventario", "modificar");
   const lista = await listarBodegas(activa.id);
+  const logisticas = await listarBodegasQueAtiendenEmpresa(activa.id);
+  const stockLogistico = logisticas.length > 0 ? await listarStockDeEmpresa(activa.id) : [];
   const etiquetaTipo = new Map(TIPOS_BODEGA.map((t) => [t.valor, t.etiqueta]));
 
   return (
@@ -36,8 +42,30 @@ export default async function BodegasPage({ searchParams }: { searchParams: Reco
         titulo="Bodegas"
         descripcion="Dónde está tu stock. La principal es la primera que se usa para reservar los pedidos de Mercado Libre."
       />
-      <SeccionesInventario actual="/panel/bodegas" />
       <AvisosUrl searchParams={searchParams} />
+
+      {logisticas.length > 0 && (
+        <Tarjeta>
+          <h2>Bodega logística que te atiende</h2>
+          {logisticas.map((l) => (
+            <p key={l.bodegaId}>
+              <strong>{l.nombre}</strong> <Chip estado={l.estado === "activa" ? "exito" : "neutro"}>{l.estado === "activa" ? "Activa" : "Pausada"}</Chip>
+            </p>
+          ))}
+          {stockLogistico.length > 0 && (
+            <Tabla encabezados={["SKU", "Cantidad en la bodega"]}>
+              {stockLogistico.map((f) => (
+                <FilaTabla key={`${f.bodegaId}-${f.sku}`}>
+                  <CeldaTabla>
+                    <SkuCopiable sku={f.sku} />
+                  </CeldaTabla>
+                  <CeldaTabla numerica>{formatearNumero(f.cantidad, undefined)}</CeldaTabla>
+                </FilaTabla>
+              ))}
+            </Tabla>
+          )}
+        </Tarjeta>
+      )}
 
       {puedeCrear && (
         <Tarjeta>
@@ -87,7 +115,7 @@ export default async function BodegasPage({ searchParams }: { searchParams: Reco
                     <label className={styles.check}>
                       <input type="checkbox" name="sumaAlPublicado" defaultChecked={b.sumaAlPublicado} /> Suma a ML
                     </label>
-                    <Boton type="submit" variante="secundario" chico>
+                    <Boton type="submit" variante="primario">
                       Guardar
                     </Boton>
                   </form>

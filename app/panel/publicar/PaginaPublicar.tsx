@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { Tarjeta } from "@/components/marco/Tarjeta";
+import { Pestanas } from "@/components/marco/Pestanas";
 import { FormularioPublicar } from "./FormularioPublicar";
 import { SeccionesImportar } from "./SeccionesImportar";
 import type { Cuenta } from "./CuentasDestino";
 import { HistorialPublicaciones, type ProductoHistorial } from "./HistorialPublicaciones";
+import type { PublicacionFalabella } from "./HistorialFalabella";
 import {
   construirEstadoInicial,
   construirEstadoInicialDesdeImportacion,
+  construirEstadoInicialFalabella,
   itemImportadoDesdeMensajeExtension,
   type EstadoInicialFormulario,
   type ItemImportado,
@@ -56,25 +59,25 @@ function estadoInicialDesdePrefill(cuentas: Cuenta[], prefill: { titulo: string;
 // FormularioPublicar.tsx, remontado entero cuando formKey cambia.
 export function PaginaPublicar({
   cuentas,
+  cuentasFalabella,
+  historialFalabella,
   historial,
   prefillNuevo,
   itemImportado,
   importarOrigen,
   importarSkuNoEncontrado,
-  importarLinkError,
-  importarNoDisponible,
   cloudinaryConfigurado,
   canva,
   canvaCodigo,
 }: {
   cuentas: Cuenta[];
+  cuentasFalabella: Cuenta[];
+  historialFalabella: PublicacionFalabella[];
   historial: ProductoHistorial[];
   prefillNuevo: { titulo: string; precio: string; foto: string };
   itemImportado: ItemImportado | null;
   importarOrigen: string;
   importarSkuNoEncontrado: string;
-  importarLinkError: string;
-  importarNoDisponible: boolean;
   cloudinaryConfigurado: boolean;
   canva: string;
   canvaCodigo: string;
@@ -89,10 +92,20 @@ export function PaginaPublicar({
     return prefillNuevo.titulo || prefillNuevo.precio || prefillNuevo.foto ? estadoInicialDesdePrefill(cuentas, prefillNuevo) : estadoInicialVacio();
   });
   const [formKey, setFormKey] = useState(0);
+  // Subpestañas locales (no cambian de ruta): todo sigue montado para no perder el formulario.
+  const [pestana, setPestana] = useState<"publicar" | "imagenes">("publicar");
+
+  function cargarFalabellaEnFormulario(p: PublicacionFalabella, modo: "reintentar" | "duplicar") {
+    setFormInicial(construirEstadoInicialFalabella(p, modo));
+    setFormKey((k) => k + 1);
+    setPestana("publicar");
+    document.getElementById("formulario-publicar")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   function cargarEnFormulario(producto: ProductoHistorial, modo: "reintentar" | "duplicar") {
     setFormInicial(construirEstadoInicial(producto, modo));
     setFormKey((k) => k + 1);
+    setPestana("publicar");
     document.getElementById("formulario-publicar")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -104,6 +117,7 @@ export function PaginaPublicar({
   function importarEnFormulario(item: ItemImportado) {
     setFormInicial(construirEstadoInicialDesdeImportacion(cuentas.map((c) => c.id), item));
     setFormKey((k) => k + 1);
+    setPestana("publicar");
     document.getElementById("formulario-publicar")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -143,6 +157,13 @@ export function PaginaPublicar({
 
   return (
     <>
+      <Pestanas
+        pestanas={[
+          { etiqueta: "Publicar", href: "#publicar", activa: pestana === "publicar", onSeleccionar: () => setPestana("publicar") },
+          { etiqueta: "Generación de imágenes", href: "#imagenes", activa: pestana === "imagenes", onSeleccionar: () => setPestana("imagenes") },
+        ]}
+      />
+      <div hidden={pestana !== "publicar"}>
       {/* --- Punto 1: aviso fijo --- */}
       <Tarjeta className={styles.seccion}>
         <p style={{ fontSize: 14, margin: 0 }}>
@@ -159,29 +180,36 @@ export function PaginaPublicar({
           itemImportado={itemImportado}
           importarOrigen={importarOrigen}
           skuNoEncontrado={importarSkuNoEncontrado}
-          linkError={importarLinkError}
-          noDisponible={importarNoDisponible}
           onImportarBookmarklet={importarEnFormulario}
         />
       </Tarjeta>
+
+      </div>
 
       {/* --- Puntos 3-7: el formulario (cuentas, datos, por cuenta, categoría, publicar) --- */}
       <FormularioPublicar
         key={formKey}
         cuentas={cuentas}
+        cuentasFalabella={cuentasFalabella}
+        pestana={pestana}
         inicial={formInicial}
         cloudinaryConfigurado={cloudinaryConfigurado}
         canva={canva}
         canvaCodigo={canvaCodigo}
       />
 
+      <div hidden={pestana !== "publicar"}>
+
       {/* --- Punto 8: historial (y, Parte 3 punto B, el permalink real por cuenta) --- */}
       <HistorialPublicaciones
         productos={historial}
+        falabella={historialFalabella}
+        onCargarFalabella={cargarFalabellaEnFormulario}
         cuentas={cuentas}
         onCargar={(p) => cargarEnFormulario(p, "reintentar")}
         onDuplicar={(p) => cargarEnFormulario(p, "duplicar")}
       />
+      </div>
     </>
   );
 }

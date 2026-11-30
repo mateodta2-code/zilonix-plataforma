@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { conReglaYOrigen, nuevoLoteBitacora, resultadoMlOmitida, type ExtraBitacora } from "./promocionesBitacora";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, cuentasMl, promocionesAcciones } from "@/db/schema";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
@@ -6,6 +7,7 @@ import { LimiteMercadoLibreError, leerItemParaPromocionMl, leerPromocionesItemMl
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import {
   calcularCandidatosItem,
+  descuentoFueraDeRangoPriceDiscount,
   leerPisoYCostoFresco,
   leerReglasFrescasCuenta,
   puedeSalirPorApi,
@@ -13,7 +15,11 @@ import {
   type ItemConPromociones,
   type ReglasCuentaPromocion,
 } from "@/lib/ml/promociones";
+import { agruparPorCuenta, type ItemSeleccionado } from "@/lib/ml/promocionesSeleccion";
 import { type AccionEscribible, escribirPromocionMl, validarCalculado } from "@/lib/ml/promocionesEjecucion";
+import { evaluarCandidatoConReglas, leerReglasAdicionalesCuentas, nombreDePromocion, toleranciaDeReglas, type CacheNombresPromocion } from "@/lib/ml/promocionesReglasAdicionales";
+import type { ReglasAdicionales } from "@/lib/ml/promocionesReglasTexto";
+import type { EvaluacionReglasAdicionales } from "@/lib/ml/promocionesReglasAplicar";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
 
 // Tarea "Promociones real" (Refs #295) — a diferencia del flujo viejo
@@ -48,6 +54,15 @@ export type PromocionParaUi = {
   cumpleReglas: boolean;
   accionSugerida: "participar" | "modificar" | null;
   motivoRevisarManual: string | null;
+  // PR 2 — qué «regla adicional» (texto libre, solo para «tabla-maestra»)
+  // la excluyó o la limitó: «Excluida por: …» / «Limitada a N% por: …».
+  // null = ninguna la afecta. La pantalla solo lo muestra con
+  // «tabla-maestra» elegida.
+  reglaAdicionalMotivo: string | null;
+  // Nombre real y fechas de Mercado Libre (null = no vino; nunca se inventa).
+  nombreMl: string | null;
+  fechaInicioMl: string | null;
+  fechaFinMl: string | null;
 };
 
 export type PublicacionConEstado = {
@@ -66,7 +81,7 @@ export type PublicacionConEstado = {
   motivoError: string | null;
 };
 
-function promocionParaUi(c: CandidatoCalculado): PromocionParaUi {
+function promocionParaUi(c: CandidatoCalculado, reglaAdicionalMotivo: string | null = null, nombreRespaldo: string | null = null): PromocionParaUi {
   return {
     tipoPromocion: c.tipoPromocion,
     promotionIdMl: c.promotionIdMl,
@@ -83,6 +98,10 @@ function promocionParaUi(c: CandidatoCalculado): PromocionParaUi {
     cumpleReglas: c.cumpleReglas,
     accionSugerida: c.accionSugerida,
     motivoRevisarManual: c.motivoRevisarManual,
+    reglaAdicionalMotivo,
+    nombreMl: c.nombreMl ?? nombreRespaldo,
+    fechaInicioMl: c.fechaInicioMl,
+    fechaFinMl: c.fechaFinMl,
   };
 }
 
@@ -99,7 +118,7 @@ const ESPERA_BASE_429_LECTURA_MS = 1200;
 // para la LECTURA en vivo, nunca compartido con el de escritura (otro
 // presupuesto de tiempo: esto corre detrás de un scroll/página, no de
 // un solo click).
-async function conReintento429Lectura<T>(tarea: () => Promise<T>): Promise<T> {
+export async function conReintento429Lectura<T>(tarea: () => Promise<T>): Promise<T> {
   for (let intento = 0; ; intento++) {
     try {
       return await tarea();
@@ -126,7 +145,16 @@ export async function leerPublicacionConEstado(
   siteId: string,
   token: string,
   reglas: ReglasCuentaPromocion,
-  leerPiso: (skuCodigo: string | null) => Promise<{ precioMinimo: number | null; costo: number | null }>
+  leerPiso: (skuCodigo: string | null) => Promise<{ precioMinimo: number | null; costo: number | null }>,
+  // PR 2 — reglas adicionales ya guardadas de esta cuenta (o null). Solo
+  // para mostrar el motivo por promoción; el piso sigue mandando.
+  reglasAdicionales: ReglasAdicionales | null = null,
+  cacheNombres: CacheNombresPromocion = new Map(),
+  // Promo-D: false SOLO con la regla «todas» (sin piso ni tope nuestro; el
+  // precio es el sugerido por Mercado Libre). Por defecto, el modo seguro.
+  aplicarPiso: boolean = true,
+  // Promo-F: «máximo X %» (sin piso) — tope de % a cargo del vendedor.
+  maximoPct: number | null = null
 ): Promise<PublicacionConEstado> {
   const base = { itemId, cuentaMlId, nicknameCuenta, siteId };
   let detalle, resultadoPromos;
@@ -199,11 +227,53 @@ export async function leerPublicacionConEstado(
     skuVariantesDistintas: detalle.skuVariantesDistintas,
     promociones: resultadoPromos.promociones,
   };
-  const { precioMinimo, costo } = await leerPiso(detalle.skuCodigo);
-  const calculadas = calcularCandidatosItem(item, reglas, precioMinimo, costo);
+  // Sin piso («todas») no se lee costos_sku: no se exige ni se muestra el piso.
+  const { precioMinimo, costo } = aplicarPiso ? await leerPiso(detalle.skuCodigo) : { precioMinimo: null, costo: null };
+  const calculadasMotor = calcularCandidatosItem(item, reglas, precioMinimo, costo, aplicarPiso, toleranciaDeReglas(reglasAdicionales));
+  const calculadas = !aplicarPiso && maximoPct != null ? calculadasMotor.map((c) => aplicarTopeMaximo(c, maximoPct)) : calculadasMotor;
   const estaParticipando = calculadas.some((c) => c.estadoMl === "started" || c.estadoMl === "pending");
 
-  return { ...comun, estado: estaParticipando ? "en_promocion" : "sin_promocion", promociones: calculadas.map(promocionParaUi), motivoError: null };
+  const promociones: PromocionParaUi[] = [];
+  for (let i = 0; i < calculadas.length; i++) {
+    const c = calculadas[i];
+    // Solo tiene sentido evaluar lo que el motor (con piso) dejaría hacer.
+    const evaluacion = c.accionSugerida ? await evaluarCandidatoConReglas(c, resultadoPromos.promociones[i], reglasAdicionales, token, cacheNombres, siteId) : null;
+    // Respaldo del nombre: una llamada por campaña distinta (caché del
+    // listado); PRICE_DISCOUNT nunca trae nombre y no se consulta. Un
+    // fallo (incluido el límite de ML) deja null — nunca se adivina.
+    let nombreRespaldo: string | null = null;
+    if (!c.nombreMl && c.promotionIdMl && c.tipoPromocion !== "PRICE_DISCOUNT") {
+      nombreRespaldo = await nombreSeguro(resultadoPromos.promociones[i], token, cacheNombres);
+    }
+    promociones.push(promocionParaUi(c, evaluacion?.motivoVisible ?? null, nombreRespaldo));
+  }
+  return { ...comun, estado: estaParticipando ? "en_promocion" : "sin_promocion", promociones, motivoError: null };
+}
+
+// Promo-F: regla «Máximo X %» = SOLO el tope de % a cargo del vendedor (sin
+// piso de Finanzas, sin tope de la cuenta). Se aplica sobre un candidato ya
+// calculado en modo sin piso. Si la promo pide más del X %: no participa
+// (motivo claro); si deja elegir el precio (PRICE_DISCOUNT) entra con el
+// precio que deja X % (redondeado hacia arriba al entero, así nunca pasa de
+// X %) siempre que respete max_discounted_price y el rango 5–80 % de ML.
+export function aplicarTopeMaximo(c: CandidatoCalculado, maximoPct: number): CandidatoCalculado {
+  if (!c.cumpleReglas || c.accionSugerida !== "participar") return c;
+  const pct = descuentoVendedorPct(c);
+  if (pct == null || pct <= maximoPct + 1e-9) return c;
+  const bloquear = (motivo: string): CandidatoCalculado => ({ ...c, cumpleReglas: false, accionSugerida: null, motivoRevisarManual: motivo });
+  const motivoSupera = `El descuento a cargo del vendedor (${pct.toFixed(1)} %) supera el máximo de ${maximoPct} %.`;
+  if (c.tipoPromocion !== "PRICE_DISCOUNT" || c.precioOriginal == null) return bloquear(motivoSupera);
+  const precio = Math.ceil(c.precioOriginal * (1 - maximoPct / 100));
+  if (c.maxDiscountedPrice != null && precio > c.maxDiscountedPrice) {
+    return bloquear(`${motivoSupera} Al máximo de ${maximoPct} % el precio (${precio}) superaría lo que permite esta promoción (${c.maxDiscountedPrice}).`);
+  }
+  const fueraDeRango = descuentoFueraDeRangoPriceDiscount(c.tipoPromocion, c.precioOriginal, precio, "sugerido-ml");
+  if (fueraDeRango) return bloquear(`${motivoSupera} Al máximo de ${maximoPct} %: ${fueraDeRango}`);
+  return { ...c, precioSugerido: precio };
+}
+
+export function maximoPctValido(valor: unknown): valor is number {
+  return typeof valor === "number" && Number.isFinite(valor) && valor >= 1 && valor <= 80;
 }
 
 export type FiltroPublicaciones = "todas" | "en-promocion" | "sin-promocion" | "con-error";
@@ -241,9 +311,9 @@ export function codificarCursor(cursor: CursorPublicaciones): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
-type CuentaParaListar = { id: string; cuentaIdExterna: string; nickname: string; siteId: string };
+export type CuentaParaListar = { id: string; cuentaIdExterna: string; nickname: string; siteId: string };
 
-async function listarCuentasParaPublicaciones(empresaId: string, cuentaId: string | "todas"): Promise<CuentaParaListar[]> {
+export async function listarCuentasParaPublicaciones(empresaId: string, cuentaId: string | "todas"): Promise<CuentaParaListar[]> {
   const filas = await dbComoEmpresa(empresaId, (tx) =>
     tx
       .select({ id: cuentasMl.id, cuentaIdExterna: cuentasMl.cuentaIdExterna, nickname: cuentasMl.nickname, siteId: cuentasMl.siteId })
@@ -260,7 +330,7 @@ async function leerPisoYCostoFrescoDeEmpresa(empresaId: string, skuCodigo: strin
   return leerPisoYCostoFresco(empresaId, skuCodigo);
 }
 
-const TAMANO_LOTE_ML = 20; // publicaciones crudas que se piden a ML por vuelta de la paginación
+export const TAMANO_LOTE_ML = 20; // publicaciones crudas que se piden a ML por vuelta de la paginación
 const TOPE_CONCURRENCIA_ML = 4; // nunca más de 4 llamadas de lectura en paralelo (tope pedido por Mateo)
 
 export type ConteosPublicaciones = { todas: number; enPromocion: number; sinPromocion: number; conError: number };
@@ -269,18 +339,23 @@ export type ResultadoListaPublicaciones = {
   filas: PublicacionConEstado[];
   conteosLote: ConteosPublicaciones;
   cursorSiguiente: string | null;
+  // Total del listado según `paging.total` de ML (ya viene en la misma llamada, sin llamadas extra).
+  // Solo con UNA cuenta: con varias, el total de las que aún no se leen es desconocido y no se inventa.
+  totalEstimado?: number;
 };
 
 // Página por página, en vivo — ver el comentario grande al principio
 // del archivo. Nunca escanea el catálogo completo de una pasada.
 export async function listarPublicacionesConEstado(
   empresaId: string,
-  opciones: { cuentaId: string | "todas"; filtro: FiltroPublicaciones; buscar: string; cursor: string | null; tamanoPagina: number }
+  opciones: { cuentaId: string | "todas"; filtro: FiltroPublicaciones; buscar: string; cursor: string | null; tamanoPagina: number; aplicarPiso?: boolean; maximoPct?: number | null }
 ): Promise<ResultadoListaPublicaciones> {
   const cuentas = await listarCuentasParaPublicaciones(empresaId, opciones.cuentaId);
   const conteosLote: ConteosPublicaciones = { todas: 0, enPromocion: 0, sinPromocion: 0, conError: 0 };
   const filas: PublicacionConEstado[] = [];
   const posicion = decodificarCursor(opciones.cursor);
+  let totalEstimado: number | undefined;
+  const conTotal = <T extends object>(r: T): T & { totalEstimado?: number } => (totalEstimado === undefined ? r : { ...r, totalEstimado });
 
   for (let cuentaIndice = posicion.cuentaIndice; cuentaIndice < cuentas.length; cuentaIndice++) {
     const cuenta = cuentas[cuentaIndice];
@@ -294,14 +369,17 @@ export async function listarPublicacionesConEstado(
       continue;
     }
     const reglas = await leerReglasFrescasCuenta(empresaId, cuenta.id);
+    const reglasAdicionales = (await leerReglasAdicionalesCuentas(empresaId, [cuenta.id])).get(cuenta.id) ?? null;
+    const cacheNombres: CacheNombresPromocion = new Map();
     let offset = cuentaIndice === posicion.cuentaIndice ? posicion.offset : 0;
 
     while (true) {
       const pagina = await conReintento429Lectura(() => listarItemsActivosMl(cuenta.cuentaIdExterna, token, offset, TAMANO_LOTE_ML));
+      if (cuentas.length === 1 && Number.isFinite(pagina.totalCatalogo)) totalEstimado = pagina.totalCatalogo;
       if (pagina.ids.length === 0) break; // esta cuenta se terminó
 
       const procesadas = await conConcurrenciaLimitada(pagina.ids, TOPE_CONCURRENCIA_ML, (itemId) =>
-        leerPublicacionConEstado(itemId, cuenta.id, cuenta.nickname, cuenta.siteId, token, reglas, (sku) => leerPisoYCostoFrescoDeEmpresa(empresaId, sku))
+        leerPublicacionConEstado(itemId, cuenta.id, cuenta.nickname, cuenta.siteId, token, reglas, (sku) => leerPisoYCostoFrescoDeEmpresa(empresaId, sku), reglasAdicionales, cacheNombres, opciones.aplicarPiso ?? true, opciones.maximoPct ?? null)
       );
 
       for (const fila of procesadas) {
@@ -317,13 +395,23 @@ export async function listarPublicacionesConEstado(
 
       if (filas.length >= opciones.tamanoPagina) {
         const hayMas = siguioEnEstaCuenta || cuentaIndice + 1 < cuentas.length;
-        return { filas, conteosLote, cursorSiguiente: hayMas ? codificarCursor({ cuentaIndice, offset }) : null };
+        return conTotal({ filas, conteosLote, cursorSiguiente: hayMas ? codificarCursor({ cuentaIndice, offset }) : null });
       }
       if (!siguioEnEstaCuenta) break; // pasa a la siguiente cuenta
     }
   }
 
-  return { filas, conteosLote, cursorSiguiente: null };
+  return conTotal({ filas, conteosLote, cursorSiguiente: null });
+}
+
+// Nombre legible de la promoción para la bitácora (Promo-E). Reusa el caché
+// de nombres; si Mercado Libre no lo da, nunca frena lo que ya se hizo.
+async function nombreSeguro(promo: Parameters<typeof nombreDePromocion>[0], token: string, cache: CacheNombresPromocion): Promise<string | null> {
+  try {
+    return await nombreDePromocion(promo, token, cache);
+  } catch {
+    return null;
+  }
 }
 
 // ---------- Participar / modificar directo (un click + confirmación) ----------
@@ -344,8 +432,18 @@ export async function participarEnPublicacionDirecto(
   itemId: string,
   promotionIdMl: string | null,
   tipoPromocion: string,
-  precioElegido: number | undefined
+  precioElegido: number | undefined,
+  // Promo-D/F: solo «todas» y «maximo» relajan el piso; ausente o cualquier
+  // otro valor = con piso (el servidor nunca confía en la UI para relajar).
+  regla?: string,
+  // Promo-F: obligatorio y válido (1–80) con «maximo»; si no, no participa.
+  maximoPct?: number
 ): Promise<ResultadoParticiparDirecto> {
+  const esMaximo = regla === "maximo";
+  if (esMaximo && !maximoPctValido(maximoPct)) {
+    return { ok: false, estado: "fallida", error: "El máximo de descuento no es válido (entre 1 y 80 %).", accionId: null };
+  }
+  const sinPiso = regla === "todas" || esMaximo;
   const token = await obtenerAccessTokenVigente(empresaId, cuentaMlId);
 
   const [detalle, resultadoPromos] = await Promise.all([leerItemParaPromocionMl(itemId, token), leerPromocionesItemMl(itemId, token)]);
@@ -357,7 +455,14 @@ export async function participarEnPublicacionDirecto(
     return { ok: false, estado: "fallida", error: "Esta promoción ya no está disponible para esta publicación — volver a cargar la lista.", accionId: null };
   }
 
-  const [reglas, piso] = await Promise.all([leerReglasFrescasCuenta(empresaId, cuentaMlId), leerPisoYCostoFresco(empresaId, detalle.skuCodigo)]);
+  const [reglas, piso, reglasAdicionalesCuenta] = await Promise.all([
+    leerReglasFrescasCuenta(empresaId, cuentaMlId),
+    sinPiso ? Promise.resolve({ precioMinimo: null, costo: null }) : leerPisoYCostoFresco(empresaId, detalle.skuCodigo),
+    sinPiso ? Promise.resolve(new Map<string, ReglasAdicionales>()) : leerReglasAdicionalesCuentas(empresaId, [cuentaMlId]),
+  ]);
+  // Tolerancia en compartidas (única excepción al piso): leída fresca de la
+  // cuenta, solo con piso; nunca viene de la petición.
+  const tolerancia = toleranciaDeReglas(reglasAdicionalesCuenta.get(cuentaMlId));
   const item: ItemConPromociones = {
     itemId,
     cuentaMlId,
@@ -369,18 +474,28 @@ export async function participarEnPublicacionDirecto(
     skuVariantesDistintas: detalle.skuVariantesDistintas,
     promociones: [promoReal],
   };
-  const [recalculado] = calcularCandidatosItem(item, reglas, piso.precioMinimo, piso.costo);
-  if (!recalculado) {
+  const [recalculadoMotor] = calcularCandidatosItem(item, reglas, piso.precioMinimo, piso.costo, !sinPiso, tolerancia);
+  if (!recalculadoMotor) {
     return { ok: false, estado: "fallida", error: "No se pudo recalcular esta publicación — probar de nuevo.", accionId: null };
+  }
+  const recalculado = esMaximo ? aplicarTopeMaximo(recalculadoMotor, maximoPct as number) : recalculadoMotor;
+  // Con un precio elegido a mano el tope también manda (nunca solo en la UI).
+  if (esMaximo && precioElegido !== undefined && recalculado.precioOriginal != null && recalculado.precioOriginal > 0) {
+    const pctElegido = ((recalculado.precioOriginal - precioElegido) / recalculado.precioOriginal) * 100;
+    if (pctElegido > (maximoPct as number) + 1e-9) {
+      return { ok: false, estado: "fallida", error: `El descuento a cargo del vendedor (${pctElegido.toFixed(1)} %) supera el máximo de ${maximoPct} %.`, accionId: null };
+    }
   }
 
   const accionSolicitada: AccionEscribible = recalculado.estadoMl === "candidate" ? "participar" : "modificar";
-  const validacion = validarCalculado(recalculado, piso.precioMinimo, reglas, accionSolicitada, precioElegido);
+  const validacion = validarCalculado(recalculado, piso.precioMinimo, reglas, accionSolicitada, precioElegido, !sinPiso, tolerancia);
   if (!validacion.ok) {
     return { ok: false, estado: "fallida", error: validacion.motivo, accionId: null };
   }
 
   const resultado = await escribirPromocionMl(itemId, token, accionSolicitada, recalculado.promotionIdMl, recalculado.tipoPromocion, validacion.deal);
+  // Promo-E: una acción individual es una tanda de 1.
+  const nombrePromocion = await nombreSeguro(promoReal, token, new Map());
 
   const [fila] = await dbComoEmpresa(empresaId, (tx) =>
     tx
@@ -401,7 +516,13 @@ export async function participarEnPublicacionDirecto(
         ejecutadoPor: usuarioId,
         ejecutadoTs: new Date(),
         modoSimulacion: false,
-        resultadoMl: resultado.resultadoMl,
+        resultadoMl: conReglaYOrigen(resultado.resultadoMl, esMaximo ? "maximo" : sinPiso ? "todas" : "manual", "individual", {
+          lote: nuevoLoteBitacora(),
+          maximoPct: esMaximo ? (maximoPct as number) : null,
+          limite: esMaximo ? "tope" : sinPiso ? "ninguno" : "piso",
+          sku: detalle.skuCodigo,
+          nombrePromocion,
+        }),
         error: resultado.error,
       })
       .returning({ id: promocionesAcciones.id })
@@ -418,7 +539,7 @@ export type FilaResumenAplicarRegla = { itemId: string; tituloProducto: string |
 
 export type ResumenAplicarRegla = { revisadas: number; participadas: number; fallidas: number; omitidas: number; filas: FilaResumenAplicarRegla[] };
 
-const TOPE_CONCURRENCIA_APLICAR_REGLA = 4;
+export const TOPE_CONCURRENCIA_APLICAR_REGLA = 4;
 
 // Descuento a cargo del vendedor implícito en el precio que el motor
 // sugiere — "a cargo del vendedor" porque deal_price es lo único que
@@ -429,47 +550,115 @@ function descuentoVendedorPct(c: CandidatoCalculado): number | null {
   return ((c.precioOriginal - c.precioSugerido) / c.precioOriginal) * 100;
 }
 
-// "todas" y "tabla-maestra" son el mismo comportamiento de fondo: el
-// piso de Finanzas (costos_sku) NUNCA se puede apagar en este motor
-// (lib/ml/promociones.ts, calcularCandidatosItem) — ya es la regla
-// real para TODO lo que pasa por acá, sea cual sea el radio-button
-// elegido. "tabla-maestra" existe como opción separada solo para que
-// la persona pueda elegirla explícitamente sin un tope de % adicional
-// (a diferencia de "maximo"), nunca porque el piso se pueda prender o
-// apagar — avisar esto en el texto de la UI en vez de fingir una
-// regla nueva que el motor no tiene.
-function cumpleRegla(c: CandidatoCalculado, regla: ReglaAplicable): boolean {
-  if (!c.cumpleReglas || !c.accionSugerida) return false;
-  if (regla.tipo !== "maximo") return true;
-  const pct = descuentoVendedorPct(c);
-  return pct == null || pct <= regla.maximoPct;
+// Decisión de Mateo: «todas» NO aplica ningún piso (es literalmente
+// todas) — usa el modo sin piso del motor (calcularCandidatosItem con
+// aplicarPiso=false) y el precio que Mercado Libre sugiere; PUEDE
+// vender bajo el costo. «maximo» (Promo-F) tampoco usa el piso: solo el
+// tope de % a cargo del vendedor (aplicarTopeMaximo). Únicamente
+// «tabla-maestra» usa el piso de Finanzas (costos_sku).
+function cumpleRegla(c: CandidatoCalculado): boolean {
+  return c.cumpleReglas && !!c.accionSugerida;
 }
 
-export async function aplicarReglaALote(empresaId: string, usuarioId: string, cuentaId: string | "todas", regla: ReglaAplicable): Promise<ResumenAplicarRegla> {
-  const cuentas = await listarCuentasParaPublicaciones(empresaId, cuentaId);
+// Solo se procesan los itemId de `seleccion` (Promo-A, Refs #571): nunca
+// se lista el catálogo de ML. Una cuenta que no es de la empresa (o está
+// desconectada) no aparece en listarCuentasParaPublicaciones (RLS + filtro)
+// y sus publicaciones quedan «omitidas», jamás se tocan.
+export async function aplicarReglaALote(empresaId: string, usuarioId: string, seleccion: ItemSeleccionado[], regla: ReglaAplicable): Promise<ResumenAplicarRegla> {
+  const cuentasEmpresa = await listarCuentasParaPublicaciones(empresaId, "todas");
+  const gruposPorCuenta = agruparPorCuenta(seleccion);
+  const cuentas = cuentasEmpresa.filter((c) => gruposPorCuenta.has(c.id));
   const resumen: ResumenAplicarRegla = { revisadas: 0, participadas: 0, fallidas: 0, omitidas: 0, filas: [] };
+  for (const [cuentaIdSel, ids] of gruposPorCuenta) {
+    if (cuentasEmpresa.some((c) => c.id === cuentaIdSel)) continue;
+    for (const itemId of ids) {
+      resumen.revisadas += 1;
+      resumen.omitidas += 1;
+      resumen.filas.push({ itemId, tituloProducto: null, tipoPromocion: "", estado: "omitida", error: "La cuenta de esta publicación no está disponible." });
+    }
+  }
+  const aplicarPiso = regla.tipo === "tabla-maestra";
+  // Promo-E: todas las filas de esta ejecución comparten el mismo lote.
+  const lote = nuevoLoteBitacora();
+  const extraLote = (extra: ExtraBitacora = {}): ExtraBitacora => ({
+    lote,
+    maximoPct: regla.tipo === "maximo" ? regla.maximoPct : null,
+    limite: regla.tipo === "todas" ? "ninguno" : regla.tipo === "maximo" ? "tope" : "piso",
+    ...extra,
+  });
+  // Una publicación omitida también queda en la bitácora (estado «rechazada»,
+  // nunca se llamó a Mercado Libre) para que N elegidas = N filas. Si no hay
+  // cuenta válida de la empresa (FK) o falla el insert, solo queda en el resumen.
+  const registrarOmitida = async (cuentaMlId: string, f: { itemId: string; tituloProducto: string | null; tipoPromocion: string; motivo: string; promotionIdMl?: string | null; precioAntes?: number | null; sku?: string | null }) => {
+    try {
+      await dbComoEmpresa(empresaId, (tx) =>
+        tx.insert(promocionesAcciones).values({
+          empresaId,
+          cuentaMlId,
+          itemId: f.itemId,
+          tituloProducto: f.tituloProducto,
+          tipoPromocion: f.tipoPromocion,
+          promotionIdMl: f.promotionIdMl ?? null,
+          accion: "participar",
+          precioAntes: f.precioAntes != null ? String(f.precioAntes) : null,
+          precioDespues: null,
+          estado: "rechazada",
+          aprobadoPor: usuarioId,
+          aprobadoTs: new Date(),
+          ejecutadoPor: usuarioId,
+          ejecutadoTs: new Date(),
+          modoSimulacion: false,
+          resultadoMl: resultadoMlOmitida(regla.tipo, "lote", f.motivo, extraLote({ sku: f.sku ?? null })),
+          error: f.motivo.slice(0, 500),
+        })
+      );
+    } catch {
+      /* la bitácora nunca frena la regla */
+    }
+  };
+  // Las «reglas adicionales» (texto libre) SOLO aplican a «tabla-maestra»:
+  // nunca a «todas» (sin piso, decisión de Mateo), «maximo» ni «salir-todas».
+  const usaReglasAdicionales = regla.tipo === "tabla-maestra";
 
   for (const cuenta of cuentas) {
     let token: string;
     try {
       token = await obtenerAccessTokenVigente(empresaId, cuenta.id);
     } catch {
+      for (const itemId of gruposPorCuenta.get(cuenta.id) ?? []) {
+        resumen.revisadas += 1;
+        resumen.omitidas += 1;
+        const motivo = "No se pudo usar la cuenta de Mercado Libre (reconectarla).";
+        resumen.filas.push({ itemId, tituloProducto: null, tipoPromocion: "", estado: "omitida", error: motivo });
+        await registrarOmitida(cuenta.id, { itemId, tituloProducto: null, tipoPromocion: "", motivo });
+      }
       continue;
     }
     const reglasCuenta = await leerReglasFrescasCuenta(empresaId, cuenta.id);
+    const reglasAdicionales = usaReglasAdicionales ? (await leerReglasAdicionalesCuentas(empresaId, [cuenta.id])).get(cuenta.id) ?? null : null;
+    const cacheNombres: CacheNombresPromocion = new Map();
 
-    let offset = 0;
-    while (true) {
-      const pagina = await conReintento429Lectura(() => listarItemsActivosMl(cuenta.cuentaIdExterna, token, offset, TAMANO_LOTE_ML));
-      if (pagina.ids.length === 0) break;
+    const idsCuenta = gruposPorCuenta.get(cuenta.id) ?? [];
+    for (let desde = 0; desde < idsCuenta.length; desde += TAMANO_LOTE_ML) {
+      const pagina = { ids: idsCuenta.slice(desde, desde + TAMANO_LOTE_ML) };
 
       const candidatosPorItem = await conConcurrenciaLimitada(pagina.ids, TOPE_CONCURRENCIA_APLICAR_REGLA, async (itemId) => {
         const [detalle, resultadoPromos] = await Promise.all([
           conReintento429Lectura(() => leerItemParaPromocionMl(itemId, token)),
           conReintento429Lectura(() => leerPromocionesItemMl(itemId, token)),
         ]);
-        if (!detalle || resultadoPromos.estado !== "ok" || resultadoPromos.promociones.length === 0) return [];
-        const { precioMinimo, costo } = await leerPisoYCostoFresco(empresaId, detalle.skuCodigo);
+        // Una publicación elegida a mano nunca desaparece en silencio: si no se
+        // pudo leer o no tiene promociones, queda en el resumen con el motivo.
+        if (!detalle || resultadoPromos.estado !== "ok" || resultadoPromos.promociones.length === 0) {
+          resumen.revisadas += 1;
+          resumen.omitidas += 1;
+          const motivo = !detalle || resultadoPromos.estado !== "ok" ? "No se pudo leer la publicación en Mercado Libre." : "No tiene promociones disponibles.";
+          resumen.filas.push({ itemId, tituloProducto: detalle?.title ?? null, tipoPromocion: "", estado: "omitida", error: motivo });
+          await registrarOmitida(cuenta.id, { itemId, tituloProducto: detalle?.title ?? null, tipoPromocion: "", motivo, sku: detalle?.skuCodigo ?? null });
+          return [];
+        }
+        // «todas»: no se lee ni se exige el piso (costos_sku).
+        const { precioMinimo, costo } = aplicarPiso ? await leerPisoYCostoFresco(empresaId, detalle.skuCodigo) : { precioMinimo: null, costo: null };
         const item: ItemConPromociones = {
           itemId,
           cuentaMlId: cuenta.id,
@@ -481,23 +670,76 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, cu
           skuVariantesDistintas: detalle.skuVariantesDistintas,
           promociones: resultadoPromos.promociones,
         };
-        return calcularCandidatosItem(item, reglasCuenta, precioMinimo, costo).map((c) => ({ c, precioMinimo }));
+        const calculadosMotor = calcularCandidatosItem(item, reglasCuenta, precioMinimo, costo, aplicarPiso, toleranciaDeReglas(reglasAdicionales));
+        const calculados = regla.tipo === "maximo" ? calculadosMotor.map((c) => aplicarTopeMaximo(c, regla.maximoPct)) : calculadosMotor;
+        const resultado: { c: CandidatoCalculado; precioMinimo: number | null; evaluacion: EvaluacionReglasAdicionales | null; promo: (typeof resultadoPromos.promociones)[number] }[] = [];
+        for (let i = 0; i < calculados.length; i++) {
+          const c = calculados[i];
+          const evaluacion = reglasAdicionales && c.cumpleReglas && c.accionSugerida ? await evaluarCandidatoConReglas(c, resultadoPromos.promociones[i], reglasAdicionales, token, cacheNombres, cuenta.siteId) : null;
+          resultado.push({ c, precioMinimo, evaluacion, promo: resultadoPromos.promociones[i] });
+        }
+        return resultado;
       });
 
-      const porAplicar = candidatosPorItem.flat().filter(({ c }) => {
+      const porAplicar: typeof candidatosPorItem[number] = [];
+      for (const entrada of candidatosPorItem.flat()) {
+        const { c, evaluacion } = entrada;
         resumen.revisadas += 1;
-        return cumpleRegla(c, regla);
-      });
+        const omitir = async (motivo: string) => {
+          resumen.omitidas += 1;
+          resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: motivo });
+          await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+        };
+        if (evaluacion?.excluida) {
+          await omitir(evaluacion.motivoVisible ?? "Excluida por una regla adicional.");
+          continue;
+        }
+        // Sin piso, una candidata que el motor frena (ej. ML no dio
+        // precio sugerido, o es compartida sin habilitar) queda visible
+        // en el resumen con su motivo, nunca omitida en silencio.
+        if (!aplicarPiso && c.estadoMl === "candidate" && !c.tieneVariantes && !c.soloEnMl && !c.cumpleReglas && c.motivoRevisarManual) {
+          await omitir(c.motivoRevisarManual);
+          continue;
+        }
+        if (cumpleRegla(c)) {
+          porAplicar.push(entrada);
+          continue;
+        }
+        // Promo-E: lo que la regla descarta también queda en la bitácora (100 = 100),
+        // sin tocar el resumen que ya ve la persona (omitir() sí lo suma).
+        const motivoRegla = c.motivoRevisarManual ?? "No cumple las reglas para participar automáticamente.";
+        await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo: motivoRegla, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+      }
 
-      await conConcurrenciaLimitada(porAplicar, TOPE_CONCURRENCIA_APLICAR_REGLA, async ({ c, precioMinimo }) => {
+      await conConcurrenciaLimitada(porAplicar, TOPE_CONCURRENCIA_APLICAR_REGLA, async ({ c: cMotor, precioMinimo, evaluacion, promo }) => {
+        // Una regla adicional solo puede SUBIR el precio (menos descuento):
+        // el precio final ya es max(regla, piso) — ver promocionesReglasAplicar.ts
+        // — y validarCalculado vuelve a exigir deal >= piso antes de escribir.
+        const precioConRegla = evaluacion?.precioFinal ?? null;
+        const c: CandidatoCalculado = precioConRegla != null && precioConRegla !== cMotor.precioSugerido ? { ...cMotor, precioSugerido: precioConRegla } : cMotor;
+        if (c !== cMotor) {
+          const fueraDeRango = descuentoFueraDeRangoPriceDiscount(c.tipoPromocion, c.precioOriginal, precioConRegla as number);
+          if (fueraDeRango) {
+            const motivo = `${evaluacion?.motivoVisible ?? "Regla adicional"} — ${fueraDeRango}`;
+            resumen.omitidas += 1;
+            resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: motivo });
+            await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+            return;
+          }
+          // Ya participa a un precio igual o más alto que el que dejaría la regla: nada que modificar.
+          if (cMotor.accionSugerida === "modificar" && c.precioActual != null && (precioConRegla as number) >= c.precioActual) return;
+        }
         const accionSolicitada: AccionEscribible = c.accionSugerida === "modificar" ? "modificar" : "participar";
-        const validacion = validarCalculado(c, precioMinimo, reglasCuenta, accionSolicitada);
+        const validacion = validarCalculado(c, precioMinimo, reglasCuenta, accionSolicitada, undefined, aplicarPiso, toleranciaDeReglas(reglasAdicionales));
         if (!validacion.ok) {
           resumen.omitidas += 1;
           resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: validacion.motivo });
+          await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo: validacion.motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
           return;
         }
         const resultado = await escribirPromocionMl(c.itemId, token, accionSolicitada, c.promotionIdMl, c.tipoPromocion, validacion.deal);
+        // Sin reglas adicionales no se consulta ML por el nombre: solo el que ya vino en la promoción.
+        const nombrePromocion = usaReglasAdicionales ? await nombreSeguro(promo, token, cacheNombres) : typeof promo.name === "string" ? promo.name : null;
         await dbComoEmpresa(empresaId, (tx) =>
           tx.insert(promocionesAcciones).values({
             empresaId,
@@ -515,7 +757,7 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, cu
             ejecutadoPor: usuarioId,
             ejecutadoTs: new Date(),
             modoSimulacion: false,
-            resultadoMl: resultado.resultadoMl,
+            resultadoMl: conReglaYOrigen(resultado.resultadoMl, regla.tipo, "lote", extraLote({ sku: c.skuCodigo, nombrePromocion })),
             error: resultado.error,
           })
         );
@@ -524,8 +766,6 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, cu
         resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: resultado.estado, error: resultado.error });
       });
 
-      offset += pagina.ids.length;
-      if (pagina.ids.length < TAMANO_LOTE_ML || offset >= pagina.totalCatalogo) break;
     }
   }
 

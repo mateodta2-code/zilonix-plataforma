@@ -153,6 +153,9 @@ describe("middleware — coincidencia de rutas tras @clerk/nextjs 6.39.8 (CVE-20
       const respuesta = await middleware(auth, req);
       if (redirectToSignIn.mock.calls.length > 0) return "bloqueada";
       if (respuesta && respuesta.status >= 400) return "bloqueada";
+      // /superadmin tiene su login aparte: sin sesión redirige ahí, no a redirectToSignIn.
+      // Igual /bodega y /domiciliario: cada uno con su login.
+      if (/\/(superadmin|bodega|domiciliario)\/iniciar-sesion/.test(respuesta?.headers.get("location") ?? "")) return "bloqueada";
       return "pasa";
     } catch (error) {
       // No solo new NextRequest(...) puede tirar esto: el matcher
@@ -203,6 +206,9 @@ describe("middleware — coincidencia de rutas tras @clerk/nextjs 6.39.8 (CVE-20
       "/cuenta",
       "/crear-empresa",
       "/superadmin",
+      "/bodega",
+      "/bodega/personas",
+      "/domiciliario",
       "/api/ml/conectar",
       "/api/ml/despachos/etiquetas",
       "/PANEL",
@@ -240,6 +246,91 @@ describe("middleware — coincidencia de rutas tras @clerk/nextjs 6.39.8 (CVE-20
     const maquina = ["/api/ml/webhooks", "/api/ml/trabajador", "/api/ml/callback"];
     for (const ruta of maquina) {
       expect(await decidir(ruta), ruta).toBe("pasa");
+    }
+  });
+});
+
+describe("middleware — redirecciones de /superadmin con la base pública", () => {
+  const envOriginal = { ...process.env };
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...envOriginal, RAILWAY_PUBLIC_DOMAIN: "staging.zilonix.test" };
+    delete process.env.APP_URL;
+    delete process.env.PUBLIC_APP_URL;
+    delete process.env.NEXT_PUBLIC_APP_URL;
+  });
+  afterEach(() => {
+    process.env = { ...envOriginal };
+  });
+
+  it("sin sesión, /superadmin redirige al login en el dominio público aunque req.url sea localhost:8080", async () => {
+    const middleware = await cargarMiddleware();
+    const { auth } = authFalso(null);
+    const res = await middleware(auth, peticion("http://localhost:8080/superadmin"));
+    expect(res?.headers.get("location")).toBe("https://staging.zilonix.test/superadmin/iniciar-sesion");
+  });
+});
+
+describe("middleware — /bodega y /domiciliario cerrados por defecto, con login propio", () => {
+  const envOriginal = { ...process.env };
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...envOriginal, RAILWAY_PUBLIC_DOMAIN: "staging.zilonix.test", BODEGA_URL_ACTIVA: "true" };
+    delete process.env.APP_URL;
+    delete process.env.PUBLIC_APP_URL;
+    delete process.env.NEXT_PUBLIC_APP_URL;
+  });
+  afterEach(() => {
+    process.env = { ...envOriginal };
+  });
+
+  it.each([
+    ["/bodega", "/bodega/iniciar-sesion"],
+    ["/bodega/personas", "/bodega/iniciar-sesion"],
+    ["/domiciliario", "/domiciliario/iniciar-sesion"],
+  ])("sin sesión, %s redirige a su login en el dominio público (nunca req.url ni /sign-in)", async (ruta, login) => {
+    const middleware = await cargarMiddleware();
+    const { auth, redirectToSignIn } = authFalso(null);
+    const res = await middleware(auth, peticion(`http://localhost:8080${ruta}`));
+    expect(res?.headers.get("location")).toBe(`https://staging.zilonix.test${login}`);
+    expect(redirectToSignIn).not.toHaveBeenCalled();
+  });
+
+  it("los logins y la invitación son públicos", async () => {
+    const middleware = await cargarMiddleware();
+    for (const ruta of ["/bodega/iniciar-sesion", "/domiciliario/iniciar-sesion/factor-uno", "/invitacion-bodega/un-token"]) {
+      const { auth, redirectToSignIn } = authFalso(null);
+      const res = await middleware(auth, peticion(`https://staging.zilonix.test${ruta}`));
+      expect(res?.status ?? 200, ruta).not.toBe(307);
+      expect(redirectToSignIn, ruta).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("middleware — la URL de bodega está inactiva salvo BODEGA_URL_ACTIVA=true", () => {
+  const envOriginal = { ...process.env };
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...envOriginal, RAILWAY_PUBLIC_DOMAIN: "staging.zilonix.test" };
+    delete process.env.BODEGA_URL_ACTIVA;
+  });
+  afterEach(() => {
+    process.env = { ...envOriginal };
+  });
+
+  it.each(["/bodega", "/bodega/personas", "/bodega/iniciar-sesion", "/invitacion-bodega/un-token"])("%s responde 404", async (ruta) => {
+    const middleware = await cargarMiddleware();
+    const { auth } = authFalso(null);
+    const res = await middleware(auth, peticion(`https://staging.zilonix.test${ruta}`));
+    expect(res?.status).toBe(404);
+  });
+
+  it("no toca /bodegas del panel ni /domiciliario", async () => {
+    const middleware = await cargarMiddleware();
+    for (const ruta of ["/panel/bodegas", "/domiciliario/iniciar-sesion"]) {
+      const { auth } = authFalso(null);
+      const res = await middleware(auth, peticion(`https://staging.zilonix.test${ruta}`));
+      expect(res?.status, ruta).not.toBe(404);
     }
   });
 });

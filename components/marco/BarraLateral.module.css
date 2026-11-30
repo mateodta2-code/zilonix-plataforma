@@ -49,6 +49,16 @@
   padding: 8px 0;
 }
 
+/* Tipo de panel ("Superadmin", "Bodega"…) bajo el logo. Misma
+   etiqueta plateada de los encabezados de grupo (zx-etiqueta). */
+.tipoPanel {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .barra[data-colapsada="true"] .logo {
   padding: 8px 0;
 }
@@ -59,6 +69,20 @@
   display: block;
   /* El mínimo digital es 260px de ancho: el flex no puede encogerlo. */
   flex-shrink: 0;
+}
+
+/* Issue #525: en claro se muestra la variante grafito→plata (SVG propio);
+   el oscuro queda idéntico. Nunca un filtro CSS: aplastaba el degradado. */
+.logoCompletoClaro {
+  display: none;
+}
+
+:root[data-tema="claro"] .logoCompleto {
+  display: none;
+}
+
+:root[data-tema="claro"] .logoCompletoClaro {
+  display: block;
 }
 
 .iconoColapsado {
@@ -77,7 +101,8 @@
    <img> sigue en el DOM por si hace falta más adelante, nunca se
    borra el archivo). Nunca un filtro CSS sobre la plata, eso sería
    recolorear el archivo oficial. */
-.barra[data-colapsada="true"] .logoCompleto {
+.barra[data-colapsada="true"] .logoCompleto,
+:root[data-tema="claro"] .barra[data-colapsada="true"] .logoCompletoClaro {
   display: none;
 }
 
@@ -294,7 +319,8 @@ html .item {
   }
 
   .etiquetaItem,
-  .etiquetaGrupo {
+  .etiquetaGrupo,
+  .tipoPanel {
     display: none;
   }
 
@@ -315,11 +341,277 @@ html .item {
     padding: 8px 0;
   }
 
-  .logoCompleto {
+  .logoCompleto,
+  :root[data-tema="claro"] .logoCompletoClaro {
     display: none;
   }
 
   .iconoColapsado[data-variante="plata"] {
     display: block;
+  }
+}
+
+/* Módulo con secciones (Productos, pedido de Franky 15-nov): el ítem
+   se despliega en una lista debajo en vez de pestañas arriba de cada
+   pantalla. En pantalla angosta (≤860px, solo íconos) no hay lugar
+   para la lista: se muestra el link directo (.soloAngosto) y se
+   esconden el botón y la lista (.soloAncho). Por CSS, igual que el
+   resto de esta barra: nunca una condición de JS que no sabe el ancho
+   real. */
+.conHijos {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.soloAngosto {
+  display: none !important;
+}
+
+html .botonDesplegar {
+  width: 100%;
+  border: 0;
+  border-left: 3px solid transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.flecha {
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.flecha[data-abierto="true"] {
+  transform: rotate(180deg);
+}
+
+.subitems {
+  list-style: none;
+  margin: 0 0 4px 0;
+  padding: 0 0 0 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+html .subitem {
+  display: block;
+  padding: 6px 10px;
+  border-radius: var(--radio-boton);
+  border-left: 2px solid transparent;
+  color: var(--icono);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: var(--transicion-color);
+}
+
+:root[data-tema="claro"] .grupo:first-of-type .subitem {
+  color: var(--icono-hover-zona-oscura);
+}
+
+.subitem:hover {
+  background: var(--superficie-2);
+  color: var(--icono-hover);
+  border-left-color: var(--azul-metal-3);
+}
+
+:root[data-tema="claro"] .grupo:first-of-type .subitem:hover {
+  background: var(--acento-suave-zona-oscura);
+  color: var(--texto-zona-oscura);
+}
+
+.subitem:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: -2px;
+}
+
+.subitem[data-activo="true"],
+.subitem[data-activo="true"]:hover {
+  background: linear-gradient(90deg, var(--acento-suave), transparent 78%);
+  border-left-color: var(--acento);
+  color: var(--icono-activo);
+  font-weight: 600;
+}
+
+:root[data-tema="claro"] .grupo:first-of-type .subitem[data-activo="true"],
+:root[data-tema="claro"] .grupo:first-of-type .subitem[data-activo="true"]:hover {
+  color: var(--icono-activo-zona-oscura);
+}
+
+@media (max-width: 860px) {
+  .soloAngosto {
+    display: flex !important;
+  }
+
+  .soloAncho {
+    display: none !important;
+  }
+}
+
+/* Tema claro, por POSICIÓN (16-nov): BarraLateral.tsx marca cada ítem
+   con data-zona según dónde cae de verdad sobre el degradado (negro
+   arriba, blanco abajo). Reemplaza la aproximación por grupo de arriba,
+   que dejaba texto claro sobre blanco cuando el grupo principal bajaba
+   a la zona clara (pantalla baja, muchos módulos). Van al final para
+   ganarle a esas reglas con la misma especificidad. */
+:root[data-tema="claro"] .nav .item[data-zona="oscura"],
+:root[data-tema="claro"] .nav .subitem[data-zona="oscura"] {
+  color: var(--icono-hover-zona-oscura);
+}
+
+:root[data-tema="claro"] .nav .etiquetaGrupo[data-zona="oscura"] {
+  color: var(--texto-suave-zona-oscura);
+}
+
+:root[data-tema="claro"] .nav .item[data-zona="oscura"]:hover,
+:root[data-tema="claro"] .nav .subitem[data-zona="oscura"]:hover {
+  background: var(--acento-suave-zona-oscura);
+  color: var(--texto-zona-oscura);
+}
+
+:root[data-tema="claro"] .nav .item[data-zona="oscura"][data-activo="true"],
+:root[data-tema="claro"] .nav .subitem[data-zona="oscura"][data-activo="true"] {
+  color: var(--icono-activo-zona-oscura);
+}
+
+:root[data-tema="claro"] .nav .item[data-zona="clara"],
+:root[data-tema="claro"] .nav .subitem[data-zona="clara"],
+:root[data-tema="claro"] .nav .etiquetaGrupo[data-zona="clara"] {
+  color: var(--texto);
+}
+
+:root[data-tema="claro"] .nav .item[data-zona="clara"]:hover,
+:root[data-tema="claro"] .nav .subitem[data-zona="clara"]:hover {
+  background: var(--superficie-2);
+  color: var(--icono-hover);
+}
+
+:root[data-tema="claro"] .nav .item[data-zona="clara"][data-activo="true"],
+:root[data-tema="claro"] .nav .subitem[data-zona="clara"][data-activo="true"] {
+  color: var(--icono-activo);
+}
+
+
+/* ---------------------------------------------------------------------
+   Celular (28-nov, ≤640px): la barra sale del flujo y es un menú que se
+   desliza desde la izquierda con los nombres completos; lo abre ☰ en
+   BarraSuperior y se cierra con ✕, tocando afuera, con Escape o al
+   elegir una sección. El contenido usa todo el ancho. Mismo fondo que
+   body::before (--fondo-app, fijo al viewport y del mismo alto): así el
+   cálculo de data-zona de cada ítem sigue siendo correcto en tema claro.
+   Va al final para ganarle a las reglas de ≤860px (barra de íconos).
+   --------------------------------------------------------------------- */
+.fondoMovil,
+.cerrarMovil {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .barra {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 60;
+    width: min(300px, 86vw);
+    height: 100dvh;
+    padding: 18px 14px 16px;
+    background-color: var(--fondo);
+    background-image: var(--fondo-app);
+    background-repeat: no-repeat;
+    background-size: 100vw 100dvh;
+    background-position: 0 0;
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    box-shadow: none;
+  }
+
+  .barra[data-abierta-movil="true"] {
+    transform: none;
+    box-shadow: 8px 0 32px rgba(0, 0, 0, 0.45);
+  }
+
+  .fondoMovil {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+  }
+
+  .cerrarMovil {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radio-boton);
+    border: 1px solid var(--borde);
+    background: var(--superficie-2);
+    color: var(--icono);
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  /* Nombres completos otra vez (≤860px los escondía para la barra de íconos). */
+  .etiquetaItem,
+  .etiquetaGrupo,
+  .tipoPanel,
+  .etiquetaCuadrado {
+    display: block;
+  }
+
+  .piePrincipal {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  /* Logo completo en el menú, más chico para el ancho del celular. */
+  .logo {
+    padding: 4px 40px 8px 0;
+  }
+
+  .logoCompleto {
+    display: block;
+    width: 190px;
+  }
+
+  :root[data-tema="claro"] .logoCompleto {
+    display: none;
+  }
+
+  :root[data-tema="claro"] .logoCompletoClaro {
+    display: block;
+    width: 190px;
+  }
+
+  .iconoColapsado[data-variante="plata"],
+  .iconoColapsado[data-variante="oscuro"] {
+    display: none;
+  }
+
+  /* Módulos con secciones (Productos): en el menú sí cabe la lista. */
+  .soloAngosto {
+    display: none !important;
+  }
+
+  html .botonDesplegar.soloAncho {
+    display: flex !important;
+  }
+
+  .subitems.soloAncho {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  .barra {
+    transition: none;
   }
 }

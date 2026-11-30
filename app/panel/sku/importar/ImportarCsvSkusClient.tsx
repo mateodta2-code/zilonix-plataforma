@@ -3,19 +3,23 @@
 import { useState } from "react";
 import Link from "next/link";
 import { confirmarImportacionAction, previsualizarImportacionAction, type EstadoImportacion } from "./actions";
+import { BarraCarga } from "@/components/marco/BarraCarga";
 import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Chip } from "@/components/marco/Chip";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import styles from "./page.module.css";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 export function ImportarCsvSkusClient() {
   const [estado, setEstado] = useState<EstadoImportacion>({ paso: "inicial" });
   const [cargando, setCargando] = useState(false);
+  const [importando, setImportando] = useState(false);
 
   async function alSubirArchivo(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const formData = new FormData(evento.currentTarget);
+    setImportando(false);
     setCargando(true);
     try {
       setEstado(await previsualizarImportacionAction(formData));
@@ -28,6 +32,7 @@ export function ImportarCsvSkusClient() {
     if (estado.paso !== "revisar") return;
     const formData = new FormData();
     formData.set("csvTexto", estado.csvTexto);
+    setImportando(true);
     setCargando(true);
     try {
       setEstado(await confirmarImportacionAction(formData));
@@ -41,7 +46,7 @@ export function ImportarCsvSkusClient() {
   }
 
   if (estado.paso === "confirmado") {
-    const { creados, actualizados, sinCambios, omitidosPorError } = estado.resultado;
+    const { creados, actualizados, sinCambios, omitidosPorError, stockCargado, unidadesCargadas } = estado.resultado;
     return (
       <div className={styles.resultadoFinal}>
         <p className={styles.resumenFinal}>
@@ -49,6 +54,11 @@ export function ImportarCsvSkusClient() {
           {sinCambios > 0 && (
             <>
               , <strong>{sinCambios}</strong> sin cambios (ya existían y la fila no traía nombre)
+            </>
+          )}
+          {stockCargado > 0 && (
+            <>
+              , <strong>{stockCargado}</strong> SKU con stock inicial ({unidadesCargadas} unidades)
             </>
           )}
           {omitidosPorError > 0 && (
@@ -62,7 +72,7 @@ export function ImportarCsvSkusClient() {
           <Boton type="button" onClick={volverAlInicio}>
             Importar otro archivo
           </Boton>
-          <BotonLink href="/panel/sku" variante="secundario">
+          <BotonLink href="/panel/sku" variante="primario">
             Ver SKU
           </BotonLink>
         </div>
@@ -83,20 +93,20 @@ export function ImportarCsvSkusClient() {
         {filas.length > 0 && (
           <>
             <p className={styles.notaStock}>
-              La cantidad inicial y la bodega se muestran tal cual vienen en el archivo, pero todavía no se guardan en ningún lado — el
-              movimiento de stock de la importación queda pendiente de Z-ML-06 (issue #57).
+              La cantidad inicial se guarda como entrada en la bodega indicada (o en la principal si viene vacía), solo para los SKU
+              nuevos.
             </p>
             <Tabla encabezados={["SKU", "Nombre", "Bodega", "Cantidad inicial", "Estado"]}>
               {filas.map((fila) => (
                 <FilaTabla key={fila.sku}>
                   <CeldaTabla>
-                    <strong>{fila.sku}</strong>
+                    <strong><SkuCopiable sku={fila.sku} /></strong>
                   </CeldaTabla>
                   <CeldaTabla>{fila.nombre ?? <span className={styles.vacioCelda}>— (usa el código)</span>}</CeldaTabla>
-                  <CeldaTabla>{fila.bodega ?? "—"}</CeldaTabla>
+                  <CeldaTabla>{fila.bodegaResuelta ?? "—"}</CeldaTabla>
                   <CeldaTabla>{fila.cantidadInicial}</CeldaTabla>
                   <CeldaTabla>
-                    {fila.yaExiste ? <Chip estado="aviso">Ya existe</Chip> : <Chip estado="exito">Nuevo</Chip>}
+                    {fila.yaExiste ? <Chip estado="aviso">Ya existe · sin stock</Chip> : <Chip estado="exito">Nuevo</Chip>}
                   </CeldaTabla>
                 </FilaTabla>
               ))}
@@ -119,6 +129,12 @@ export function ImportarCsvSkusClient() {
           </>
         )}
 
+        <BarraCarga
+        estado={cargando ? "cargando" : "inactiva"}
+        titulo={importando ? "Importando SKUs…" : "Revisando el archivo…"}
+        avance={null}
+        sticky={false}
+      />
         {filas.length === 0 ? (
           <EstadoVacio>El archivo no tiene ninguna fila válida para importar.</EstadoVacio>
         ) : (
@@ -146,6 +162,12 @@ export function ImportarCsvSkusClient() {
         Columnas: <code>sku</code> y <code>cantidad_inicial</code> (obligatorias), <code>nombre</code> y <code>bodega</code> (opcionales). Hasta
         5 MB y 20.000 filas.
       </p>
+      <BarraCarga
+        estado={cargando ? "cargando" : "inactiva"}
+        titulo={importando ? "Importando SKUs…" : "Revisando el archivo…"}
+        avance={null}
+        sticky={false}
+      />
       <Boton type="submit" disabled={cargando}>
         {cargando ? "Revisando…" : "Ver vista previa"}
       </Boton>

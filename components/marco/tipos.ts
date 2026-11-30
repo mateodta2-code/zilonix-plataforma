@@ -7,10 +7,13 @@ export type ClaveIcono =
   | "inicio"
   | "pedidos"
   | "despachos"
+  | "preguntas"
   | "sku"
+  | "productos"
   | "inventario"
   | "bodegas"
   | "investigacion"
+  | "optimizacion"
   | "publicar"
   | "finanzas"
   | "publicidad"
@@ -23,9 +26,14 @@ export type ClaveIcono =
   | "soporte"
   | "foro"
   | "conectarMl"
+  | "conectarIa"
   | "avisosMl"
   | "cuenta"
-  | "crearEmpresa";
+  | "crearEmpresa"
+  | "empresas"
+  | "metricas"
+  | "auditoria"
+  | "equipoAdmin";
 
 // "activa" no es un campo acá: el layout de servidor que construye
 // estos ítems no conoce la ruta real (se repiten en todas las
@@ -37,7 +45,16 @@ export type ItemNav = {
   icono: ClaveIcono;
   deshabilitada?: boolean;
   titulo?: string;
+  // Un módulo que agrupa varias pantallas (Productos) se despliega en
+  // el menú con estas secciones. Con barra contraída o pantalla
+  // angosta no hay lugar para la lista: el ítem lleva a `href`.
+  hijos?: SubitemNav[];
 };
+
+// otrasRutas: pantallas sin ítem propio en el menú que cuelgan de esta
+// sección (Conciliación Falabella dentro de Por cobrar) — estando en
+// ellas, la sección queda marcada y el módulo abierto.
+export type SubitemNav = { etiqueta: string; href: string; otrasRutas?: string[] };
 
 export type GrupoNav = {
   // Sin etiqueta = grupo principal, sin encabezado. Con etiqueta

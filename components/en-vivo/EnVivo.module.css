@@ -1,0 +1,425 @@
+/* Inicio «En vivo» (29-nov) — mismo lenguaje que Tarjeta
+   (components/marco/Tarjeta.module.css): superficie oscura en los dos
+   temas, borde plata con degradado y tokens de «zona oscura» adentro. */
+.bloque {
+  position: relative;
+  isolation: isolate;
+  margin-bottom: 20px;
+  padding: 20px;
+  border: 1px solid transparent;
+  border-radius: var(--radio-tarjeta);
+  background:
+    radial-gradient(420px 220px at 0% 0%, var(--acento-resplandor-zona-oscura), transparent 70%) padding-box,
+    var(--tarjeta-fondo-capa) padding-box,
+    var(--degradado-plata-borde) border-box;
+  color: var(--texto-zona-oscura);
+  overflow: hidden;
+}
+
+.encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--plata-etiqueta-zona-oscura);
+}
+
+/* Punto que late: «está en vivo». Gris si el último refresco falló. */
+.punto,
+.puntoApagado {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--kpi-exito-texto);
+}
+
+.punto {
+  animation: latido 1.6s ease-in-out infinite;
+}
+
+.puntoApagado {
+  background: var(--texto-suave-zona-oscura);
+}
+
+@keyframes latido {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--kpi-exito-texto) 60%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+.cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 24px;
+}
+
+.etiqueta {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--plata-etiqueta-zona-oscura);
+}
+
+.contador {
+  margin: 0;
+  font-family: var(--fuente-titulos);
+  font-weight: 800;
+  font-size: clamp(36px, 6vw, 64px);
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  background: var(--degradado-plata-texto-zona-oscura);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.datos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.datos strong {
+  color: var(--texto-zona-oscura);
+}
+
+.sube {
+  color: var(--kpi-exito-texto);
+}
+
+.baja {
+  color: var(--kpi-peligro-texto);
+}
+
+.meta {
+  margin-top: 16px;
+}
+
+.metaFila {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.metaFila strong {
+  color: var(--texto-zona-oscura);
+}
+
+.barra {
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--superficie-2-zona-oscura);
+  overflow: hidden;
+}
+
+.barraRelleno {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--acento-zona-oscura), var(--kpi-exito-texto));
+  transition: width 1.2s ease;
+}
+
+.metaVacia {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.metaAcciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.metaInput {
+  width: 150px;
+  height: var(--alto-control);
+  padding: 0 10px;
+  border-radius: var(--radio-boton);
+  border: 1px solid var(--borde-zona-oscura);
+  background: var(--superficie-2-zona-oscura);
+  color: var(--texto-zona-oscura);
+  font-size: 14px;
+}
+
+.aviso {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+/* Gráfica por hora: barra de hoy encima de la sombra de ayer. */
+.grafica {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 72px;
+  margin-top: 18px;
+}
+
+.columna {
+  position: relative;
+  flex: 1;
+  height: 100%;
+}
+
+.barraAyer,
+.barraHoy {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-radius: 3px 3px 0 0;
+  transition: height 1.2s ease;
+}
+
+.barraAyer {
+  background: var(--borde-zona-oscura);
+  opacity: 0.6;
+}
+
+.barraHoy {
+  background: var(--acento-zona-oscura);
+}
+
+.barraAhora {
+  background: var(--kpi-exito-texto);
+}
+
+.graficaEje {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.lista {
+  min-width: 0;
+}
+
+.vacio {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.ventas {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.venta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radio-boton);
+  background: var(--superficie-2-zona-oscura);
+  transition: background 0.6s ease, box-shadow 0.6s ease;
+}
+
+/* La venta que acaba de entrar brilla unos segundos. */
+.ventaNueva {
+  animation: entra 0.6s ease-out;
+  box-shadow: 0 0 0 1px var(--kpi-exito-texto), 0 0 18px color-mix(in srgb, var(--kpi-exito-texto) 35%, transparent);
+}
+
+@keyframes entra {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.foto,
+.fotoVacia {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--fondo-foto);
+}
+
+.fotoVacia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.ventaTexto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.ventaTitulo {
+  font-size: 13.5px;
+  color: var(--texto-zona-oscura);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ventaDetalle {
+  font-size: 11.5px;
+  color: var(--texto-suave-zona-oscura);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ventaMonto {
+  flex-shrink: 0;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--texto-zona-oscura);
+}
+
+/* Celebración al cruzar la meta: la cifra enorme encima del bloque. */
+.celebracion {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--kpi-exito-texto) 22%, transparent), color-mix(in srgb, black 55%, transparent));
+  animation: aparece 0.5s ease-out;
+  pointer-events: none;
+}
+
+.celebracionTexto {
+  font-size: clamp(18px, 3vw, 28px);
+  font-weight: 700;
+  color: var(--texto-zona-oscura);
+}
+
+.celebracionMonto {
+  font-family: var(--fuente-titulos);
+  font-weight: 800;
+  font-size: clamp(48px, 9vw, 110px);
+  line-height: 1;
+  color: var(--texto-zona-oscura);
+  text-shadow: 0 0 30px var(--kpi-exito-texto);
+  animation: late 1.2s ease-in-out infinite;
+}
+
+@keyframes aparece {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes late {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+/* Modo TV: el bloque ocupa toda la pantalla, sin menú, todo más grande. */
+.tv {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  margin: 0;
+  border-radius: 0;
+  padding: clamp(20px, 3vw, 48px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.tv .cuerpo {
+  flex: 1;
+  align-items: center;
+}
+
+.tv .contador {
+  font-size: clamp(64px, 11vw, 160px);
+}
+
+.tv .datos {
+  font-size: clamp(16px, 1.8vw, 24px);
+}
+
+.tv .grafica {
+  height: clamp(100px, 18vh, 200px);
+}
+
+.tv .ventaTitulo,
+.tv .ventaMonto {
+  font-size: clamp(15px, 1.5vw, 20px);
+}
+
+.tv .foto,
+.tv .fotoVacia {
+  width: 52px;
+  height: 52px;
+}
+
+@media (max-width: 860px) {
+  .cuerpo {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .punto,
+  .ventaNueva,
+  .celebracion,
+  .celebracionMonto {
+    animation: none;
+  }
+}

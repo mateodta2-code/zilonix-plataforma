@@ -1,0 +1,64 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Boton } from "@/components/marco/Boton";
+import { Tarjeta } from "@/components/marco/Tarjeta";
+import { enviarAConvenioAction } from "./actions";
+import styles from "./page.module.css";
+
+// Convenios — «Enviar a la bodega de un convenio» y el estado que sigue.
+// La dueña de la bodega ve el pedido con SKU, cantidades y precio.
+export function EnviarAConvenio({
+  pedidoIdExterno,
+  puedeModificar,
+  convenios,
+  estado,
+}: {
+  pedidoIdExterno: string;
+  puedeModificar: boolean;
+  convenios: { id: string; etiqueta: string }[];
+  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null } | null;
+}) {
+  const router = useRouter();
+  const [convenioId, setConvenioId] = useState(convenios[0]?.id ?? "");
+  const [enCurso, setEnCurso] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function enviar() {
+    setEnCurso(true);
+    setError(null);
+    const r = await enviarAConvenioAction(pedidoIdExterno, convenioId);
+    setEnCurso(false);
+    if (!r.ok) return setError(r.error);
+    router.refresh();
+  }
+
+  if (!estado && !puedeModificar) return null;
+  return (
+    <Tarjeta>
+      <div className={styles.accionesFiltro}>
+        {estado ? (
+          <p className={styles.notaDespachado}>
+            {estado.estado === "despachado" ? <strong>Despachado por la bodega del convenio</strong> : "Enviado al convenio; falta que la bodega lo despache"} ({estado.bodega})
+            {estado.guia ? ` · guía ${estado.guia}` : ""}.
+          </p>
+        ) : (
+          <>
+            <select value={convenioId} onChange={(e) => setConvenioId(e.target.value)} className="zx-control" aria-label="Convenio">
+              {convenios.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.etiqueta}
+                </option>
+              ))}
+            </select>
+            <Boton type="button" onClick={enviar} disabled={enCurso || !convenioId}>
+              {enCurso ? "Enviando…" : "Despachar desde un convenio"}
+            </Boton>
+          </>
+        )}
+      </div>
+      {error && <p className={styles.errorTarjeta}>{error}</p>}
+    </Tarjeta>
+  );
+}

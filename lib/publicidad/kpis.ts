@@ -260,6 +260,132 @@ export function diasParaEstabilizar(diasTranscurridos: number, diasAprendizaje: 
   return restantes < 1 ? 1 : restantes;
 }
 
+// ROAS con el que la publicidad se come justo el margen: 1 / margen.
+// Con margen 0,30 da 3,33. null si el margen no es positivo.
+export function roasEquilibrio(margen: string): string | null {
+  const m = unidades(margen, ESCALA);
+  if (m <= CERO) return null;
+  return dividir(FACTOR_ESCALA, m, 2);
+}
+
+export type EstadoRentabilidad = "rentable" | "margen_bajo" | "pierde";
+
+export type Rentabilidad = {
+  // Fracción (0.2190 = 21,9 %). null si gastó sin ninguna venta: no hay
+  // ACOS, y la publicidad se comió todo lo invertido.
+  margenPostAds: string | null;
+  estado: EstadoRentabilidad;
+};
+
+// Margen después de publicidad = margen del producto − ACOS. Rentable
+// si queda al menos el mínimo, margen bajo si queda menos pero no
+// negativo, pierde si la publicidad cuesta más que el margen. null si
+// no gastó (no hay nada que juzgar). Sin float.
+export function rentabilidadCampana(entrada: {
+  gasto: string | null;
+  ventasPublicidad: string | null;
+  margen: string;
+  minimo: string;
+}): Rentabilidad | null {
+  if (entrada.gasto === null || centavos(entrada.gasto) <= CERO) return null;
+  if (entrada.ventasPublicidad === null || centavos(entrada.ventasPublicidad) <= CERO) {
+    return { margenPostAds: null, estado: "pierde" };
+  }
+  const acos = dividir(centavos(entrada.gasto), centavos(entrada.ventasPublicidad), ESCALA);
+  if (acos === null) return null;
+  const post = unidades(entrada.margen, ESCALA) - unidades(acos, ESCALA);
+  const margenPostAds = dividir(post, FACTOR_ESCALA, ESCALA);
+  const estado: EstadoRentabilidad = post < CERO ? "pierde" : post < unidades(entrada.minimo, ESCALA) ? "margen_bajo" : "rentable";
+  return { margenPostAds, estado };
+}
+
+// Semáforo de productos (16-nov) y pestaña "Ganancia real por producto"
+// (#256). Ganancia por unidad = precio vigente (con promoción,
+// /items/{id}/sale_price) − costo total − comisión de Mercado Libre −
+// envío de Mercado Libre (solo si lo paga el vendedor). Costo total =
+// costo + empaque + envío a agencia, de la tabla de costos de Finanzas.
+// Margen = ganancia / precio. No incluye la publicidad: eso lo mide el
+// ROAS. Un dato que falta nunca cuenta como $0.
+export type MargenProducto =
+  | { tipo: "ok"; costoTotal: string; envio: string; ganancia: string; margen: string }
+  // La publicación no tiene SKU en Mercado Libre: no hay con qué cruzar.
+  | { tipo: "sin_sku" }
+  // Tiene SKU, pero no está en la tabla de costos de Finanzas o no tiene costo.
+  | { tipo: "sin_costo" }
+  // Falta el empaque, el envío a agencia, el precio, la comisión o el envío de ML.
+  | { tipo: "sin_datos" };
+
+export type EntradaCostoTotal = {
+  costo: string | null;
+  empaque: string | null;
+  envioAgencia: string | null;
+  // Full (logistic_type fulfillment): Mercado Libre despacha, el envío
+  // a agencia vale $0 (#256, Melisa 26-oct; igual que utilidad-venta.ts).
+  full: boolean;
+};
+
+// costo + empaque + envío a agencia, en texto con 2 decimales. null si
+// falta alguno (salvo el envío a agencia en Full).
+export function costoTotalProducto(entrada: EntradaCostoTotal): string | null {
+  if (entrada.costo === null || entrada.empaque === null) return null;
+  if (!entrada.full && entrada.envioAgencia === null) return null;
+  const envioAgencia = entrada.full || entrada.envioAgencia === null ? CERO : centavos(entrada.envioAgencia);
+  return dividir(centavos(entrada.costo) + centavos(entrada.empaque) + envioAgencia, BigInt(100), 2);
+}
+
+// Envío de Mercado Libre que paga el vendedor. "0.00" si lo paga el
+// comprador; null si lo paga el vendedor (o no se sabe) y falta el monto.
+export function envioVendedor(compradorPagaEnvio: boolean | null, envioMl: string | null): string | null {
+  if (compradorPagaEnvio === true) return "0.00";
+  if (envioMl === null) return null;
+  return dividir(centavos(envioMl), BigInt(100), 2);
+}
+
+export function margenRealProducto(
+  entrada: EntradaCostoTotal & {
+    // SKU de la publicación en Mercado Libre. null = la publicación no tiene.
+    sku: string | null;
+    precio: string | null;
+    comisionMl: string | null;
+    envioMl: string | null;
+    compradorPagaEnvio: boolean | null;
+  }
+): MargenProducto {
+  if (entrada.sku === null) return { tipo: "sin_sku" };
+  if (entrada.costo === null) return { tipo: "sin_costo" };
+  if (entrada.precio === null || centavos(entrada.precio) <= CERO) return { tipo: "sin_datos" };
+  const costoTotal = costoTotalProducto(entrada);
+  const envio = envioVendedor(entrada.compradorPagaEnvio, entrada.envioMl);
+  if (costoTotal === null || entrada.comisionMl === null || envio === null) return { tipo: "sin_datos" };
+  const precio = centavos(entrada.precio);
+  const ganancia = precio - centavos(costoTotal) - centavos(entrada.comisionMl) - centavos(envio);
+  const margen = dividir(ganancia, precio, ESCALA);
+  const texto = dividir(ganancia, BigInt(100), 2);
+  if (margen === null || texto === null) return { tipo: "sin_datos" };
+  return { tipo: "ok", costoTotal, envio, ganancia: texto, margen };
+}
+
+// Promedio simple de decimales en texto ("12.50", "-0.2000"), con
+// `decimales` en el resultado. null si la lista está vacía.
+export function promedioDecimales(valores: readonly string[], decimales: number): string | null {
+  if (valores.length === 0) return null;
+  const total = valores.reduce((suma, valor) => suma + unidades(valor, decimales), CERO);
+  const promedio = dividir(total, BigInt(valores.length), 0);
+  return promedio === null ? null : dividir(BigInt(promedio), BigInt(10) ** BigInt(decimales), decimales);
+}
+
+export type ColorMargen = "verde" | "amarillo" | "rojo";
+
+// Verde: margen igual o mayor a la meta. Amarillo: entre la mitad de la
+// meta y la meta. Rojo: bajo la mitad. Las franjas salen de la meta.
+export function semaforoMargen(margen: string, meta: string): ColorMargen {
+  const m = unidades(margen, ESCALA);
+  const t = unidades(meta, ESCALA);
+  if (m >= t) return "verde";
+  if (m * DOS >= t) return "amarillo";
+  return "rojo";
+}
+
 export function porcentajeDeRazon(numerador: string | null, denominador: string | null): string | null {
   if (numerador === null || denominador === null) return null;
   const n = unidades(numerador, ESCALA);
@@ -349,11 +475,27 @@ export function diagnosticarCampana(entrada: {
   if (objetivo === null || centavos(aEscala(objetivo, 2)) <= CERO) return { tipo: "sin_objetivo", dias: 0 };
   const excelente = roasAlcanza(ventas, gasto, objetivo, entrada.config.factorExcelente);
   if (excelente) return { tipo: "excelente", dias: 0 };
-  // Semáforo: verde desde el 90 % del objetivo, naranja entre 70 % y
+  // Semáforo: verde desde el 90 % del objetivo, amarillo entre 70 % y
   // 90 %, rojo bajo el 70 % (el mismo 70 % de "Apagar y crear una nueva").
   if (roasAlcanza(ventas, gasto, objetivo, UMBRAL_EN_OBJETIVO)) return { tipo: "en_objetivo", dias: 0 };
   if (roasAlcanza(ventas, gasto, objetivo, UMBRAL_ROAS_BAJO)) return { tipo: "bajo_objetivo", dias: 0 };
   return { tipo: "muy_bajo", dias: 0 };
+}
+
+// Columna Estado de la tabla (16-nov, tablero de referencia): el color
+// sale solo del ROAS real frente al objetivo, también mientras la
+// campaña aprende. El aprendizaje va aparte, en Diagnóstico, y frena las
+// recomendaciones (en aprendizaje no se propone nada).
+export type EstadoSemaforoCampana = "en_objetivo" | "bajo_objetivo" | "muy_bajo" | "sin_objetivo" | "sin_datos";
+
+export function semaforoCampana(roas: string | null, objetivo: string | null): EstadoSemaforoCampana {
+  if (objetivo === null || unidades(objetivo, ESCALA) <= CERO) return "sin_objetivo";
+  if (roas === null) return "sin_datos";
+  const verde = roasFrenteA(roas, objetivo, UMBRAL_EN_OBJETIVO);
+  if (verde === "igual" || verde === "mayor") return "en_objetivo";
+  const amarillo = roasFrenteA(roas, objetivo, UMBRAL_ROAS_BAJO);
+  if (amarillo === "igual" || amarillo === "mayor") return "bajo_objetivo";
+  return "muy_bajo";
 }
 
 export type TonoEstado = "exito" | "advertencia" | "peligro" | "acento" | "neutro";
@@ -401,8 +543,9 @@ export function fraseEstado(entrada: {
   if (entrada.diagnostico.tipo === "aprendiendo") {
     const dia = entrada.diagnostico.dias + 1;
     const tope = entrada.diasAprendizaje;
+    // Gris: en aprendizaje no se propone nada.
     return {
-      tono: "acento",
+      tono: "neutro",
       frase: `Aprendiendo, día ${dia} de ${tope}, no tocar todavía`,
       avance,
     };
@@ -416,13 +559,13 @@ export function fraseEstado(entrada: {
     return { tono: "exito", frase: `Cumple el objetivo, ${distancia.puntos} % arriba`, avance: 100 };
   }
   // Mismos tres colores que el diagnóstico (UMBRAL_EN_OBJETIVO, UMBRAL_ROAS_BAJO).
-  const frente90 = roasFrenteA(entrada.roas, entrada.roasObjetivo, UMBRAL_EN_OBJETIVO);
-  if (frente90 === "igual" || frente90 === "mayor") {
+  const frenteVerde = roasFrenteA(entrada.roas, entrada.roasObjetivo, UMBRAL_EN_OBJETIVO);
+  if (frenteVerde === "igual" || frenteVerde === "mayor") {
     return { tono: "exito", frase: `En objetivo, falta ${distancia.puntos} %`, avance };
   }
   const frente70 = roasFrenteA(entrada.roas, entrada.roasObjetivo, UMBRAL_ROAS_BAJO);
   if (frente70 === "igual" || frente70 === "mayor") {
-    return { tono: "advertencia", frase: `Bajo objetivo, falta ${distancia.puntos} %`, avance };
+    return { tono: "advertencia", frase: `Vigilar, falta ${distancia.puntos} %`, avance };
   }
   return { tono: "peligro", frase: `Muy bajo, falta ${distancia.puntos} %`, avance };
 }

@@ -11,6 +11,7 @@ import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import styles from "../../finanzas.module.css";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 // Issue #128 — editar (o crear) una fila de la tabla maestra. ?sku=
 // solo sirve para buscar la fila de ESTA empresa; un SKU que no está
@@ -42,7 +43,7 @@ export default async function EditarMaestraPage({ searchParams }: { searchParams
               {fila ? (
                 <>
                   <input type="hidden" name="sku" value={fila.skuCodigo} />
-                  <strong>{fila.skuCodigo}</strong>
+                  <strong><SkuCopiable sku={fila.skuCodigo} /></strong>
                 </>
               ) : (
                 <input name="sku" required maxLength={120} className="zx-control" />
@@ -50,6 +51,9 @@ export default async function EditarMaestraPage({ searchParams }: { searchParams
             </Campo>
             <Campo etiqueta="Producto">
               <input name="nombreProducto" maxLength={300} defaultValue={fila?.nombreProducto ?? ""} className="zx-control" />
+            </Campo>
+            <Campo etiqueta="SKU Falabella (alias, opcional — vacío = sin alias)">
+              <input name="skuFalabella" maxLength={120} defaultValue={fila?.skuFalabella ?? ""} placeholder="Ej. FULKit6027fulfy" className="zx-control" />
             </Campo>
             <Campo etiqueta="Proveedor">
               <select name="terceroId" defaultValue={fila?.terceroId ?? ""} className="zx-control">
@@ -94,7 +98,7 @@ export default async function EditarMaestraPage({ searchParams }: { searchParams
           </div>
         </form>
       </Tarjeta>
-      <BotonLink href="/panel/finanzas/maestra-sku" variante="fantasma" chico className={styles.volver}>
+      <BotonLink href="/panel/finanzas/maestra-sku" variante="fantasma" className={styles.volver}>
         Volver a la tabla maestra
       </BotonLink>
     </>

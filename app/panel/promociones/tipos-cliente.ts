@@ -111,14 +111,53 @@ export type AccionHistorialCliente = {
   itemId: string;
   tituloProducto: string | null;
   tipoPromocion: string;
+  promotionIdMl: string | null;
   accion: "participar" | "modificar" | "salir";
   precioAntes: string | null;
   precioDespues: string | null;
   estado: "pendiente" | "aceptada" | "rechazada" | "ejecutada" | "fallida";
   aprobadoPor: string | null;
   aprobadoTs: string | null;
+  ejecutadoPor: string | null;
+  ejecutadoPorNombre: string | null;
   ejecutadoTs: string | null;
   modoSimulacion: boolean;
+  // Solo campos conocidos y recortados — el servidor nunca manda el JSON crudo de ML.
+  detalle: {
+    regla: "todas" | "maximo" | "tabla-maestra" | "salir" | "manual" | null;
+    origen: string | null;
+    ok: boolean | null;
+    status: number | null;
+    respuesta: string | null;
+    lote: string | null;
+    maximoPct: number | null;
+    limite: "piso" | "tope" | "ml" | "ninguno" | null;
+    sku: string | null;
+    nombrePromocion: string | null;
+    motivo: string | null;
+  };
   error: string | null;
   creadoTs: string;
+  // Auditar: ejecutada que hoy queda por debajo del piso vigente (diferencia = precio − piso, negativa).
+  bajoPiso?: { piso: number; precio: number; diferencia: number } | null;
+};
+
+// Promo-E — encabezado de una tanda (una ejecución) de la bitácora.
+export type TandaBitacoraCliente = {
+  clave: string;
+  total: number;
+  participo: number;
+  modifico: number;
+  salio: number;
+  conError: number;
+  omitidas: number;
+  noApi: number;
+  bajoPiso?: number;
+  pendientes?: number;
+  simulada: boolean;
+  regla: string | null;
+  usuarioNombre: string | null;
+  cuentaMlId: string;
+  nicknameCuenta: string;
+  fecha: string;
 };

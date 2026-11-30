@@ -276,10 +276,11 @@ describe("frase de estado y datos nuevos del rango (issue #255)", () => {
       roasObjetivo: "12.00",
       diasAprendizaje: 7,
     });
-    expect(bajo.frase).toBe("Bajo objetivo, falta 18 %");
+    expect(bajo.frase).toBe("Vigilar, falta 18 %");
     expect(bajo.tono).toBe("advertencia");
     expect(bajo.avance).toBe(82);
 
+    // Al 92 % ya es verde: el verde empieza en el 90 % del objetivo.
     const casi = fraseEstado({ diagnostico: { tipo: "en_objetivo", dias: 0 }, roas: "11.00", roasObjetivo: "12.00", diasAprendizaje: 7 });
     expect(casi.frase).toBe("En objetivo, falta 8 %");
     expect(casi.tono).toBe("exito");
@@ -306,7 +307,7 @@ describe("frase de estado y datos nuevos del rango (issue #255)", () => {
       diasAprendizaje: 7,
     });
     expect(aprendiendo.frase).toBe("Aprendiendo, día 1 de 7, no tocar todavía");
-    expect(aprendiendo.tono).toBe("acento");
+    expect(aprendiendo.tono).toBe("neutro");
     expect(aprendiendo.avance).toBeNull();
     expect(fraseEstado({ diagnostico: { tipo: "sin_datos", dias: 0 }, roas: null, roasObjetivo: null, diasAprendizaje: 7 }).frase).toBe(
       "Sin datos"
@@ -467,19 +468,19 @@ describe("alertas de solo lectura (issue #255)", () => {
     expect(detalleDiagnostico({ diagnostico: { tipo: "aprendiendo", dias: 6 }, diasAprendizaje: 7, alertaBajo70: false })).toEqual({
       pill: "APRENDIENDO",
       detalle: "Tu campaña se estabilizará en 1 día",
-      tono: "aviso",
+      tono: "neutro",
     });
     expect(detalleDiagnostico({ diagnostico: { tipo: "aprendiendo", dias: 0 }, diasAprendizaje: 7, alertaBajo70: true }).detalle).toBe(
       "Tu campaña se estabilizará en 7 días"
     );
     expect(detalleDiagnostico({ diagnostico: { tipo: "muy_bajo", dias: 0 }, diasAprendizaje: 7, alertaBajo70: true })).toEqual({
       pill: "Muy bajo",
-      detalle: "Bajo el 70 % del objetivo",
+      detalle: "Bajo el 70 % del objetivo: apagar y crear una nueva",
       tono: "peligro",
     });
     expect(detalleDiagnostico({ diagnostico: { tipo: "bajo_objetivo", dias: 0 }, diasAprendizaje: 7, alertaBajo70: false })).toEqual({
       pill: "Bajo objetivo",
-      detalle: "Entre el 70 % y el 90 % del objetivo",
+      detalle: "Entre el 70 % y el 90 % del objetivo: vigilar",
       tono: "advertencia",
     });
     expect(detalleDiagnostico({ diagnostico: { tipo: "excelente", dias: 0 }, diasAprendizaje: 7, alertaBajo70: false }).pill).toBe("Excelente");
@@ -507,11 +508,14 @@ describe("orden y configuración", () => {
     expect(resolverDireccion(null, "inversion")).toBe("desc");
     expect(resolverDireccion("asc", "inversion")).toBe("asc");
     expect(resolverDireccion("lado", "campana")).toBe("asc");
-    const leidos = leerParametrosPublicidad({ mes: "basura", orden: "acos", dir: "asc", pausadas: "1" }, new Date("2026-10-29T15:00:00-05:00"));
+    // Siempre lo corrido del mes y solo activas: ?mes= y ?pausadas= se ignoran.
+    const leidos = leerParametrosPublicidad({ mes: "2026-08", orden: "acos", dir: "asc", pausadas: "1", vista: "todas" }, new Date("2026-10-29T15:00:00-05:00"));
     expect(leidos.periodo.mes).toBe("2026-10");
+    expect(leidos.periodo.desde).toBe("2026-10-01");
     expect(leidos.orden).toBe("acos");
     expect(leidos.dir).toBe("asc");
-    expect(leidos.incluirPausadas).toBe(true);
+    expect(leidos.incluirPausadas).toBe(false);
+    expect(leidos.filtro).toBe("activas");
     expect(hrefPublicidad({ cuenta: "abc", orden: "inversion", dir: "desc" })).toBe("/panel/publicidad?cuenta=abc");
   });
 
@@ -559,5 +563,31 @@ describe("formato es-CO", () => {
     expect(mostrarFraccion("0.1840")).toBe("18,4 %");
     expect(mostrarEntero("1234567")).toBe("1.234.567");
     expect(mostrarEntero(null)).toBe("—");
+  });
+});
+
+describe("rentabilidad por margen (14-nov)", () => {
+  it("el ROAS de equilibrio es 1 / margen", async () => {
+    const { roasEquilibrio } = await import("@/lib/publicidad/kpis");
+    expect(roasEquilibrio("0.30")).toBe("3.33");
+    expect(roasEquilibrio("0.25")).toBe("4.00");
+    expect(roasEquilibrio("0")).toBeNull();
+  });
+
+  it("margen después de Ads = margen − ACOS; rentable desde el mínimo, como el tablero de referencia", async () => {
+    const { rentabilidadCampana } = await import("@/lib/publicidad/kpis");
+    const con = (gasto: string, ventas: string | null) => rentabilidadCampana({ gasto, ventasPublicidad: ventas, margen: "0.30", minimo: "0.20" });
+    // vendidos 06-08: ACOS 8,1 % -> 21,9 % rentable
+    expect(con("81.00", "1000.00")).toEqual({ margenPostAds: "0.2190", estado: "rentable" });
+    // suplementos: ACOS 10,5 % -> 19,5 % margen bajo
+    expect(con("105.00", "1000.00")).toEqual({ margenPostAds: "0.1950", estado: "margen_bajo" });
+    // justo en el mínimo
+    expect(con("100.00", "1000.00")?.estado).toBe("rentable");
+    // ACOS 35 % > margen 30 %: pierde
+    expect(con("350.00", "1000.00")).toEqual({ margenPostAds: "-0.0500", estado: "pierde" });
+    // gastó sin vender: pierde, sin margen que mostrar
+    expect(con("50.00", "0.00")).toEqual({ margenPostAds: null, estado: "pierde" });
+    // sin gasto: nada que juzgar
+    expect(rentabilidadCampana({ gasto: null, ventasPublicidad: "10.00", margen: "0.30", minimo: "0.20" })).toBeNull();
   });
 });

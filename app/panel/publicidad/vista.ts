@@ -1,7 +1,8 @@
 // Issue #255 — pasa los totales ya calculados a los textos de la
 // pantalla. No vuelve a calcular un ratio: solo formatea.
 
-import { mostrarPorcentaje } from "@/components/finanzas/formato";
+import { fechaHoraBogota, mostrarPorcentaje } from "@/components/finanzas/formato";
+import { direccionCambio } from "@/lib/publicidad/cambios";
 import type { CampanaCalculada, TableroPublicidad } from "@/lib/publicidad/consultas";
 import {
   alertaBajo70,
@@ -12,6 +13,15 @@ import {
   gastaSinVender,
   gastoPositivo,
   ordenPorInversionDesc,
+  rentabilidadCampana,
+  roasEquilibrio,
+  semaforoMargen,
+  semaforoCampana,
+  porcentajeDeRazon,
+  diasParaEstabilizar,
+  type EstadoSemaforoCampana,
+  type MargenProducto,
+  type EstadoRentabilidad,
   tieneVentaAtribuida,
   usoPresupuestoDiario,
   variacionPorcentual,
@@ -22,6 +32,7 @@ import {
 import { formatearMoneda } from "@/lib/ml/sitios";
 import { aEscala } from "@/lib/numeros/normalizar-decimal";
 import { mostrarDineroCompacto, mostrarEntero, mostrarFraccion, mostrarRoas, textoObjetivoRoas } from "@/lib/publicidad/formato";
+import { META_MARGEN_DEFECTO } from "@/lib/publicidad/config";
 import { CODIGOS_NOTA, recomendarCampana, type CodigoRecomendacion } from "@/lib/publicidad/recomendaciones";
 import {
   detalleDiagnostico,
@@ -63,11 +74,73 @@ export type AnuncioPintado = {
   sinStock: boolean | null;
   ventasCantidad: string;
   ingresos: string;
+  // Semáforo de productos (margen de ganancia real).
+  margen: string;
+  margenTono: "exito" | "advertencia" | "peligro" | "neutro";
+  margenTitulo: string;
 };
+
+// Verde desde la meta, amarillo desde la mitad, rojo bajo la mitad.
+export function pintarMargen(margen: MargenProducto, meta: string): Pick<AnuncioPintado, "margen" | "margenTono" | "margenTitulo"> {
+  if (margen.tipo === "sin_sku") {
+    return {
+      margen: "Sin SKU",
+      margenTono: "neutro",
+      margenTitulo: "La publicación no tiene SKU en Mercado Libre: no hay con qué buscar su costo en Finanzas.",
+    };
+  }
+  if (margen.tipo === "sin_costo") {
+    return {
+      margen: "Sin costo",
+      margenTono: "neutro",
+      margenTitulo: "Este SKU no tiene costo en la tabla de costos de Finanzas. Cargalo para ver su margen.",
+    };
+  }
+  if (margen.tipo === "sin_datos") {
+    return {
+      margen: "—",
+      margenTono: "neutro",
+      margenTitulo: "Falta un dato: el empaque o el envío a agencia en Finanzas, o el precio, la comisión o el envío de Mercado Libre.",
+    };
+  }
+  const color = semaforoMargen(margen.margen, meta);
+  return {
+    margen: mostrarFraccion(margen.margen),
+    margenTono: color === "verde" ? "exito" : color === "amarillo" ? "advertencia" : "peligro",
+    margenTitulo: `Ganancia real ${mostrarDineroCompacto(margen.ganancia)} por unidad, sin contar la publicidad. Meta ${mostrarFraccion(meta)}.`,
+  };
+}
+
+export type SemaforoCampanaPintado = {
+  estado: EstadoSemaforoCampana;
+  rotulo: string;
+  tono: "exito" | "advertencia" | "peligro" | "neutro";
+  // "57 %" del objetivo. null sin ROAS u objetivo.
+  porcentaje: string | null;
+};
+
+const ROTULO_SEMAFORO_CAMPANA: Record<EstadoSemaforoCampana, Omit<SemaforoCampanaPintado, "estado" | "porcentaje">> = {
+  en_objetivo: { rotulo: "En objetivo", tono: "exito" },
+  bajo_objetivo: { rotulo: "Bajo objetivo", tono: "advertencia" },
+  muy_bajo: { rotulo: "Muy bajo", tono: "peligro" },
+  sin_objetivo: { rotulo: "Sin objetivo", tono: "neutro" },
+  sin_datos: { rotulo: "Sin datos", tono: "neutro" },
+};
+
+// "12,00x" -> "12x"; "11,62x" queda igual. Para el objetivo en "ROAS / obj.".
+function roasCorto(ratio: string | null): string | null {
+  return ratio === null ? null : mostrarRoas(ratio).replace(",00x", "x");
+}
 
 export type CampanaPintada = {
   id: string;
   nombre: string;
+  semaforo: SemaforoCampanaPintado;
+  // "Aprendiendo · estabiliza en 4 días" o "Estable".
+  diagnosticoTexto: string;
+  // Días que le faltan para salir de aprendizaje; null si ya salió.
+  diasParaEstabilizar: number | null;
+  roasObjetivoCorto: string | null;
   pausada: boolean;
   estadoTono: TonoEstado;
   estadoFrase: string;
@@ -174,7 +247,12 @@ function textoPresupuesto(campana: CampanaCalculada, diasRango: number): Pick<Ca
   };
 }
 
-export function pintarCampana(campana: CampanaCalculada, diasRango: number, nombresCampanas: readonly string[] = []): CampanaPintada {
+export function pintarCampana(
+  campana: CampanaCalculada,
+  diasRango: number,
+  nombresCampanas: readonly string[] = [],
+  metaMargen: string = META_MARGEN_DEFECTO
+): CampanaPintada {
   const estado = fraseEstado({
     diagnostico: campana.diagnostico,
     roas: campana.totales.roas,
@@ -217,8 +295,19 @@ export function pintarCampana(campana: CampanaCalculada, diasRango: number, nomb
   const anunciosEnfriamiento = recomendaciones.filter(
     (item) => item.codigo === "pasar_enfriamiento" || item.codigo === "crear_enfriamiento"
   ).length;
+  const estadoSemaforo = semaforoCampana(campana.totales.roas, campana.roasObjetivo);
+  const porcentajeObjetivo = porcentajeDeRazon(campana.totales.roas, campana.roasObjetivo);
+  const faltan = aprendiendo ? diasParaEstabilizar(campana.diagnostico.dias, campana.diasAprendizaje) : null;
   return {
     id: campana.id,
+    semaforo: {
+      estado: estadoSemaforo,
+      ...ROTULO_SEMAFORO_CAMPANA[estadoSemaforo],
+      porcentaje: porcentajeObjetivo === null ? null : `${aEscala(porcentajeObjetivo, 0)} %`,
+    },
+    diagnosticoTexto: faltan === null ? "Estable" : `Aprendiendo · estabiliza en ${faltan} ${faltan === 1 ? "día" : "días"}`,
+    diasParaEstabilizar: faltan,
+    roasObjetivoCorto: roasCorto(campana.roasObjetivo),
     nombre: campana.nombre,
     pausada: !campana.activa,
     estadoTono: estado.tono,
@@ -309,6 +398,7 @@ export function pintarCampana(campana: CampanaCalculada, diasRango: number, nomb
       ventasCantidad: mostrarEntero(anuncio.totales.ventasCantidad),
       ingresos: mostrarDineroCompacto(anuncio.totales.ventasPublicidad),
       unidades: mostrarEntero(anuncio.totales.unidadesVendidas),
+      ...pintarMargen(anuncio.margen, metaMargen),
     };
     }),
   };
@@ -400,4 +490,121 @@ export function serieParaGrafico(puntos: readonly PuntoDiario[]): PuntoGrafico[]
     impresiones: aNumero(punto.impresiones),
     unidades: aNumero(punto.unidades),
   }));
+}
+
+export type FilaRentabilidad = {
+  id: string;
+  nombre: string;
+  roas: string;
+  margenPostAds: string;
+  rotulo: string;
+  tono: "exito" | "advertencia" | "peligro" | "neutro";
+};
+
+export type RentabilidadPintada = {
+  margen: string;
+  minimo: string;
+  roasEquilibrio: string;
+  acosMaximo: string;
+  filas: FilaRentabilidad[];
+};
+
+const ROTULO_RENTABILIDAD: Record<EstadoRentabilidad, { rotulo: string; tono: FilaRentabilidad["tono"] }> = {
+  rentable: { rotulo: "Rentable", tono: "exito" },
+  margen_bajo: { rotulo: "Margen bajo", tono: "advertencia" },
+  pierde: { rotulo: "Pierde plata", tono: "peligro" },
+};
+
+// "30,0 %" -> "30 %" para los parámetros, que son redondos.
+function porcentajeRedondo(fraccion: string): string {
+  return mostrarFraccion(fraccion).replace(/,0 %$/, " %");
+}
+
+// Rentabilidad por campaña con el margen fijo de la config (30 %, mínimo
+// 20 % después de Ads). El ACOS máximo es el margen: más que eso, la
+// publicidad se come toda la ganancia.
+export function pintarRentabilidad(tablero: Pick<TableroPublicidad, "campanas" | "rentabilidad">): RentabilidadPintada {
+  const { margen, minimo } = tablero.rentabilidad;
+  return {
+    margen: porcentajeRedondo(margen),
+    minimo: porcentajeRedondo(minimo),
+    roasEquilibrio: mostrarRoas(roasEquilibrio(margen)),
+    acosMaximo: porcentajeRedondo(margen),
+    filas: tablero.campanas.map((campana) => {
+      const calculo = rentabilidadCampana({
+        gasto: campana.totales.gasto,
+        ventasPublicidad: campana.totales.ventasPublicidad,
+        margen,
+        minimo,
+      });
+      const visible = calculo ? ROTULO_RENTABILIDAD[calculo.estado] : { rotulo: "Sin gasto", tono: "neutro" as const };
+      return {
+        id: campana.id,
+        nombre: campana.nombre,
+        roas: mostrarRoas(campana.totales.roas),
+        margenPostAds: calculo?.margenPostAds ? mostrarFraccion(calculo.margenPostAds) : calculo ? "Sin ventas" : "—",
+        rotulo: visible.rotulo,
+        tono: visible.tono,
+      };
+    }),
+  };
+}
+
+export type CambioPintado = {
+  id: string;
+  fecha: string;
+  campana: string;
+  que: string;
+  antes: string;
+  ahora: string;
+  direccion: string;
+  tono: "exito" | "advertencia" | "neutro";
+};
+
+// Historial de presupuesto diario y ROAS objetivo. Subir el presupuesto
+// o bajar el ROAS objetivo = la campaña puede gastar más; se marca en
+// amarillo para que se note, no como algo malo.
+export function pintarCambios(cambios: TableroPublicidad["cambios"]): CambioPintado[] {
+  return cambios.map((cambio) => {
+    const esPresupuesto = cambio.campo === "presupuesto_diario";
+    const mostrar = (valor: string | null) =>
+      valor === null ? (esPresupuesto ? "Automático o sin dato" : "Sin objetivo") : esPresupuesto ? mostrarDineroCompacto(valor) : mostrarRoas(valor);
+    const direccion = direccionCambio(cambio.valorAnterior, cambio.valorNuevo);
+    const gastaMas = esPresupuesto ? direccion === "subio" : direccion === "bajo";
+    return {
+      id: cambio.id,
+      fecha: fechaHoraBogota(cambio.detectadoTs),
+      campana: cambio.nombre,
+      que: esPresupuesto ? "Presupuesto diario" : "ROAS objetivo",
+      antes: mostrar(cambio.valorAnterior),
+      ahora: mostrar(cambio.valorNuevo),
+      direccion: direccion === "subio" ? "Subió" : direccion === "bajo" ? "Bajó" : "Cambió",
+      tono: direccion === "otro" ? "neutro" : gastaMas ? "advertencia" : "exito",
+    };
+  });
+}
+
+export function esBajoObjetivo(campana: Pick<CampanaPintada, "semaforo">): boolean {
+  return campana.semaforo.estado === "bajo_objetivo" || campana.semaforo.estado === "muy_bajo";
+}
+
+// Nota debajo de la tabla de campañas (como el tablero de referencia):
+// cuáles aprenden y no se tocan, a cuánto del objetivo van las que están
+// bajo, y la leyenda de los colores.
+export function notaSemaforo(campanas: readonly CampanaPintada[]): string {
+  const partes: string[] = [];
+  const aprendiendo = campanas.filter((c) => c.diasParaEstabilizar !== null);
+  if (aprendiendo.length > 0) {
+    const lista = aprendiendo
+      .map((c) => `${c.nombre} (${c.diasParaEstabilizar} ${c.diasParaEstabilizar === 1 ? "día" : "días"})`)
+      .join(", ");
+    partes.push(aprendiendo.length === 1 ? `${lista} está en Aprendiendo y no se toca.` : `${lista} están en Aprendiendo y no se tocan.`);
+  }
+  for (const c of campanas) {
+    if (c.diasParaEstabilizar === null && esBajoObjetivo(c) && c.semaforo.porcentaje) {
+      partes.push(`${c.nombre} en ${c.semaforo.porcentaje} del objetivo.`);
+    }
+  }
+  partes.push("En objetivo ≥90 % del ROAS objetivo · Bajo 70–90 % · Muy bajo <70 %.");
+  return partes.join(" ");
 }

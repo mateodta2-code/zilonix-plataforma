@@ -12,6 +12,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  --alinear-boton: flex-end; /* los botones hijos directos bajan al nivel de los campos (ver Boton.module.css) */
   gap: 12px;
   margin: 20px 0;
   padding: 18px 18px 16px;
@@ -19,7 +20,7 @@
   border-radius: var(--radio-tarjeta);
   background:
     radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
-    var(--tarjeta-fondo) padding-box,
+    var(--tarjeta-fondo-capa) padding-box,
     var(--degradado-plata-borde) border-box;
   overflow: hidden;
   color: var(--texto);
@@ -265,6 +266,21 @@
   font-size: 10.5px;
 }
 
+/* Utilidad de Falabella: nombre del producto cortado con «…» (entero en
+   el title) y el SKU debajo, suave. */
+.productoFalabella {
+  display: flex;
+  flex-direction: column;
+  max-width: 220px;
+  min-width: 0;
+}
+
+.nombreProductoFalabella {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .lineaProducto {
   display: flex;
   flex-direction: column;
@@ -273,38 +289,67 @@
   overflow: hidden;
 }
 
-/* Línea 1: el título usa todo lo que dejan los chips; los chips no
-   ceden y van pegados al título. */
-.filaTituloProducto {
+/* 27-nov: el título entero en hasta 2 líneas (antes 1 con «…»); si aún
+   no cabe, «…» al final de la segunda. Entero en el title. Texto normal
+   (no link azul) y seleccionable para copiarlo. */
+.tituloProducto {
+  color: var(--texto);
+  user-select: text;
+  cursor: text;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Última línea: forma de entrega (chip), SKU y número de pedido. */
+.filaDatosProducto {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
+  gap: 6px;
+  overflow: hidden;
   white-space: nowrap;
 }
 
-.filaTituloProducto > * {
+.filaDatosProducto > * {
   flex: none;
 }
 
-.filaTituloProducto > .tituloProducto {
-  flex: 0 1 auto;
-  min-width: 0;
+/* Utilidad y margen: verde si gana, rojo si pierde. */
+.positivo {
+  color: var(--exito-texto);
 }
 
-.tituloProducto {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
+.negativo {
+  color: var(--peligro-texto);
 }
 
-/* Línea 2: SKU y número de pedido, chicos y suaves. */
-.filaDatosProducto {
+/* Encabezado con explicación al pasar el mouse. */
+.encabezadoAyuda {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* Nota de la fórmula («Antes de publicidad…»), más suave. */
+.formulaNota {
+  color: var(--plata-oscuro);
+}
+
+/* Fórmula de la utilidad, encima del detalle: sus partes van separadas
+   (sin esto se pegaban: «Recaudo− Comisión», «EnvíoAntes»). */
+.formula {
   display: flex;
-  gap: 8px;
-  overflow: hidden;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--texto-suave);
 }
 
 /* Issue #131 — acordeón del detalle (TablaDetalleAcordeon.tsx), como
@@ -394,6 +439,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  --alinear-boton: flex-end; /* los botones hijos directos bajan al nivel de los campos (ver Boton.module.css) */
   gap: 12px;
   margin: 12px 0 4px;
 }
@@ -438,4 +484,329 @@
   .tablaRecalculo td:nth-child(6) {
     display: none;
   }
+}
+
+/* Fila de filtros ordenada (#536): campos y botón en la misma línea,
+   cada campo crece parejo y las acciones van al final de la fila. El
+   align-self del .boton (flex-start) se anula dentro de las acciones
+   para que el contenedor defina la alineación. */
+.filtros > * {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.filtros > .accionesFiltro {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.filtros > .accionesFiltro > * {
+  align-self: flex-end;
+}
+
+.filtros > * > * {
+  --alinear-boton: flex-start; /* columnas internas: el botón no se estira */
+}
+
+.formRecalculo > * > * {
+  --alinear-boton: flex-start; /* columnas internas: el botón no se estira */
+}
+
+/* Celular: la fila pasa a columna; campos y botón al 100 % del ancho, sin encimarse (#544). */
+@media (max-width: 640px) {
+  .filtros {
+    flex-direction: column;
+    align-items: stretch;
+    --alinear-boton: stretch;
+  }
+
+  .filtros > * {
+    width: 100%;
+    min-width: 0;
+    flex: 0 0 auto;
+    margin-left: 0;
+  }
+
+  .formRecalculo {
+    flex-direction: column;
+    align-items: stretch;
+    --alinear-boton: stretch;
+  }
+
+  .formRecalculo > * {
+    width: 100%;
+    min-width: 0;
+    flex: 0 0 auto;
+    margin-left: 0;
+  }
+}
+
+/* Issue #422 — lápices en línea de la utilidad de Falabella. */
+.celdaLapiz {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.lapiz {
+  border: none;
+  background: transparent;
+  color: var(--texto-suave);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px;
+  border-radius: var(--radio-boton);
+}
+
+.lapiz:hover,
+.lapiz:focus-visible {
+  color: var(--acento-fuerte);
+}
+
+.editorLapiz {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 140px;
+}
+
+.inputLapiz {
+  width: 120px;
+  text-align: right;
+}
+
+.errorLapiz {
+  color: var(--peligro-texto, var(--peligro, #c0392b));
+  font-size: 12px;
+}
+
+.etiquetaManual {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--texto-suave);
+  border: 1px solid color-mix(in srgb, var(--acento-fuerte) 35%, transparent);
+}
+
+.defectosCuenta {
+  margin: 12px 0;
+}
+
+.defectosCuenta > summary {
+  cursor: pointer;
+  color: var(--texto-suave);
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------
+   27-nov — detalle día a día con el estilo del Zilonix OS (pedido del
+   usuario, con la información que ya tiene esta tabla): el día es una
+   fila con sus totales por columna, la cuenta una fila resaltada con
+   sus totales, encabezados en minúscula, números de ancho fijo, etiqueta
+   de entrega con color y el margen con semáforo (30 % / 15 %).
+   Solo tokens existentes; el ámbar es --kpi-advertencia-texto.
+   --------------------------------------------------------------------- */
+
+.tablaCompacta {
+  --semaforo-naranja: var(--kpi-advertencia-texto);
+}
+
+/* En claro el ámbar casi no se lee sobre blanco: se oscurece con el
+   mismo --texto del tema, sin color nuevo. */
+:global(:root[data-tema="claro"]) .tablaCompacta {
+  --semaforo-naranja: color-mix(in srgb, var(--kpi-advertencia-texto) 62%, var(--texto));
+}
+
+/* Encabezados como el OS: minúscula, suaves, sin espaciado de etiqueta. */
+.tablaCompacta th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+/* Fila de grupos encima de las columnas («Lo que vendiste», «Lo que se
+   descuenta», «Lo que ganaste», «Datos»): en mayúscula con una línea
+   debajo; «Lo que ganaste» en azul. Solo la fila de nombres queda fija
+   al bajar (si las dos fueran sticky a top: 0, se taparían). */
+.tablaCompacta th.grupo,
+.tablaCompacta th.grupoVacio {
+  position: static;
+  padding: 8px 6px 0;
+  text-align: center !important;
+  text-transform: uppercase;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--plata-medio);
+  border-bottom: 0;
+}
+
+.tablaCompacta th.grupo {
+  padding-bottom: 4px;
+  box-shadow: inset 0 -2px 0 var(--borde);
+}
+
+.tablaCompacta th.grupoResultado {
+  color: var(--acento-fuerte);
+  box-shadow: inset 0 -2px 0 var(--acento);
+}
+
+/* Números de ancho fijo, alineados como en el OS. */
+.tablaCompacta .numero {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11.5px;
+}
+
+/* Día: fecha más marcada y conteo suave; sus totales van por columna. */
+.fechaDia {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.conteoNivel {
+  margin-left: 8px;
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--texto-suave);
+}
+
+/* Cuenta: fila resaltada con sus totales. */
+.tablaCompacta .filaCuenta td {
+  background: color-mix(in srgb, var(--acento) 9%, var(--tabla-fondo));
+  font-weight: 700;
+}
+
+/* Producto: un poco más de aire. */
+.tablaCompacta .filaProducto td {
+  padding-block: 7px;
+}
+
+/* Etiqueta de entrega con color: Full azul, Flex ámbar, Agencia gris. */
+.chipForma {
+  padding: 0 6px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--texto-suave);
+}
+
+.chipForma[data-forma="full_ml"] {
+  border-color: var(--acento);
+  color: var(--acento-fuerte);
+}
+
+.chipForma[data-forma="flex"] {
+  border-color: var(--semaforo-naranja);
+  color: var(--semaforo-naranja);
+}
+
+/* Utilidad: verde si gana, rojo si pierde (.positivo/.negativo, arriba). */
+.utilidadCelda {
+  font-weight: 600;
+}
+
+.cero {
+  color: inherit;
+}
+
+/* Semáforo del margen (tonoMargen). */
+.margen_verde,
+.margen_naranja,
+.margen_rojo {
+  font-weight: 700;
+}
+
+.margen_verde {
+  color: var(--exito-texto);
+}
+
+/* Sin depender de --semaforo-naranja (definido solo en .tablaCompacta):
+   la pestaña de Falabella también usa el semáforo. */
+.margen_naranja {
+  color: var(--kpi-advertencia-texto);
+}
+
+:global(:root[data-tema="claro"]) .margen_naranja {
+  color: color-mix(in srgb, var(--kpi-advertencia-texto) 62%, var(--texto));
+}
+
+.margen_rojo {
+  color: var(--peligro-texto);
+}
+
+.margen_sin {
+  color: inherit;
+}
+
+.suaveCelda {
+  color: var(--plata-oscuro);
+}
+
+/* «Cargar costo» en una venta sin costo: botón chico. */
+.botonCosto {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid var(--acento);
+  border-radius: 8px;
+  color: var(--acento-fuerte);
+  font-family: var(--fuente-texto);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.botonCosto:hover,
+.botonCosto:focus-visible {
+  background: var(--acento-suave);
+  outline: none;
+}
+
+/* Primera columna fija al moverse de costado (con fondo propio para que
+   los números no se vean por debajo). El encabezado ya queda fijo arriba
+   con <Tabla scroll>. */
+.tablaCompacta .filaProducto td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--tabla-fondo);
+}
+
+.tablaCompacta .filaCuenta td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.tablaCompacta .filaDia td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--tabla-encabezado-fondo);
+}
+
+.tablaCompacta .filaProducto:hover td:first-child {
+  background: linear-gradient(var(--fila-hover), var(--fila-hover)), var(--tabla-fondo);
+}
+
+/* Número de pedido: abre el detalle de la venta (el título no es link). */
+.tablaCompacta .enlacePedido {
+  color: var(--acento-fuerte);
+  text-decoration: none;
+}
+
+.tablaCompacta .enlacePedido:hover,
+.tablaCompacta .enlacePedido:focus-visible {
+  text-decoration: underline;
 }

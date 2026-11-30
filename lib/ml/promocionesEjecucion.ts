@@ -1,10 +1,13 @@
 import { and, eq } from "drizzle-orm";
+import { conReglaYOrigen, nuevoLoteBitacora } from "./promocionesBitacora";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { promocionesAcciones, promocionesCandidatos } from "@/db/schema";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
 import type { PromocionCrudaMl } from "@/lib/ml/cliente";
 import { LimiteMercadoLibreError, modificarPromocionMl, motivoErrorEscrituraMl, participarPromocionMl } from "@/lib/ml/cliente";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
+import { leerReglasAdicionalesCuentas, toleranciaDeReglas } from "@/lib/ml/promocionesReglasAdicionales";
+import { aplicaToleranciaCompartida } from "@/lib/ml/promocionesReglasTexto";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
 import {
   calcularCandidatosItem,
@@ -90,8 +93,29 @@ export function validarCalculado(
   // reemplaza el precioSugerido automático del motor como el número a
   // validar y mandar — nunca al revés, el motor nunca se entera de
   // "cuánto quiso" la persona, solo presta el piso/techo frescos.
-  precioElegido?: number
+  precioElegido?: number,
+  // false = modo «sin piso» (solo la regla «Participar en todas»): se
+  // omite ÚNICAMENTE el check contra el piso de Finanzas. Siguen firmes
+  // variantes, tipos sin escritura, techo de la promoción
+  // (max_discounted_price), rango 5–80 % de PRICE_DISCOUNT, gate de
+  // «compartida» y la acción vigente.
+  aplicarPiso: boolean = true,
+  // ÚNICA excepción al piso (decisión de Mateo): tolerancia guardada en la
+  // cuenta para promociones compartidas, leída fresca (nunca del navegador).
+  toleranciaCompartidaBajoPiso: number | null = null
 ): ResultadoValidacion {
+  // Un precio por debajo del piso SOLO se acepta si se cumple TODO: se
+  // aplica piso, la cuenta participa en compartidas, la promoción es
+  // compartida (meli_percentage > 0), hay regla de tolerancia guardada, la
+  // diferencia piso - máximo es <= monto y el precio es EXACTAMENTE
+  // max_discounted_price. Cualquier otro precio bajo el piso se rechaza.
+  const esExcepcionBajoPiso = (precio: number): boolean =>
+    aplicarPiso &&
+    reglas.participarCompartidas &&
+    recalculado.maxDiscountedPrice != null &&
+    precio === recalculado.maxDiscountedPrice &&
+    aplicaToleranciaCompartida({ esCompartida: recalculado.esCompartida, precioMinimo: piso, maxDiscountedPrice: recalculado.maxDiscountedPrice }, toleranciaCompartidaBajoPiso);
+
   if (recalculado.tieneVariantes) {
     return { ok: false, motivo: "Este producto tiene variantes — se revisa a mano, nunca por esta vía." };
   }
@@ -110,7 +134,7 @@ export function validarCalculado(
     // sobre un producto puntual — por eso acá NO se repite ese check
     // (es la única diferencia real contra el camino de siempre, más
     // abajo).
-    if (piso == null) {
+    if (aplicarPiso && piso == null) {
       return { ok: false, motivo: recalculado.motivoRevisarManual ?? "Falta precio mínimo para este SKU en Finanzas — no se puede participar ni ajustar hasta que se cargue." };
     }
     if (recalculado.esCompartida && !reglas.participarCompartidas) {
@@ -126,7 +150,7 @@ export function validarCalculado(
     // (`precioDesdeDescuento`, calculosFila.ts) — un decimal cargado a
     // mano (ej. "90000.5") se rechaza explícito, nunca se trunca ni se
     // redondea en silencio antes de mandarlo a Mercado Libre.
-    if (!Number.isFinite(precioElegido) || !Number.isInteger(precioElegido) || precioElegido <= 0 || precioElegido < piso) {
+    if (!Number.isFinite(precioElegido) || !Number.isInteger(precioElegido) || precioElegido <= 0 || (aplicarPiso && piso != null && precioElegido < piso && !esExcepcionBajoPiso(precioElegido))) {
       return { ok: false, motivo: "El precio elegido tiene que ser un número en pesos enteros, mayor que cero y nunca por debajo del piso de Finanzas." };
     }
     // Review de Pablo (PR #307) — mismo criterio que la UI (rangoEdicion,
@@ -172,7 +196,13 @@ export function validarCalculado(
   // LOW 10 — guard explícito y final, nunca implícito en el tipo: sin
   // importar qué devolvió el motor, un NaN/0/negativo o por debajo del
   // piso jamás sale hacia un POST/PUT a Mercado Libre.
-  if (piso == null || deal == null || !Number.isFinite(deal) || deal <= 0 || deal < piso) {
+  if (deal == null || !Number.isFinite(deal) || deal <= 0) {
+    return {
+      ok: false,
+      motivo: aplicarPiso ? "El precio calculado no es válido o quedó por debajo del piso — no se escribe en Mercado Libre." : "El precio sugerido por Mercado Libre no es válido — no se escribe.",
+    };
+  }
+  if (aplicarPiso && (piso == null || (deal < piso && !esExcepcionBajoPiso(deal)))) {
     return { ok: false, motivo: "El precio calculado no es válido o quedó por debajo del piso — no se escribe en Mercado Libre." };
   }
 
@@ -190,17 +220,19 @@ export async function validarCandidatoParaEscritura(
   accionSolicitada: AccionEscribible,
   precioElegido?: number
 ): Promise<ResultadoValidacion> {
-  const [reglas, pisoYCosto] = await Promise.all([
+  const [reglas, pisoYCosto, reglasAdicionales] = await Promise.all([
     leerReglasFrescasCuenta(empresaId, candidato.cuentaMlId),
     leerPisoYCostoFresco(empresaId, candidato.skuCodigo),
+    leerReglasAdicionalesCuentas(empresaId, [candidato.cuentaMlId]),
   ]);
+  const tolerancia = toleranciaDeReglas(reglasAdicionales.get(candidato.cuentaMlId));
 
-  const [recalculado] = calcularCandidatosItem(candidatoComoItem(candidato), reglas, pisoYCosto.precioMinimo, pisoYCosto.costo);
+  const [recalculado] = calcularCandidatosItem(candidatoComoItem(candidato), reglas, pisoYCosto.precioMinimo, pisoYCosto.costo, true, tolerancia);
   if (!recalculado) {
     return { ok: false, motivo: "No se pudo recalcular este producto — hace falta una búsqueda nueva." };
   }
 
-  return validarCalculado(recalculado, pisoYCosto.precioMinimo, reglas, accionSolicitada, precioElegido);
+  return validarCalculado(recalculado, pisoYCosto.precioMinimo, reglas, accionSolicitada, precioElegido, true, tolerancia);
 }
 
 // MED 6 — "no escribas si el precio actual cambió mucho frente al
@@ -377,11 +409,11 @@ export async function escribirPromocionMl(
   }
 }
 
-async function marcarResultado(empresaId: string, filaId: string, usuarioId: string, resultado: ResultadoEjecucion): Promise<void> {
+async function marcarResultado(empresaId: string, filaId: string, usuarioId: string, resultado: ResultadoEjecucion, lote: string): Promise<void> {
   await dbComoEmpresa(empresaId, (tx) =>
     tx
       .update(promocionesAcciones)
-      .set({ estado: resultado.estado, ejecutadoPor: usuarioId, ejecutadoTs: new Date(), resultadoMl: resultado.resultadoMl, error: resultado.error })
+      .set({ estado: resultado.estado, ejecutadoPor: usuarioId, ejecutadoTs: new Date(), resultadoMl: conReglaYOrigen(resultado.resultadoMl, "manual", "aprobacion", { lote }), error: resultado.error })
       .where(eq(promocionesAcciones.id, filaId))
   );
 }
@@ -404,6 +436,8 @@ const TOPE_CONCURRENCIA_CUENTAS = 4;
 // cuenta) y corta esa cuenta puntual ante la primera falla, nunca el
 // resto del lote.
 export async function ejecutarLoteDeAcciones(empresaId: string, usuarioId: string, filas: AccionFila[]): Promise<void> {
+  // Promo-E: todo lo que se ejecuta en esta llamada es una misma tanda.
+  const lote = nuevoLoteBitacora();
   const porCuenta = new Map<string, AccionFila[]>();
   for (const fila of filas) {
     if (!porCuenta.has(fila.cuentaMlId)) porCuenta.set(fila.cuentaMlId, []);
@@ -416,13 +450,13 @@ export async function ejecutarLoteDeAcciones(empresaId: string, usuarioId: strin
       token = await obtenerAccessTokenVigente(empresaId, cuentaMlId);
     } catch (error) {
       const motivo = error instanceof Error ? error.message : "No se pudo obtener el token.";
-      await Promise.all(filasCuenta.map((f) => marcarResultado(empresaId, f.id, usuarioId, { estado: "fallida", error: motivo, resultadoMl: null })));
+      await Promise.all(filasCuenta.map((f) => marcarResultado(empresaId, f.id, usuarioId, { estado: "fallida", error: motivo, resultadoMl: null }, lote)));
       return;
     }
 
     for (const fila of filasCuenta) {
       const resultado = await resolverYEjecutar(empresaId, fila, token);
-      await marcarResultado(empresaId, fila.id, usuarioId, resultado);
+      await marcarResultado(empresaId, fila.id, usuarioId, resultado, lote);
       if (resultado.estado !== "ejecutada") break; // esta cuenta se detiene; el resto del lote sigue (hasta 4 cuentas a la vez)
     }
   });

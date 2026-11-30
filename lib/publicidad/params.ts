@@ -12,12 +12,16 @@ import {
   type Periodo,
 } from "@/lib/publicidad/kpis";
 import { nombreMes } from "@/lib/publicidad/formato";
+import type { FiltroAnunciado, FiltroBanda } from "@/lib/publicidad/ganancia";
 import { ROTULO_PERIODO } from "@/lib/publicidad/rotulos";
 
 export type FiltroCampanas = "activas" | "pausadas" | "todas";
 
 export type ComparacionPublicidad = "anterior" | "ninguno";
-export type TabPublicidad = "campanas" | "anuncios";
+export type TabPublicidad = "campanas" | "anuncios" | "ganancia";
+// Botones de la tabla de campañas: todas o solo las bajo el objetivo
+// (amarillo y rojo).
+export type EstadoFiltro = "todas" | "bajo";
 
 export type ParametrosPublicidad = {
   periodo: Periodo;
@@ -27,13 +31,8 @@ export type ParametrosPublicidad = {
   incluirPausadas: boolean;
   comparar: ComparacionPublicidad;
   tab: TabPublicidad;
+  estado: EstadoFiltro;
 };
-
-function leerFiltro(vista: string | null | undefined, pausadas: string | null | undefined): FiltroCampanas {
-  if (vista === "activas" || vista === "pausadas" || vista === "todas") return vista;
-  if (pausadas === "1") return "todas";
-  return "activas";
-}
 
 export function leerParametrosPublicidad(
   entrada: {
@@ -44,12 +43,16 @@ export function leerParametrosPublicidad(
     vista?: string | null;
     comparar?: string | null;
     tab?: string | null;
+    estado?: string | null;
   },
   ahora: Date
 ): ParametrosPublicidad {
-  const periodo = resolverPeriodo(entrada.mes, ahora);
+  // Semáforo (16-nov): siempre lo corrido del mes (del día 1 a hoy) y
+  // solo campañas activas. ?mes=, ?vista= y ?pausadas= de un enlace
+  // viejo se ignoran.
+  const periodo = resolverPeriodo(null, ahora);
   const orden = resolverOrden(entrada.orden);
-  const filtro = leerFiltro(entrada.vista, entrada.pausadas);
+  const filtro: FiltroCampanas = "activas";
   return {
     periodo,
     orden,
@@ -57,7 +60,8 @@ export function leerParametrosPublicidad(
     filtro,
     incluirPausadas: filtro !== "activas",
     comparar: entrada.comparar === "ninguno" ? "ninguno" : "anterior",
-    tab: entrada.tab === "anuncios" ? "anuncios" : "campanas",
+    tab: entrada.tab === "anuncios" || entrada.tab === "ganancia" ? entrada.tab : "campanas",
+    estado: entrada.estado === "bajo" ? "bajo" : "todas",
   };
 }
 
@@ -70,7 +74,12 @@ export type HrefPublicidad = {
   vista?: FiltroCampanas | null;
   comparar?: ComparacionPublicidad | null;
   tab?: TabPublicidad | null;
+  estado?: EstadoFiltro | null;
   aviso?: string | null;
+  // Pestaña "Ganancia real por producto" (#256).
+  q?: string | null;
+  banda?: FiltroBanda | null;
+  anunciado?: FiltroAnunciado | null;
 };
 
 export function hrefPublicidad(params: HrefPublicidad): string {
@@ -84,8 +93,14 @@ export function hrefPublicidad(params: HrefPublicidad): string {
   if (params.vista === "pausadas" || params.vista === "todas") q.set("vista", params.vista);
   else if (params.pausadas) q.set("vista", "todas");
   if (params.comparar === "ninguno") q.set("comparar", "ninguno");
-  if (params.tab === "anuncios") q.set("tab", "anuncios");
+  if (params.tab === "anuncios" || params.tab === "ganancia") q.set("tab", params.tab);
+  if (params.estado === "bajo") q.set("estado", "bajo");
   if (params.aviso) q.set("aviso", params.aviso);
+  if (params.tab === "ganancia") {
+    if (params.q) q.set("q", params.q);
+    if (params.banda && params.banda !== "todas") q.set("banda", params.banda);
+    if (params.anunciado && params.anunciado !== "todos") q.set("anunciado", params.anunciado);
+  }
   const texto = q.toString();
   return texto ? `/panel/publicidad?${texto}` : "/panel/publicidad";
 }

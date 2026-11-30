@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Boton } from "@/components/marco/Boton";
-import { moverFoto } from "./formulario-logica";
+import { moverFoto, ponerFotoEn, TIPO_ARRASTRE_FOTO_URL } from "./formulario-logica";
 import { usarSubidaFotoCloudinary } from "./usarSubidaFotoCloudinary";
 import { esLinkDeDisenoCanva } from "./canva-link";
 import styles from "./publicar.module.css";
@@ -39,11 +39,18 @@ export function GaleriaFotos({
   onChange,
   cloudinaryConfigurado,
   limiteFotos,
+  conCanva = true,
+  etiquetaPortada = true,
 }: {
   urls: string[];
   onChange: (urls: string[]) => void;
   cloudinaryConfigurado: boolean;
   limiteFotos: number | null;
+  // Optimización usa la misma galería sin el campo de Canva (allá no
+  // está el botón "Conectar Canva" que ese campo necesita).
+  conCanva?: boolean;
+  // Las «Imágenes de referencia» del generador no son la portada.
+  etiquetaPortada?: boolean;
 }) {
   const [agregandoUrlManual, setAgregandoUrlManual] = useState(false);
   const [urlNueva, setUrlNueva] = useState("");
@@ -177,8 +184,20 @@ export function GaleriaFotos({
   // archivo real desde el escritorio/explorador (dataTransfer.files
   // con contenido) — se mira `files` primero para no confundir una
   // cosa con la otra.
+  // Una imagen generada con IA arrastrada desde su tarjeta: ya está
+  // subida, solo se pone (o se mueve) en ese lugar.
+  function soltarUrlGenerada(e: React.DragEvent, indiceDestino: number): boolean {
+    const url = typeof e.dataTransfer?.getData === "function" ? e.dataTransfer.getData(TIPO_ARRASTRE_FOTO_URL) : "";
+    if (!url || !url.startsWith("https://")) return false;
+    const nuevas = ponerFotoEn(urls, url, indiceDestino, limiteFotos);
+    if (nuevas) onChange(nuevas);
+    else setAvisoLimite(`Esta categoría admite hasta ${limiteFotos} fotos: quita una para agregar esta.`);
+    return true;
+  }
+
   function alSoltar(e: React.DragEvent, indiceDestino: number) {
     e.preventDefault();
+    if (soltarUrlGenerada(e, indiceDestino)) return;
     const archivos = soloImagenes(Array.from(e.dataTransfer.files ?? []));
     if (archivos.length > 0) {
       subirRespetandoLimite(archivos);
@@ -191,6 +210,7 @@ export function GaleriaFotos({
 
   function alSoltarEnAgregar(e: React.DragEvent) {
     e.preventDefault();
+    if (soltarUrlGenerada(e, urls.length)) return;
     const archivos = soloImagenes(Array.from(e.dataTransfer.files ?? []));
     if (archivos.length > 0) subirRespetandoLimite(archivos);
   }
@@ -220,7 +240,7 @@ export function GaleriaFotos({
               // eslint-disable-next-line @next/next/no-img-element -- URL externa puesta a mano, sin optimizar con next/image
               <img src={url} alt="" className={styles.miniaturaImg} onError={() => setFotoRota((actual) => ({ ...actual, [i]: true }))} />
             )}
-            {i === 0 && <span className={styles.etiquetaPortada}>portada</span>}
+            {i === 0 && etiquetaPortada && <span className={styles.etiquetaPortada}>portada</span>}
             <button type="button" onClick={() => quitar(i)} className={styles.botonQuitar} aria-label="Quitar foto">
               ×
             </button>
@@ -246,7 +266,7 @@ export function GaleriaFotos({
               className="zx-control"
               style={{ fontSize: 10, padding: 3 }}
             />
-            <Boton type="button" variante="secundario" chico onClick={confirmarAgregarUrlManual} style={{ fontSize: 10, padding: "2px 4px" }}>
+            <Boton type="button" variante="primario" onClick={confirmarAgregarUrlManual} style={{ fontSize: 10, padding: "2px 4px" }}>
               Agregar
             </Boton>
           </div>
@@ -277,6 +297,7 @@ export function GaleriaFotos({
           blanca de hosts + anti-SSRF + magic bytes). Ancho moderado a
           propósito (nunca ocupa todo el ancho de la tarjeta) — es un
           campo secundario, el camino principal es la tarjeta "+". */}
+          {conCanva ? (
           <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center", flexWrap: "wrap" }}>
             <input
               value={canvaUrl}
@@ -289,10 +310,11 @@ export function GaleriaFotos({
               style={{ fontSize: 12, width: 220 }}
               disabled={subiendo}
             />
-            <Boton type="button" variante="secundario" chico onClick={confirmarCanvaUrl} disabled={subiendo || !canvaUrl.trim()}>
+            <Boton type="button" variante="primario" onClick={confirmarCanvaUrl} disabled={subiendo || !canvaUrl.trim()}>
               Traer
             </Boton>
           </div>
+          ) : null}
           {errorSubida && (
             <p style={{ fontSize: 12, color: "var(--kpi-peligro-texto)", marginTop: 6 }}>
               {errorSubida}

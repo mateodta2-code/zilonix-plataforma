@@ -29,7 +29,8 @@
 
 .ayuda {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--texto-suave);
 }
 
@@ -255,10 +256,7 @@
 }
 
 .filtro {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
+  /* Layout en la clase global .zx-fila-controles */
   margin-top: 8px;
 }
 
@@ -353,10 +351,7 @@
 }
 
 .metaForm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
+  /* Layout en la clase global .zx-fila-controles */
   margin-top: 16px;
 }
 
@@ -365,3 +360,4 @@
     grid-template-columns: 1fr;
   }
 }
+

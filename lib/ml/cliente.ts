@@ -338,6 +338,11 @@ async function escribir<T>(
   return { ok: res.ok, status: res.status, data, textoCrudo };
 }
 
+// Reclamos-A: nombre público del ayudante de escritura, para que
+// lib/ml/reclamos-escritura (Reclamos-B y C) no tenga que tocar este
+// archivo. Mismo comportamiento que escribir().
+export const escribirMl = escribir;
+
 function fotoDe(pictures: unknown): string | null {
   const primera = Array.isArray(pictures) ? pictures[0] : null;
   if (typeof primera === "string") return primera;
@@ -953,6 +958,19 @@ export async function actualizarItemMl(itemId: string, token: string, cambios: R
   return escribir<Record<string, unknown>>(`${BASE_URL}/items/${encodeURIComponent(itemId)}`, token, "PUT", cambios, TIMEOUT_ESCRITURA_MS);
 }
 
+// PUT /user-products-families/{family_id} { family_name } — título de una
+// publicación «User Products» (documentado en «Precio por variación» y
+// «User Products»). En staging (22-nov, MCO4656053860) PUT /items rechazó
+// title y family_name («The field family name is invalid»). ML aplica el
+// cambio a las publicaciones de la familia de forma asíncrona: el 200
+// solo confirma que lo recibió.
+export const PATRON_ID_FAMILIA = /^\d{1,25}$/;
+
+export async function actualizarNombreFamiliaMl(familyId: string, token: string, familyName: string): Promise<RespuestaEscrituraMl> {
+  exigirId(familyId, PATRON_ID_FAMILIA, "familyId");
+  return escribir<Record<string, unknown>>(`${BASE_URL}/user-products-families/${encodeURIComponent(familyId)}`, token, "PUT", { family_name: familyName }, TIMEOUT_ESCRITURA_MS);
+}
+
 // POST /items/{id}/description — endpoint SEPARADO del body de /items
 // (confirmado: la descripción nunca va en el POST de creación).
 export async function agregarDescripcionItemMl(itemId: string, token: string, texto: string): Promise<{ ok: boolean; status: number }> {
@@ -1400,6 +1418,9 @@ export type PromocionCrudaMl = {
   max_discounted_price?: unknown;
   start_date?: unknown;
   finish_date?: unknown;
+  // Nombre de la promoción — NO confirmado que /seller-promotions/items
+  // lo mande (verificar en staging); si no viene, leerNombrePromocionMl.
+  name?: unknown;
 };
 
 // Bug real en vivo (rama fix-promociones-buscar, Refs #44): en staging,
@@ -1450,6 +1471,25 @@ export async function leerPromocionesItemMl(itemId: string, token: string): Prom
   }
 }
 
+// PR 2 de Promociones (reglas adicionales por nombre) — nombre de UNA
+// promoción: GET /seller-promotions/promotions/{promotion_id}?promotion_type=..
+// (documentado en "Gestiona promociones"). Nunca lanza salvo 429 (que
+// el llamador reintenta): cualquier otro fallo, o una respuesta sin
+// `name` de texto, es null — quien lo usa NUNCA adivina el nombre, y
+// ante null excluye con «no se pudo leer el nombre».
+export async function leerNombrePromocionMl(promotionId: string, promotionType: string, token: string): Promise<string | null> {
+  if (!promotionId || !promotionType) return null;
+  const url = `${BASE_URL}/seller-promotions/promotions/${encodeURIComponent(promotionId)}?promotion_type=${encodeURIComponent(promotionType)}&app_version=v2`;
+  try {
+    const resp = await pedir<{ name?: unknown }>(url, token);
+    if (!resp.ok) return null;
+    return typeof resp.data?.name === "string" && resp.data.name.trim() ? resp.data.name : null;
+  } catch (e) {
+    if (e instanceof LimiteMercadoLibreError) throw e;
+    return null;
+  }
+}
+
 export type RespuestaPromocionMl = { ok: boolean; status: number; textoCrudo: string };
 
 // Rama fix-promociones-aprobar-no-ejecuta, punto 4 — bug real
@@ -1479,6 +1519,36 @@ export function motivoErrorEscrituraMl(textoCrudo: string): string | null {
   } catch {
     return null;
   }
+}
+
+// Detalle técnico de un rechazo de escritura, para soporte: código del
+// error, estado y cada causa (código, mensaje y campos referidos). Sirve
+// cuando ML solo dice «BODY_INVALID_FIELDS» (Optimización, 22-nov). Es
+// texto de la respuesta de ML (nunca lleva el token), recortado.
+export function detalleErrorEscrituraMl(textoCrudo: string): string | null {
+  if (!textoCrudo) return null;
+  let json: { message?: unknown; error?: unknown; status?: unknown; cause?: unknown };
+  try {
+    json = JSON.parse(textoCrudo) as typeof json;
+  } catch {
+    return null;
+  }
+  if (!json || typeof json !== "object") return null;
+  const partes: string[] = [];
+  if (typeof json.error === "string" && json.error) partes.push(`error: ${json.error}`);
+  if (typeof json.message === "string" && json.message && json.message !== json.error) partes.push(`mensaje: ${json.message}`);
+  if (Array.isArray(json.cause)) {
+    const causas = json.cause.slice(0, 5).flatMap((c) => {
+      if (typeof c === "string") return [c];
+      if (!c || typeof c !== "object") return [];
+      const x = c as { code?: unknown; cause_id?: unknown; message?: unknown; references?: unknown };
+      const trozos = [x.code, x.cause_id, x.message].filter((v) => (typeof v === "string" && v) || typeof v === "number").map(String);
+      if (Array.isArray(x.references) && x.references.length) trozos.push(`campos: ${x.references.filter((r) => typeof r === "string").slice(0, 5).join(", ")}`);
+      return trozos.length ? [trozos.join(" · ")] : [];
+    });
+    partes.push(causas.length ? `causas: ${causas.join(" / ")}` : "sin causas");
+  }
+  return partes.length ? partes.join("; ").replace(/\s+/g, " ").slice(0, 500) : null;
 }
 
 // "participar" (unirse por primera vez) — POST, confirmado real en
@@ -1597,7 +1667,7 @@ export async function obtenerSlaEnvioMl(shipmentIdExterno: string, token: string
   }
 }
 
-export type RespuestaBinarioMl = { ok: true; data: ArrayBuffer } | { ok: false; status: number; textoCrudo: string };
+export type RespuestaBinarioMl = { ok: true; data: ArrayBuffer; tipo?: string | null } | { ok: false; status: number; textoCrudo: string };
 
 // Hermano de pedirLecturaMl, para una respuesta que NUNCA es JSON (el
 // PDF real de la guía) — mismo chequeo de ruta/429/timeout, pero
@@ -1630,7 +1700,7 @@ export async function pedirBinarioMl(ruta: string, token: string, query?: string
     const textoCrudo = await res.text().catch(() => "");
     return { ok: false, status: res.status, textoCrudo };
   }
-  return { ok: true, data: await res.arrayBuffer() };
+  return { ok: true, data: await res.arrayBuffer(), tipo: res.headers?.get?.("content-type") ?? null };
 }
 
 // GET /shipment_labels?shipment_ids=X,Y,Z&response_type=pdf — confirmado
@@ -1643,4 +1713,985 @@ export async function pedirBinarioMl(ruta: string, token: string, query?: string
 export async function obtenerEtiquetaPdfMl(shipmentIdsExternos: string[], token: string): Promise<RespuestaBinarioMl> {
   const ids = shipmentIdsExternos.map((id) => exigirId(id, PATRON_ID_ENVIO, "shipmentId"));
   return pedirBinarioMl("/shipment_labels", token, `?shipment_ids=${ids.join(",")}&response_type=pdf`);
+}
+
+// ---------- Preguntas y reclamos ----------
+// Formato confirmado con cuentas reales en staging (17-nov,
+// scripts/explorar-preguntas-reclamos.ts, PR #454/#455) y POST /answers
+// con la rama tarea-2.9 (confirmado contra zilonix-os-web).
+
+// El id de una pregunta cabe en un Number sin perder precisión.
+const PATRON_ID_PREGUNTA = /^\d{1,15}$/;
+// Límite de la pantalla para lo que se manda. Si Mercado Libre tiene uno
+// menor, su rechazo llega como aviso (motivoErrorEscrituraMl).
+export const LARGO_MAXIMO_RESPUESTA = 2000;
+
+export type PreguntaMl = {
+  id: string;
+  // Texto del comprador: se muestra como texto, nunca como instrucción.
+  texto: string;
+  itemId: string | null;
+  fecha: string | null;
+};
+
+export type ReclamoMl = {
+  id: string;
+  // resource_id: la venta (o el envío) del reclamo.
+  recursoId: string | null;
+  recurso: string | null;
+  tipo: string | null;
+  etapa: string | null;
+  estado: string | null;
+  motivo: string | null;
+  fecha: string | null;
+  actualizado: string | null;
+  // players[] del reclamo: sirve para mostrar el plazo en la lista sin
+  // pedir nada más a Mercado Libre.
+  jugadores: JugadorReclamoMl[];
+};
+
+export type AccionJugadorMl = { accion: string; vence: string | null; obligatoria: boolean };
+export type JugadorReclamoMl = { rol: string | null; tipo: string | null; userId: string | null; acciones: AccionJugadorMl[] };
+
+export function leerJugadoresReclamoMl(valor: unknown): JugadorReclamoMl[] {
+  if (!Array.isArray(valor)) return [];
+  return valor.flatMap((j): JugadorReclamoMl[] => {
+    if (!j || typeof j !== "object") return [];
+    const fila = j as { role?: unknown; type?: unknown; user_id?: unknown; available_actions?: unknown };
+    const acciones = Array.isArray(fila.available_actions)
+      ? fila.available_actions.flatMap((a): AccionJugadorMl[] => {
+          const accion = a as { action?: unknown; due_date?: unknown; mandatory?: unknown };
+          if (typeof accion?.action !== "string" || !accion.action) return [];
+          return [{ accion: accion.action, vence: textoODefecto(accion.due_date), obligatoria: accion.mandatory === true }];
+        })
+      : [];
+    return [{ rol: textoODefecto(fila.role), tipo: textoODefecto(fila.type), userId: idTexto(fila.user_id), acciones }];
+  });
+}
+
+export function textoODefecto(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() ? valor : null;
+}
+
+export function idTexto(valor: unknown): string | null {
+  if (typeof valor === "number" && Number.isFinite(valor)) return String(valor);
+  if (typeof valor === "string" && /^\d+$/.test(valor)) return valor;
+  return null;
+}
+
+export function leerPreguntasMl(data: unknown): { total: number; preguntas: PreguntaMl[] } {
+  const cuerpo = data as { total?: unknown; questions?: unknown };
+  const lista = Array.isArray(cuerpo?.questions) ? cuerpo.questions : [];
+  const preguntas = lista.flatMap((q): PreguntaMl[] => {
+    const fila = q as { id?: unknown; text?: unknown; item_id?: unknown; date_created?: unknown };
+    const id = idTexto(fila?.id);
+    if (!id) return [];
+    return [{ id, texto: typeof fila.text === "string" ? fila.text : "", itemId: textoODefecto(fila.item_id), fecha: textoODefecto(fila.date_created) }];
+  });
+  return { total: typeof cuerpo?.total === "number" ? cuerpo.total : preguntas.length, preguntas };
+}
+
+export function leerReclamosMl(data: unknown): { total: number; reclamos: ReclamoMl[] } {
+  const cuerpo = data as { paging?: { total?: unknown }; data?: unknown };
+  const lista = Array.isArray(cuerpo?.data) ? cuerpo.data : [];
+  const reclamos = lista.flatMap((c): ReclamoMl[] => {
+    const fila = c as Record<string, unknown>;
+    const id = idTexto(fila?.id);
+    if (!id) return [];
+    return [
+      {
+        id,
+        recursoId: idTexto(fila.resource_id),
+        recurso: textoODefecto(fila.resource),
+        tipo: textoODefecto(fila.type),
+        etapa: textoODefecto(fila.stage),
+        estado: textoODefecto(fila.status),
+        motivo: textoODefecto(fila.reason_id),
+        fecha: textoODefecto(fila.date_created),
+        actualizado: textoODefecto(fila.last_updated),
+        jugadores: leerJugadoresReclamoMl(fila.players),
+      },
+    ];
+  });
+  const total = typeof cuerpo?.paging?.total === "number" ? cuerpo.paging.total : reclamos.length;
+  return { total, reclamos };
+}
+
+// GET /questions/search — sin responder, la más vieja primero.
+export async function buscarPreguntasSinResponderMl(vendedorId: string, token: string, limite = 50): Promise<{ total: number; preguntas: PreguntaMl[] }> {
+  exigirId(vendedorId, PATRON_ID_VENDEDOR, "vendedorId");
+  const resp = await pedirLecturaMl<unknown>(
+    "/questions/search",
+    token,
+    { query: `?seller_id=${vendedorId}&status=UNANSWERED&api_version=4&sort_fields=date_created&sort_types=ASC&limit=${Math.min(Math.max(limite, 1), 50)}` }
+  );
+  if (!resp.ok) throw new MlRespuestaInesperadaError(resp.status, "listar las preguntas sin responder");
+  return leerPreguntasMl(resp.data);
+}
+
+// GET /marketplace/v2/claims/search?status=opened — los reclamos abiertos
+// de la cuenta del token. Sin filtro, o con "players", responde 400.
+export async function buscarReclamosAbiertosMl(token: string, limite = 30): Promise<{ total: number; reclamos: ReclamoMl[] }> {
+  const resp = await pedirLecturaMl<unknown>("/marketplace/v2/claims/search", token, {
+    query: `?status=opened&limit=${Math.min(Math.max(limite, 1), 30)}`,
+  });
+  if (!resp.ok) throw new MlRespuestaInesperadaError(resp.status, "listar los reclamos abiertos");
+  return leerReclamosMl(resp.data);
+}
+
+// POST /answers {question_id, text}.
+export async function responderPreguntaMl(preguntaId: string, texto: string, token: string): Promise<RespuestaEscrituraMl> {
+  exigirId(preguntaId, PATRON_ID_PREGUNTA, "preguntaId");
+  return escribir<Record<string, unknown>>(
+    `${BASE_URL}/answers`,
+    token,
+    "POST",
+    { question_id: Number(preguntaId), text: texto },
+    TIMEOUT_ESCRITURA_MS
+  );
+}
+
+// ---------- Optimización, Fase 1 (lista de publicaciones) ----------
+// Formatos confirmados con FMCBIENESTAR en staging (17-nov,
+// scripts/explorar-optimizacion.ts, PR #457/#458):
+// - items/search acepta status=active|paused (sin status trae todas).
+// - /items?ids= (hasta 20) trae price y original_price (precio con y
+//   sin promoción), listing_type_id, shipping.free_shipping,
+//   shipping.logistic_type y catalog_listing.
+// - Visitas: SOLO por ítem (/items/{id}/visits/time_window). En lote
+//   (/items/visits y /visits/items) responde 400.
+// - Calidad: /item/{id}/performance (score, level_wording,
+//   buckets[].variables[] con status y title). /items/{id}/health da 404.
+// - Competencia: /items/{id}/price_to_win?siteId=&version=v2 (status).
+
+export type EstadoListadoMl = "active" | "paused" | "under_review" | "pending";
+
+export async function listarItemsVendedorMl(
+  vendedorId: string,
+  token: string,
+  opciones: { estado: EstadoListadoMl | null; offset: number; limite: number; subEstado?: "out_of_stock" }
+): Promise<{ ids: string[]; total: number }> {
+  exigirId(vendedorId, PATRON_ID_VENDEDOR, "vendedorId");
+  const limite = Math.min(Math.max(opciones.limite, 1), 50);
+  const offset = Math.max(opciones.offset, 0);
+  const estado = (opciones.estado ? `status=${opciones.estado}&` : "") + (opciones.subEstado === "out_of_stock" ? "sub_status=out_of_stock&" : "");
+  const resp = await pedirLecturaMl<{ results?: unknown; paging?: { total?: unknown } }>(`/users/${vendedorId}/items/search`, token, {
+    query: `?${estado}limit=${limite}&offset=${offset}`,
+  });
+  if (!resp.ok) throw new MlRespuestaInesperadaError(resp.status, "listar las publicaciones");
+  const ids = Array.isArray(resp.data.results) ? resp.data.results.filter((r): r is string => typeof r === "string" && PATRON_ID_PRODUCTO_O_ITEM.test(r)) : [];
+  const total = typeof resp.data.paging?.total === "number" ? resp.data.paging.total : ids.length;
+  return { ids, total };
+}
+
+export type ItemOptimizacionMl = {
+  id: string;
+  titulo: string | null;
+  foto: string | null;
+  enlace: string | null;
+  estado: string | null;
+  // Precio vigente (con la promoción, si hay).
+  precio: number | null;
+  // Precio antes de la promoción; null sin promoción.
+  precioOriginal: number | null;
+  tipoPublicacion: string | null;
+  envioGratis: boolean | null;
+  full: boolean | null;
+  catalogo: boolean;
+  stock: number | null;
+  sku: string | null;
+};
+
+// Sin secure_thumbnail: con 20 ids ese campo hace que /items?ids=
+// responda 403 (probado campo por campo en staging, 17-nov, PR #460).
+// La foto sale de thumbnail, pasada a https.
+const ATRIBUTOS_ITEM_OPTIMIZACION =
+  "id,title,thumbnail,permalink,status,price,original_price,listing_type_id,shipping,catalog_listing,available_quantity,seller_custom_field,attributes";
+
+function fotoHttps(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  if (valor.startsWith("https://")) return valor;
+  if (valor.startsWith("http://")) return `https://${valor.slice("http://".length)}`;
+  return null;
+}
+
+export function leerItemOptimizacion(body: unknown): ItemOptimizacionMl | null {
+  const d = body as Record<string, unknown> & { shipping?: { free_shipping?: unknown; logistic_type?: unknown } };
+  if (!d || typeof d.id !== "string" || !PATRON_ID_PRODUCTO_O_ITEM.test(d.id)) return null;
+  const precio = numeroONull(d.price);
+  const original = numeroONull(d.original_price);
+  const sku = skuDeAtributos(d.attributes) ?? (typeof d.seller_custom_field === "string" && d.seller_custom_field.trim() ? d.seller_custom_field.trim() : null);
+  return {
+    id: d.id,
+    titulo: typeof d.title === "string" ? d.title : null,
+    foto: fotoHttps(d.secure_thumbnail) ?? fotoHttps(d.thumbnail),
+    enlace: typeof d.permalink === "string" && d.permalink.startsWith("https://") ? d.permalink : null,
+    estado: typeof d.status === "string" ? d.status : null,
+    precio,
+    precioOriginal: original !== null && precio !== null && original > precio ? original : null,
+    tipoPublicacion: typeof d.listing_type_id === "string" ? d.listing_type_id : null,
+    envioGratis: typeof d.shipping?.free_shipping === "boolean" ? d.shipping.free_shipping : null,
+    full: d.shipping ? d.shipping.logistic_type === "fulfillment" : null,
+    catalogo: d.catalog_listing === true,
+    stock: numeroONull(d.available_quantity),
+    sku,
+  };
+}
+
+// /items?ids= en lotes de 20. Un lote que falla (incluso con 403) no
+// tumba los demás. Mercado Libre a veces responde 403 a TODO el lote
+// aunque cada publicación se lea bien por separado (staging, 19-nov:
+// MCO1342632705 de STOREKINGSAS, /items?ids= → 403 y /items/{id} → 200),
+// así que las que faltaron se piden una por una. Si tampoco salen, el
+// llamador lo ve porque devuelve menos de las que pidió.
+export async function leerItemsOptimizacionMl(ids: string[], token: string): Promise<ItemOptimizacionMl[]> {
+  const validos = ids.filter((id) => PATRON_ID_PRODUCTO_O_ITEM.test(id));
+  const items: ItemOptimizacionMl[] = [];
+  for (let i = 0; i < validos.length; i += TAMAÑO_LOTE_DETALLE_ITEMS) {
+    const lote = validos.slice(i, i + TAMAÑO_LOTE_DETALLE_ITEMS);
+    const leidos = new Set<string>();
+    try {
+      const resp = await pedirLecturaMl<{ code?: unknown; body?: unknown }[]>("/items", token, {
+        query: `?ids=${lote.join(",")}&attributes=${ATRIBUTOS_ITEM_OPTIMIZACION}`,
+      });
+      for (const fila of resp.ok && Array.isArray(resp.data) ? resp.data : []) {
+        if (fila?.code !== 200) continue;
+        const item = leerItemOptimizacion(fila.body);
+        if (item) {
+          items.push(item);
+          leidos.add(item.id);
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
+    }
+    for (const id of lote) {
+      if (leidos.has(id)) continue;
+      const item = await leerItemOptimizacionUnoMl(id, token);
+      if (item) items.push(item);
+    }
+  }
+  return items;
+}
+
+// Una sola publicación, mismos campos que el lote. null si Mercado Libre
+// no la devuelve (no existe, sin permiso o caído).
+async function leerItemOptimizacionUnoMl(id: string, token: string): Promise<ItemOptimizacionMl | null> {
+  try {
+    const resp = await pedirLecturaMl<unknown>(`/items/${id}`, token, { query: `?attributes=${ATRIBUTOS_ITEM_OPTIMIZACION}` });
+    return resp.ok ? leerItemOptimizacion(resp.data) : null;
+  } catch (error) {
+    if (error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError) return null;
+    throw error;
+  }
+}
+
+// Tendencias de búsqueda de una categoría (Publicar → «Crear con IA»,
+// títulos SEO). Documentado por Mercado Libre:
+// https://developers.mercadolibre.com.ar/es_ar/tendencias
+// GET /trends/{SITE_ID}/{CATEGORY_ID} → [{ keyword, url }]. Confirmado en
+// staging el 19-nov (scripts/explorar-publicar-ia.ts): MCO8830 → 50
+// palabras; MCO113531 → 404 (hay categorías sin tendencias). Si falla,
+// devuelve null y los títulos siguen sin tendencias (la pantalla lo avisa).
+export async function tendenciasCategoriaMl(siteId: string, categoriaId: string, token: string): Promise<string[] | null> {
+  if (!/^[A-Z]{3}$/.test(siteId) || !PATRON_ID_CATEGORIA.test(categoriaId) || !categoriaId.startsWith(siteId)) return null;
+  try {
+    const resp = await pedirLecturaMl<unknown>(`/trends/${siteId}/${categoriaId}`, token);
+    if (!resp.ok || !Array.isArray(resp.data)) return null;
+    return resp.data
+      .map((t) => (t !== null && typeof t === "object" ? (t as { keyword?: unknown }).keyword : null))
+      .filter((k): k is string => typeof k === "string" && k.trim().length > 0)
+      .map((k) => k.trim().slice(0, 80))
+      .slice(0, 30);
+  } catch (error) {
+    if (error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError) return null;
+    throw error;
+  }
+}
+
+// Tendencias por NIVEL de categoría (23-nov, idea vista en otra
+// herramienta): la categoría general (raíz), la padre y la específica,
+// con la ruta de /categories/{id} (path_from_root, documentado) y
+// /trends de cada una. Nivel de búsqueda: alta = general, media = padre,
+// baja = específica. Si no se puede leer la ruta, solo la específica.
+export type NivelTendencia = "alta" | "media" | "baja";
+export type TendenciasNivelMl = { nivel: NivelTendencia; categoriaId: string; nombre: string; palabras: string[] };
+
+// Puro: qué categorías consultar según la ruta (sin repetir niveles).
+export function categoriasPorNivel(ruta: { id: string; name: string }[], categoriaId: string): { nivel: NivelTendencia; categoriaId: string; nombre: string }[] {
+  const especifica = ruta.length > 0 && ruta[ruta.length - 1].id === categoriaId ? ruta[ruta.length - 1] : { id: categoriaId, name: categoriaId };
+  const lista: { nivel: NivelTendencia; categoriaId: string; nombre: string }[] = [{ nivel: "baja", categoriaId: especifica.id, nombre: especifica.name }];
+  const padre = ruta.length >= 2 ? ruta[ruta.length - 2] : null;
+  if (padre) lista.push({ nivel: "media", categoriaId: padre.id, nombre: padre.name });
+  const general = ruta.length >= 3 ? ruta[0] : null;
+  if (general) lista.push({ nivel: "alta", categoriaId: general.id, nombre: general.name });
+  return lista;
+}
+
+export async function tendenciasPorNivelMl(
+  siteId: string,
+  categoriaId: string,
+  token: string
+): Promise<{ ruta: string[]; niveles: TendenciasNivelMl[] }> {
+  let ruta: { id: string; name: string }[] = [];
+  try {
+    ruta = (await leerCategoriaMl(categoriaId)).pathFromRoot;
+  } catch {
+    ruta = [];
+  }
+  const niveles: TendenciasNivelMl[] = [];
+  for (const c of categoriasPorNivel(ruta, categoriaId)) {
+    const palabras = await tendenciasCategoriaMl(siteId, c.categoriaId, token);
+    if (palabras && palabras.length > 0) niveles.push({ ...c, palabras });
+  }
+  return { ruta: ruta.map((c) => c.name), niveles };
+}
+
+// Diagnóstico de imágenes de Mercado Libre (Publicar → «Crear con IA»,
+// PR2). Documentado: https://developers.mercadolibre.com.ar/diagnostico-imagenes
+// POST /moderations/pictures/diagnostic con { picture_url, context:
+// { category_id, picture_type } } (picture_type: thumbnail |
+// variation_thumbnail | other). Solo ANALIZA una foto: no toca ninguna
+// publicación. Todavía sin confirmar en staging (scripts/explorar-publicar-ia.ts):
+// devuelve el estado HTTP y el JSON crudo para que el llamador lo lea;
+// nunca lanza por un 4xx/5xx.
+export type TipoFotoDiagnostico = "thumbnail" | "variation_thumbnail" | "other";
+
+export async function diagnosticarImagenMl(
+  urlFoto: string,
+  categoriaId: string,
+  tipo: TipoFotoDiagnostico,
+  token: string
+): Promise<{ status: number; data: unknown }> {
+  if (!/^https:\/\//.test(urlFoto) || !PATRON_ID_CATEGORIA.test(categoriaId)) return { status: 0, data: null };
+  const r = await escribir<unknown>(`${BASE_URL}/moderations/pictures/diagnostic`, token, "POST", {
+    picture_url: urlFoto,
+    context: { category_id: categoriaId, picture_type: tipo },
+  });
+  return { status: r.status, data: r.data };
+}
+
+// Visitas de TODA la tienda (todas las publicaciones de un vendedor)
+// entre dos días. Confirmado en staging el 19-nov con
+// scripts/explorar-visitas-cuenta.ts (FMCBIENESTAR y STOREKINGSAS):
+// /users/{id}/items_visits?date_from=&date_to= → { total_visits }, con
+// date_to exclusivo (13 → 20 = 7 días). null si no se pudo saber.
+export async function visitasCuentaMl(vendedorId: string, token: string, desde: string, hastaExclusivo: string): Promise<number | null> {
+  if (!/^\d{1,20}$/.test(vendedorId) || !/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hastaExclusivo)) return null;
+  try {
+    const resp = await pedirLecturaMl<{ total_visits?: unknown }>(`/users/${vendedorId}/items_visits`, token, {
+      query: `?date_from=${desde}&date_to=${hastaExclusivo}`,
+    });
+    return resp.ok ? numeroONull(resp.data.total_visits) : null;
+  } catch (error) {
+    if (error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError) return null;
+    throw error;
+  }
+}
+
+// Visitas de los últimos `dias` días de una publicación. Con `ending`
+// (YYYY-MM-DD, EXCLUSIVO según la doc: last=2&ending=2021-08-06 devuelve
+// los días 04 y 05) la ventana termina ahí; sin él, termina hoy.
+export async function visitasItemMl(itemId: string, token: string, dias = 7, ending?: string): Promise<number | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  if (ending !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(ending)) throw new Error("ending inválido");
+  const resp = await pedirLecturaMl<{ total_visits?: unknown }>(`/items/${itemId}/visits/time_window`, token, {
+    query: `?last=${Math.min(Math.max(dias, 1), 150)}&unit=day${ending ? `&ending=${ending}` : ""}`,
+  });
+  if (!resp.ok) return null;
+  return numeroONull(resp.data.total_visits);
+}
+
+export type CalidadItemMl = {
+  puntaje: number | null;
+  // "Profesional", "Estándar"... tal cual lo dice Mercado Libre.
+  nivel: string | null;
+  // Títulos de los objetivos que todavía no están completos.
+  pendientes: string[];
+};
+
+export function leerCalidadItem(data: unknown): CalidadItemMl {
+  const d = data as { score?: unknown; level_wording?: unknown; buckets?: unknown };
+  const pendientes: string[] = [];
+  for (const grupo of Array.isArray(d?.buckets) ? d.buckets : []) {
+    const variables = (grupo as { variables?: unknown })?.variables;
+    for (const variable of Array.isArray(variables) ? variables : []) {
+      const v = variable as { status?: unknown; title?: unknown };
+      if (v?.status !== "COMPLETED" && typeof v?.title === "string" && v.title.trim()) pendientes.push(v.title.trim());
+    }
+  }
+  return {
+    puntaje: numeroONull(d?.score),
+    nivel: typeof d?.level_wording === "string" ? d.level_wording : null,
+    pendientes,
+  };
+}
+
+export async function calidadItemMl(itemId: string, token: string): Promise<CalidadItemMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  const resp = await pedirLecturaMl<unknown>(`/item/${itemId}/performance`, token);
+  if (!resp.ok) return null;
+  return leerCalidadItem(resp.data);
+}
+
+export type BoostCompetenciaMl = { id: string; estado: string; descripcion: string | null };
+
+export type CompetenciaItemMl = {
+  estado: string | null;
+  precioParaGanar: number | null;
+  // opportunity / boosted / not_boosted / not_apply, tal cual los da ML.
+  boosts: BoostCompetenciaMl[];
+  // Por qué no compite (campo `reason`), si ML lo trae.
+  motivo: string | null;
+};
+
+// Pura: lee la respuesta de price_to_win?version=v2 sin inventar nada.
+export function leerCompetenciaItem(data: unknown): CompetenciaItemMl {
+  const d = (data ?? {}) as { status?: unknown; price_to_win?: unknown; boosts?: unknown; reason?: unknown };
+  const boosts: BoostCompetenciaMl[] = [];
+  for (const fila of Array.isArray(d.boosts) ? d.boosts : []) {
+    const b = fila as { id?: unknown; status?: unknown; description?: unknown };
+    if (typeof b?.id !== "string" || typeof b?.status !== "string") continue;
+    boosts.push({ id: b.id, estado: b.status, descripcion: typeof b.description === "string" && b.description.trim() ? b.description.trim() : null });
+  }
+  const motivo = Array.isArray(d.reason) ? d.reason.find((r) => typeof r === "string") : d.reason;
+  return {
+    estado: typeof d.status === "string" ? d.status : null,
+    precioParaGanar: numeroONull(d.price_to_win),
+    boosts,
+    motivo: typeof motivo === "string" && motivo.trim() ? motivo.trim() : null,
+  };
+}
+
+// Solo tiene sentido para publicaciones de catálogo.
+export async function competenciaItemMl(itemId: string, token: string, siteId: string): Promise<CompetenciaItemMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  exigirId(siteId, /^[A-Z]{3}$/, "siteId");
+  const resp = await pedirLecturaMl<unknown>(`/items/${itemId}/price_to_win`, token, {
+    query: `?siteId=${siteId}&version=v2`,
+  });
+  if (!resp.ok) return null;
+  return leerCompetenciaItem(resp.data);
+}
+
+// ---------- Optimización, Fase 2 (detalle de una publicación) ----------
+// Visitas por día: /items/{id}/visits/time_window responde hasta 150
+// días; con 180 o 365 da 400 (probado en staging, 17-nov, PR #462). Los
+// días sin visitas no vienen en `results`.
+export const MAXIMO_DIAS_VISITAS = 150;
+
+// "2026-11-10T00:00:00Z" -> visitas de ese día (YYYY-MM-DD).
+export function leerVisitasPorDia(data: unknown): Map<string, number> {
+  const resultados = (data as { results?: unknown })?.results;
+  const porDia = new Map<string, number>();
+  for (const fila of Array.isArray(resultados) ? resultados : []) {
+    const f = fila as { date?: unknown; total?: unknown };
+    const total = numeroONull(f?.total);
+    if (typeof f?.date !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(f.date) || total === null) continue;
+    const dia = f.date.slice(0, 10);
+    porDia.set(dia, (porDia.get(dia) ?? 0) + total);
+  }
+  return porDia;
+}
+
+export async function visitasPorDiaMl(itemId: string, token: string, ultimosDias: number): Promise<Map<string, number> | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  const dias = Math.min(Math.max(Math.round(ultimosDias), 1), MAXIMO_DIAS_VISITAS);
+  const resp = await pedirLecturaMl<unknown>(`/items/${itemId}/visits/time_window`, token, { query: `?last=${dias}&unit=day` });
+  if (!resp.ok) return null;
+  return leerVisitasPorDia(resp.data);
+}
+
+// Experiencia de compra (documentada): GET /reputation/items/{id}/
+// purchase_experience/integrators?locale=xx_YY. El locale es obligatorio.
+const LOCALES_EXPERIENCIA_COMPRA: ReadonlySet<string> = new Set(["es_MX", "es_UY", "es_CO", "es_CL", "es_AR", "es_PE", "pt_BR", "en_US"]);
+
+// "es-CO" (idioma de la cuenta) -> "es_CO"; null si ML no lo documenta.
+export function localeExperienciaCompra(idioma: unknown): string | null {
+  if (typeof idioma !== "string") return null;
+  const locale = idioma.replace("-", "_");
+  return LOCALES_EXPERIENCIA_COMPRA.has(locale) ? locale : null;
+}
+
+export type ProblemaExperienciaMl = {
+  cantidad: number | null;
+  etiqueta: string | null;
+  motivo: string | null;
+  detalle: string | null;
+  solucion: string | null;
+};
+
+export type ExperienciaCompraMl = {
+  color: string | null;
+  texto: string | null;
+  valor: number | null;
+  titulo: string | null;
+  subtitulos: string[];
+  problemas: ProblemaExperienciaMl[];
+  congelada: string | null;
+};
+
+// Reemplaza {0}, {1}... por sus placeholders; si no hay, los quita.
+function textoConPlaceholders(nodo: unknown): string | null {
+  const n = nodo as { text?: unknown; placeholders?: unknown } | null | undefined;
+  if (typeof n?.text !== "string") return null;
+  const marcadores = Array.isArray(n.placeholders) ? n.placeholders : [];
+  const texto = n.text
+    .replace(/\{(\d+)\}/g, (_, i: string) => {
+      const m = marcadores[Number(i)];
+      return typeof m === "string" || typeof m === "number" ? String(m) : "";
+    })
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return texto || null;
+}
+
+export function leerExperienciaCompra(data: unknown): ExperienciaCompraMl {
+  const d = (data ?? {}) as {
+    reputation?: { color?: unknown; text?: unknown; value?: unknown };
+    title?: unknown;
+    subtitles?: unknown;
+    metrics_details?: { problems?: unknown };
+    freeze?: unknown;
+  };
+  const problemas: ProblemaExperienciaMl[] = [];
+  for (const fila of Array.isArray(d.metrics_details?.problems) ? d.metrics_details!.problems : []) {
+    const p = fila as { quantity?: unknown; tag?: unknown; level_two?: { title?: unknown }; level_three?: { title?: unknown; remedy?: unknown } };
+    problemas.push({
+      cantidad: numeroONull(p?.quantity),
+      etiqueta: typeof p?.tag === "string" ? p.tag : null,
+      motivo: textoConPlaceholders(p?.level_two?.title),
+      detalle: textoConPlaceholders(p?.level_three?.title),
+      solucion: textoConPlaceholders(p?.level_three?.remedy),
+    });
+  }
+  return {
+    color: typeof d.reputation?.color === "string" ? d.reputation.color : null,
+    texto: typeof d.reputation?.text === "string" ? d.reputation.text : null,
+    valor: numeroONull(d.reputation?.value),
+    titulo: textoConPlaceholders(d.title),
+    subtitulos: (Array.isArray(d.subtitles) ? d.subtitles : []).map(textoConPlaceholders).filter((t): t is string => t !== null),
+    problemas,
+    congelada: textoConPlaceholders(d.freeze),
+  };
+}
+
+// 404/400 (sin datos de experiencia para esa publicación) -> null.
+export async function experienciaCompraItemMl(itemId: string, token: string, locale: string): Promise<ExperienciaCompraMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  if (!LOCALES_EXPERIENCIA_COMPRA.has(locale)) return null;
+  const resp = await pedirLecturaMl<unknown>(`/reputation/items/${itemId}/purchase_experience/integrators`, token, { query: `?locale=${locale}` });
+  if (!resp.ok) return null;
+  return leerExperienciaCompra(resp.data);
+}
+
+// ---------- Optimización, Fase 3 (editar desde Seller) ----------
+// Confirmado en staging (17-nov, PR #464): /items/{id} trae
+// sold_quantity, variations y pictures; /pricing-automation/items/{id}/
+// automation responde 404 cuando la publicación NO tiene automatización
+// de precios. Las escrituras van por actualizarItemMl (PUT /items/{id}).
+
+export type FotoItemEdicion = { id: string; url: string };
+
+export type ItemEdicionMl = {
+  id: string;
+  titulo: string | null;
+  precio: number | null;
+  vendidas: number;
+  tieneVariantes: boolean;
+  estado: string | null;
+  // Dueño de la publicación (UserID de Mercado Libre); null si no vino.
+  sellerId: string | null;
+  // Publicación «User Products» (trae user_product_id o la etiqueta
+  // user_product_listing): el título no se cambia directo, se cambia
+  // family_name y ML lo recalcula (confirmado en staging, 22-nov,
+  // MCO4656053860; https://developers.mercadolibre.com.ar/es_ar/user-products).
+  userProduct: boolean;
+  // family_id de la publicación «User Products» (número, como texto); null si no vino.
+  familyId: string | null;
+  fotos: FotoItemEdicion[];
+};
+
+export function leerItemEdicion(data: unknown): ItemEdicionMl | null {
+  const d = data as Record<string, unknown>;
+  if (!d || typeof d.id !== "string" || !PATRON_ID_PRODUCTO_O_ITEM.test(d.id)) return null;
+  const fotos = (Array.isArray(d.pictures) ? d.pictures : []).flatMap((p): FotoItemEdicion[] => {
+    const f = p as { id?: unknown; secure_url?: unknown; url?: unknown };
+    const url = typeof f?.secure_url === "string" && f.secure_url.startsWith("https://") ? f.secure_url : typeof f?.url === "string" && f.url.startsWith("http") ? f.url.replace(/^http:\/\//, "https://") : null;
+    return typeof f?.id === "string" && url ? [{ id: f.id, url }] : [];
+  });
+  return {
+    id: d.id,
+    titulo: typeof d.title === "string" ? d.title : null,
+    precio: numeroONull(d.price),
+    vendidas: numeroONull(d.sold_quantity) ?? 0,
+    tieneVariantes: Array.isArray(d.variations) && d.variations.length > 0,
+    estado: typeof d.status === "string" ? d.status : null,
+    sellerId: d.seller_id != null && PATRON_ID_VENDEDOR.test(String(d.seller_id)) ? String(d.seller_id) : null,
+    userProduct: (typeof d.user_product_id === "string" && d.user_product_id.length > 0) || (Array.isArray(d.tags) && d.tags.includes("user_product_listing")),
+    familyId: (typeof d.family_id === "number" && Number.isSafeInteger(d.family_id)) || typeof d.family_id === "string" ? (/^\d{1,25}$/.test(String(d.family_id)) ? String(d.family_id) : null) : null,
+    fotos,
+  };
+}
+
+export async function leerItemEdicionMl(itemId: string, token: string): Promise<ItemEdicionMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  const resp = await pedirLecturaMl<unknown>(`/items/${itemId}`, token, { query: "?attributes=id,status,price,sold_quantity,title,variations,pictures,seller_id,user_product_id,tags,family_id" });
+  if (!resp.ok) return null;
+  return leerItemEdicion(resp.data);
+}
+
+// Categoría y atributos que el vendedor YA publicó en el ítem (solo lectura):
+// GET /items/{id}?attributes=category_id,attributes (documentado). Los usa
+// Optimización → «Mejorar título» para armar la ficha sin inventar nada.
+export type AtributoItemMl = { id: string; nombre: string; valor: string };
+export type AtributosItemMl = { categoriaId: string | null; atributos: AtributoItemMl[] };
+
+export function leerAtributosItem(data: unknown): AtributosItemMl {
+  const d = (data !== null && typeof data === "object" ? data : {}) as { category_id?: unknown; attributes?: unknown };
+  const atributos = (Array.isArray(d.attributes) ? d.attributes : []).flatMap((a): AtributoItemMl[] => {
+    const x = a as { id?: unknown; name?: unknown; value_name?: unknown };
+    if (typeof x?.id !== "string" || typeof x.name !== "string" || typeof x.value_name !== "string" || !x.value_name.trim()) return [];
+    return [{ id: x.id, nombre: x.name, valor: x.value_name.trim() }];
+  });
+  return { categoriaId: typeof d.category_id === "string" && /^[A-Z]{3}\d+$/.test(d.category_id) ? d.category_id : null, atributos };
+}
+
+export async function leerAtributosItemMl(itemId: string, token: string): Promise<AtributosItemMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  const resp = await pedirLecturaMl<unknown>(`/items/${itemId}`, token, { query: "?attributes=category_id,attributes" });
+  return resp.ok ? leerAtributosItem(resp.data) : null;
+}
+
+// Promoción vigente de una publicación según GET /items/{id}/prices
+// (documentado; forma confirmada en staging, 22-nov): un precio
+// type=promotion con amount, regular_amount y conditions.start_time /
+// end_time. Mientras está vigente el comprador ve ese precio, no el
+// normal que se cambia con PUT /items {price}.
+export type PromocionActivaMl = { precio: number; precioRegular: number | null; hasta: string | null };
+
+export function leerPromocionActiva(data: unknown, ahora: Date): PromocionActivaMl | null {
+  const precios = (data as { prices?: unknown })?.prices;
+  if (!Array.isArray(precios)) return null;
+  const ms = ahora.getTime();
+  for (const p of precios) {
+    const x = p as { type?: unknown; amount?: unknown; regular_amount?: unknown; conditions?: { start_time?: unknown; end_time?: unknown } };
+    if (x?.type !== "promotion") continue;
+    const precio = numeroONull(x.amount);
+    if (precio === null || precio <= 0) continue;
+    const desde = typeof x.conditions?.start_time === "string" ? Date.parse(x.conditions.start_time) : NaN;
+    const hasta = typeof x.conditions?.end_time === "string" ? Date.parse(x.conditions.end_time) : NaN;
+    if (!Number.isNaN(desde) && desde > ms) continue;
+    if (!Number.isNaN(hasta) && hasta <= ms) continue;
+    return { precio, precioRegular: numeroONull(x.regular_amount), hasta: Number.isNaN(hasta) ? null : new Date(hasta).toISOString() };
+  }
+  return null;
+}
+
+// null = sin promoción vigente o no se pudo saber (solo informa, nunca bloquea).
+export async function promocionActivaMl(itemId: string, token: string): Promise<PromocionActivaMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  try {
+    const resp = await pedirLecturaMl<unknown>(`/items/${itemId}/prices`, token);
+    return resp.ok ? leerPromocionActiva(resp.data, new Date()) : null;
+  } catch {
+    return null;
+  }
+}
+
+// true = tiene automatización de precios (ML no deja cambiar el precio a
+// mano); false = no tiene (404); null = no se pudo saber.
+export async function tieneAutomatizacionPrecioMl(itemId: string, token: string): Promise<boolean | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  try {
+    const resp = await pedirLecturaMl<unknown>(`/pricing-automation/items/${itemId}/automation`, token);
+    if (resp.ok) return true;
+    return resp.status === 404 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+// Categoría de cada publicación (Optimización · Rendimiento: la mediana de
+// CTR y conversión se calcula por categoría). Multiget documentado:
+// GET /items?ids=…&attributes=id,category_id, en lotes de 20. Un lote que
+// falla no tumba los demás: sus publicaciones simplemente no salen en el
+// mapa (el llamador las trata como «sin categoría»).
+export async function categoriasItemsMl(ids: string[], token: string): Promise<Map<string, string>> {
+  const validos = [...new Set(ids.filter((id) => PATRON_ID_PRODUCTO_O_ITEM.test(id)))];
+  const categorias = new Map<string, string>();
+  for (let i = 0; i < validos.length; i += TAMAÑO_LOTE_DETALLE_ITEMS) {
+    const lote = validos.slice(i, i + TAMAÑO_LOTE_DETALLE_ITEMS);
+    try {
+      const resp = await pedirLecturaMl<{ code?: unknown; body?: { id?: unknown; category_id?: unknown } }[]>("/items", token, {
+        query: `?ids=${lote.join(",")}&attributes=id,category_id`,
+      });
+      for (const fila of resp.ok && Array.isArray(resp.data) ? resp.data : []) {
+        const id = fila?.body?.id;
+        const categoria = fila?.body?.category_id;
+        if (fila?.code === 200 && typeof id === "string" && typeof categoria === "string" && categoria) categorias.set(id, categoria);
+      }
+    } catch (error) {
+      if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
+    }
+  }
+  return categorias;
+}
+
+// ---------- Optimización, Fase 4 (competidores del mismo producto) ----------
+// Confirmado en staging (18-nov, PR #466/#467):
+// - /products/{id}/items: los vendedores del producto de catálogo, con
+//   price, original_price, listing_type_id, shipping y seller_id.
+// - /items?ids= de publicaciones AJENAS: a veces code=200 (title,
+//   thumbnail, pictures, video_id) y a veces code=403 por publicación.
+// - /items/{id}/description: 200 o 404 (sin descripción).
+// - /users/{id}?attributes=seller_reputation: level_id y
+//   power_seller_status.
+// Cuotas, regalos y clips no vienen en ninguna de estas respuestas.
+
+export type OfertaCompetencia = {
+  itemId: string;
+  vendedorId: string | null;
+  precio: number | null;
+  precioOriginal: number | null;
+  tipoPublicacion: string | null;
+  envioGratis: boolean | null;
+  full: boolean | null;
+};
+
+export function leerOfertasCompetencia(data: unknown): OfertaCompetencia[] {
+  const resultados = (data as { results?: unknown })?.results;
+  return (Array.isArray(resultados) ? resultados : []).flatMap((fila): OfertaCompetencia[] => {
+    const o = fila as { item_id?: unknown; seller_id?: unknown; price?: unknown; original_price?: unknown; listing_type_id?: unknown; shipping?: { free_shipping?: unknown; logistic_type?: unknown } };
+    if (typeof o?.item_id !== "string" || !PATRON_ID_PRODUCTO_O_ITEM.test(o.item_id)) return [];
+    const vendedor = o.seller_id != null ? String(o.seller_id) : null;
+    const precio = numeroONull(o.price);
+    const original = numeroONull(o.original_price);
+    return [
+      {
+        itemId: o.item_id,
+        vendedorId: vendedor && PATRON_ID_VENDEDOR.test(vendedor) ? vendedor : null,
+        precio,
+        precioOriginal: original !== null && precio !== null && original > precio ? original : null,
+        tipoPublicacion: typeof o.listing_type_id === "string" ? o.listing_type_id : null,
+        envioGratis: typeof o.shipping?.free_shipping === "boolean" ? o.shipping.free_shipping : null,
+        full: o.shipping ? o.shipping.logistic_type === "fulfillment" : null,
+      },
+    ];
+  });
+}
+
+export async function ofertasProductoCompetenciaMl(productoId: string, token: string): Promise<OfertaCompetencia[]> {
+  exigirId(productoId, PATRON_ID_PRODUCTO_O_ITEM, "productoId");
+  const resp = await pedirLecturaMl<unknown>(`/products/${productoId}/items`, token);
+  if (!resp.ok) throw new MlRespuestaInesperadaError(resp.status, "listar los vendedores del producto");
+  return leerOfertasCompetencia(resp.data);
+}
+
+export type FichaPublicacion = { titulo: string | null; foto: string | null; fotos: number | null; video: boolean | null };
+
+// Título, portada, cantidad de fotos y video de publicaciones (propias o
+// ajenas). Las que Mercado Libre no deja leer (403) no aparecen.
+export async function fichasPublicacionesMl(ids: string[], token: string): Promise<Map<string, FichaPublicacion>> {
+  const fichas = new Map<string, FichaPublicacion>();
+  const validos = ids.filter((id) => PATRON_ID_PRODUCTO_O_ITEM.test(id));
+  for (let i = 0; i < validos.length; i += TAMAÑO_LOTE_DETALLE_ITEMS) {
+    const lote = validos.slice(i, i + TAMAÑO_LOTE_DETALLE_ITEMS);
+    let resp: RespuestaLecturaMl<{ code?: unknown; body?: unknown }[]>;
+    try {
+      resp = await pedirLecturaMl<{ code?: unknown; body?: unknown }[]>("/items", token, {
+        query: `?ids=${lote.join(",")}&attributes=id,title,thumbnail,pictures,video_id`,
+      });
+    } catch (error) {
+      if (error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError) continue;
+      throw error;
+    }
+    if (!resp.ok || !Array.isArray(resp.data)) continue;
+    for (const fila of resp.data) {
+      if (fila?.code !== 200) continue;
+      const b = fila.body as { id?: unknown; title?: unknown; thumbnail?: unknown; pictures?: unknown; video_id?: unknown };
+      if (typeof b?.id !== "string") continue;
+      const thumb = typeof b.thumbnail === "string" && b.thumbnail.startsWith("http") ? b.thumbnail.replace(/^http:\/\//, "https://") : null;
+      fichas.set(b.id, {
+        titulo: typeof b.title === "string" ? b.title : null,
+        foto: thumb,
+        fotos: Array.isArray(b.pictures) ? b.pictures.length : null,
+        video: b.video_id === null || b.video_id === undefined ? false : typeof b.video_id === "string" && b.video_id.length > 0,
+      });
+    }
+  }
+  return fichas;
+}
+
+// true = tiene descripción; false = no (404); null = no se pudo saber.
+export async function tieneDescripcionMl(itemId: string, token: string): Promise<boolean | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  try {
+    const resp = await pedirLecturaMl<{ plain_text?: unknown; text?: unknown }>(`/items/${itemId}/description`, token);
+    if (resp.ok) {
+      const texto = typeof resp.data.plain_text === "string" ? resp.data.plain_text : typeof resp.data.text === "string" ? resp.data.text : "";
+      return texto.trim().length > 0;
+    }
+    return resp.status === 404 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ReputacionMl = { nivel: string | null; lider: string | null };
+
+export async function reputacionVendedorMl(vendedorId: string, token: string): Promise<ReputacionMl | null> {
+  exigirId(vendedorId, PATRON_ID_VENDEDOR, "vendedorId");
+  try {
+    const resp = await pedirLecturaMl<{ seller_reputation?: { level_id?: unknown; power_seller_status?: unknown } }>(`/users/${vendedorId}`, token, {
+      query: "?attributes=id,seller_reputation",
+    });
+    if (!resp.ok) return null;
+    const r = resp.data.seller_reputation;
+    return {
+      nivel: typeof r?.level_id === "string" ? r.level_id : null,
+      lider: typeof r?.power_seller_status === "string" ? r.power_seller_status : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function productoCatalogoDeItemMl(itemId: string, token: string): Promise<string | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  const resp = await pedirLecturaMl<{ catalog_product_id?: unknown }>(`/items/${itemId}`, token, { query: "?attributes=id,catalog_product_id" });
+  if (!resp.ok) return null;
+  const id = resp.data.catalog_product_id;
+  return typeof id === "string" && PATRON_ID_PRODUCTO_O_ITEM.test(id) ? id : null;
+}
+
+// ---------- Optimización — alertas (solo lectura) ----------
+// Tarjetas de alerta como las de Mercado Libre (Central de vendedores →
+// Publicaciones). Todo GET documentado; si Mercado Libre falla devuelven
+// null y la página sigue (nunca tumban la lista).
+// - Moderaciones: https://developers.mercadolibre.com.co/gestionar-moderaciones
+// - Estados de ítems: https://developers.mercadolibre.com.co/es_co/items-y-busquedas
+// - Referencias de precios: https://developers.mercadolibre.com.co/es_co/referencias-de-precios
+
+export type EstadoModeracionMl = "under_review" | "pending";
+const ESTADOS_MODERACION: readonly string[] = ["under_review", "pending"];
+
+export async function contarItemsVendedorPorEstadoMl(vendedorId: string, token: string, estado: EstadoModeracionMl): Promise<number | null> {
+  exigirId(vendedorId, PATRON_ID_VENDEDOR, "vendedorId");
+  if (!ESTADOS_MODERACION.includes(estado)) throw new Error("Estado de publicación no permitido — no se llamó a la API.");
+  try {
+    const resp = await pedirLecturaMl<{ paging?: { total?: unknown } }>(`/users/${vendedorId}/items/search`, token, { query: `?status=${estado}&limit=1` });
+    return resp.ok ? numeroONull(resp.data?.paging?.total) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Una página de ids por estado de moderación (máx. 50). Reusa
+// listarItemsVendedorMl; si Mercado Libre falla, null.
+export async function idsItemsVendedorPorEstadoMl(
+  vendedorId: string,
+  token: string,
+  estado: EstadoModeracionMl,
+  offset: number,
+  limite: number
+): Promise<{ ids: string[]; total: number } | null> {
+  if (!ESTADOS_MODERACION.includes(estado)) throw new Error("Estado de publicación no permitido — no se llamó a la API.");
+  try {
+    return await listarItemsVendedorMl(vendedorId, token, { estado, offset, limite });
+  } catch (error) {
+    if (error instanceof MlRespuestaInesperadaError || error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError) return null;
+    throw error;
+  }
+}
+
+export type ModeracionItemMl = { motivo: string | null; solucion: string | null; fecha: string | null };
+
+// /moderations/last_moderation/{id}-ITM responde, según la doc, un ARREGLO en
+// la raíz: [{ name, id, date_created, evidences, wordings: [{ type: REASON |
+// REMEDY, value }] }]. Si fuera un objeto, se acepta { moderations: [...] }
+// como respaldo. Toma la primera.
+export function leerModeracionItem(data: unknown): ModeracionItemMl | null {
+  const d = data as { moderations?: unknown } | null;
+  const lista = Array.isArray(data) ? data : Array.isArray(d?.moderations) ? d.moderations : null;
+  const mod = (lista ? lista[0] : d) as { wordings?: unknown; date_created?: unknown } | undefined;
+  if (!mod || typeof mod !== "object") return null;
+  let motivo: string | null = null;
+  let solucion: string | null = null;
+  for (const w of Array.isArray(mod.wordings) ? mod.wordings : []) {
+    const { type, value } = (w ?? {}) as { type?: unknown; value?: unknown };
+    if (typeof value !== "string" || !value.trim()) continue;
+    if (type === "REASON" && motivo === null) motivo = value.trim();
+    if (type === "REMEDY" && solucion === null) solucion = value.trim();
+  }
+  const fecha = typeof mod.date_created === "string" ? mod.date_created : null;
+  if (motivo === null && solucion === null && fecha === null) return null;
+  return { motivo, solucion, fecha };
+}
+
+export async function ultimaModeracionItemMl(itemId: string, token: string): Promise<ModeracionItemMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  try {
+    // El sufijo -ITM lo arma el código, nunca la persona.
+    const resp = await pedirLecturaMl<unknown>(`/moderations/last_moderation/${itemId}-ITM`, token);
+    return resp.ok ? leerModeracionItem(resp.data) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function leerItemsConReferenciaPrecio(data: unknown): { total: number; ids: string[] } | null {
+  const d = data as { total?: unknown; items?: unknown } | null;
+  if (!d || !Array.isArray(d.items)) return null;
+  const ids = d.items.filter((i): i is string => typeof i === "string" && PATRON_ID_PRODUCTO_O_ITEM.test(i));
+  const total = numeroONull(d.total);
+  return { total: total !== null && total >= ids.length ? total : ids.length, ids };
+}
+
+export async function itemsConReferenciaPrecioMl(vendedorId: string, token: string): Promise<{ total: number; ids: string[] } | null> {
+  exigirId(vendedorId, PATRON_ID_VENDEDOR, "vendedorId");
+  try {
+    const resp = await pedirLecturaMl<unknown>(`/suggestions/user/${vendedorId}/items`, token);
+    return resp.ok ? leerItemsConReferenciaPrecio(resp.data) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ReferenciaPrecioItemMl = {
+  estado: string | null;
+  precioActual: number | null;
+  precioSugerido: number | null;
+  diferenciaPorcentaje: number | null;
+  moneda: string | null;
+};
+
+export function leerReferenciaPrecioItem(data: unknown): ReferenciaPrecioItemMl | null {
+  const d = data as {
+    status?: unknown;
+    current_price?: { amount?: unknown; currency_id?: unknown };
+    suggested_price?: { amount?: unknown; currency_id?: unknown };
+    percent_difference?: unknown;
+    currency_id?: unknown;
+  } | null;
+  if (!d || typeof d !== "object") return null;
+  const moneda = [d.currency_id, d.current_price?.currency_id, d.suggested_price?.currency_id].find((m): m is string => typeof m === "string" && /^[A-Z]{3}$/.test(m)) ?? null;
+  return {
+    estado: typeof d.status === "string" ? d.status : null,
+    precioActual: numeroONull(d.current_price?.amount),
+    precioSugerido: numeroONull(d.suggested_price?.amount),
+    diferenciaPorcentaje: numeroONull(d.percent_difference),
+    moneda,
+  };
+}
+
+// 404 = sin referencia para esa publicación (no es un error).
+export async function referenciaPrecioItemMl(itemId: string, token: string): Promise<ReferenciaPrecioItemMl | null> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  try {
+    const resp = await pedirLecturaMl<unknown>(`/suggestions/items/${itemId}/details`, token);
+    return resp.ok ? leerReferenciaPrecioItem(resp.data) : null;
+  } catch {
+    return null;
+  }
 }

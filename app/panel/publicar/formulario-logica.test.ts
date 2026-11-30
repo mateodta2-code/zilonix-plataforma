@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ResultadoPublicacionCuenta } from "@/lib/ml/publicar-tipos";
 import {
+  urlDescarga,
+  ponerFotoEn,
+  reemplazarOAgregarFoto,
   construirEstadoInicial,
   construirEstadoInicialDesdeImportacion,
   cuentasFallidas,
@@ -794,5 +797,50 @@ describe("tituloInicialPublicacion", () => {
   });
   it("sin títulos devuelve null", () => {
     expect(tituloInicialPublicacion({}, ["a"])).toBeNull();
+  });
+});
+
+describe("imágenes creadas con IA en la galería (23-nov)", () => {
+  it("ponerFotoEn: inserta en el lugar, mueve si ya estaba y respeta el límite", () => {
+    expect(ponerFotoEn(["a", "b"], "n", 0, null)).toEqual(["n", "a", "b"]);
+    expect(ponerFotoEn(["a", "b"], "n", 99, null)).toEqual(["a", "b", "n"]);
+    expect(ponerFotoEn(["a", "b", "n"], "n", 0, 3)).toEqual(["n", "a", "b"]);
+    expect(ponerFotoEn(["a", "b"], "n", 0, 2)).toBeNull();
+  });
+
+  it("reemplazarOAgregarFoto: al regenerar queda en el lugar de la anterior; si la quitaron, al final", () => {
+    expect(reemplazarOAgregarFoto(["a", "vieja", "b"], "nueva", "vieja", null)).toEqual(["a", "nueva", "b"]);
+    expect(reemplazarOAgregarFoto(["a", "b"], "nueva", "vieja", null)).toEqual(["a", "b", "nueva"]);
+    expect(reemplazarOAgregarFoto(["a", "b"], "nueva", null, 2)).toBeNull();
+    expect(reemplazarOAgregarFoto(["a", "nueva"], "nueva", null, 2)).toEqual(["a", "nueva"]);
+  });
+});
+
+describe("urlDescarga (Cloudinary fl_attachment)", () => {
+  it("agrega fl_attachment solo a URLs de Cloudinary y una sola vez", () => {
+    const u = "https://res.cloudinary.com/demo/image/upload/c_pad,w_500/v1/zilonix-publicaciones-ia/a.png";
+    expect(urlDescarga(u)).toBe("https://res.cloudinary.com/demo/image/upload/fl_attachment/c_pad,w_500/v1/zilonix-publicaciones-ia/a.png");
+    expect(urlDescarga(urlDescarga(u))).toBe(urlDescarga(u));
+    expect(urlDescarga("https://http2.mlstatic.com/a.jpg")).toBe("https://http2.mlstatic.com/a.jpg");
+  });
+});
+
+import { construirEstadoInicialFalabella } from "./formulario-logica";
+
+describe("construirEstadoInicialFalabella", () => {
+  const fila = {
+    cuentaId: "cf1",
+    borrador: { sku: "FUL1234", titulo: "Bomba", descripcion: "desc", precioOferta: 37900, stock: 3, imagenes: ["https://a/1.jpg", "https://a/2.jpg"], categoriaId: 3073, atributos: { Modelo: "X" }, medidas: { largo: 20, ancho: 15, alto: 20, peso: 1 } },
+  };
+  it("reintentar deja marcada la cuenta; duplicar la deja desmarcada", () => {
+    expect(construirEstadoInicialFalabella(fila, "reintentar").cuentasIncluidas).toEqual(["cf1"]);
+    expect(construirEstadoInicialFalabella(fila, "duplicar").cuentasIncluidas).toEqual([]);
+  });
+  it("copia precio de oferta, sku, portada y lo propio de Falabella", () => {
+    const e = construirEstadoInicialFalabella(fila, "duplicar");
+    expect(e.precio).toBe("37900");
+    expect(e.sku).toBe("FUL1234");
+    expect(e.datosPorCuenta.cf1).toEqual({ titulo: "Bomba", descripcion: "desc", portadaUrl: "https://a/1.jpg" });
+    expect(e.falabella?.categoriaId).toBe(3073);
   });
 });

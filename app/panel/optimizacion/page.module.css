@@ -1,0 +1,746 @@
+/* Optimización — tokens existentes, sin paleta nueva. La tabla vive en
+   una Tarjeta (zona oscura en los dos temas). */
+
+/* Selector de cuenta: en tema claro, tarjeta con fondo propio para que
+   no dependa del degradado de atrás (mismo criterio que Publicidad). */
+.panelDatos {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+:global(:root[data-tema="claro"]) .panelDatos {
+  padding: 14px 16px;
+  /* Issue #518 — borde azul-plata de marca (token claro compartido). */
+  border: 1px solid transparent;
+  border-radius: var(--radio-tarjeta);
+  background:
+    linear-gradient(var(--superficie), var(--superficie)) padding-box,
+    var(--degradado-plata-borde) border-box;
+  box-shadow: var(--sombra-tarjeta), var(--filete-marca-arriba-abajo);
+  color: var(--texto);
+}
+
+.aviso {
+  padding: 14px 16px;
+  border: 1px solid var(--acento);
+  border-radius: var(--radio-tarjeta);
+  background: var(--superficie-2);
+  color: var(--texto-superficie-2);
+}
+
+.avisoTitulo {
+  margin: 0 0 6px;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+}
+
+.avisoTexto {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.tarjeta {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.buscador {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+  max-width: 520px;
+}
+
+.buscador input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* El botón del sistema mide lo que su texto: la caja se lleva el resto. */
+.buscador button {
+  flex: 0 0 auto;
+}
+
+/* Control segmentado: cada opción es una pastilla dentro de una caja; la activa se
+   llena de azul. Sirve al período (Hoy…Personalizado) y al estado (Activas…Todas). */
+.filtro {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--borde);
+  border-radius: calc(var(--radio-boton) + 4px);
+  background: var(--superficie-2);
+}
+
+.filtro a,
+.personalizado summary,
+.paginas a {
+  color: var(--texto-suave);
+  text-decoration: none;
+}
+
+.filtro a,
+.personalizado summary {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: var(--radio-boton);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.filtro a[aria-current="page"],
+.personalizado summary[aria-current="page"] {
+  background: var(--acento-suave);
+  color: var(--acento-fuerte);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--acento);
+}
+
+.filtro a:hover:not([aria-current="page"]),
+.personalizado summary:hover:not([aria-current="page"]) {
+  background: var(--acento-suave);
+  color: var(--texto);
+}
+
+.paginas a:hover {
+  color: var(--acento-fuerte);
+}
+
+.filtro a:focus-visible,
+.personalizado summary:focus-visible {
+  outline: 2px solid var(--acento-fuerte);
+  outline-offset: 1px;
+}
+
+.nota {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.notaNeutra {
+  display: block;
+  font-size: 11px;
+  color: var(--texto-suave);
+  overflow-wrap: anywhere;
+}
+
+.listaTitulos {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seccion {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--plata-etiqueta);
+}
+
+.expandir {
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  color: var(--texto-suave);
+  font: inherit;
+  cursor: pointer;
+}
+
+.expandir:hover,
+.expandir:focus-visible {
+  color: var(--acento-fuerte);
+}
+
+.publicacion {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 260px;
+}
+
+.foto {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: var(--radio-boton);
+  object-fit: cover;
+  background: var(--superficie-2);
+}
+
+.enlace {
+  color: var(--texto);
+  text-decoration: none;
+}
+
+.enlace:hover {
+  color: var(--acento-fuerte);
+  text-decoration: underline;
+}
+
+.precioAntes {
+  display: block;
+  font-size: 11px;
+  color: var(--texto-suave);
+  text-decoration: line-through;
+}
+
+.chips,
+.calidad,
+.estado {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.desglose {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.objetivos {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.paginas {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.avisoOk,
+.avisoError {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+}
+
+.avisoOk {
+  color: var(--exito-texto);
+}
+
+.avisoError {
+  color: var(--peligro-texto);
+}
+
+.verDetalle {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  text-decoration: none;
+}
+
+.verDetalle:hover {
+  text-decoration: underline;
+}
+
+/* Fase 3 — editar precio, título y fotos. */
+.edicion {
+  display: grid;
+  gap: 18px;
+}
+
+.bloqueEdicion {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--borde);
+}
+
+.bloqueEdicion:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.simulacion {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--texto);
+}
+
+/* Fila «Utilidad» al final de la tabla de costos. */
+.filaUtilidad > td {
+  border-top: 1px solid var(--borde-hover);
+}
+
+.positivo {
+  color: var(--exito-texto);
+}
+
+.negativo {
+  color: var(--peligro-texto);
+}
+
+/* Crear imagen con IA (detalle, editar fotos). */
+.iaImagen {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--borde);
+}
+
+.iaBases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.iaBase {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radio-boton);
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+}
+
+.iaBase img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: calc(var(--radio-boton) - 2px);
+}
+
+.iaBaseElegida {
+  border-color: var(--acento);
+}
+
+.iaTipo {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+
+.iaTipo[aria-checked="true"] {
+  color: var(--acento-fuerte);
+  font-weight: 600;
+}
+
+.iaResultado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+/* Fondo blanco a propósito: así se juzga una portada de ML (fondo #FFF). */
+.iaResultado img {
+  width: 200px;
+  height: 200px;
+  object-fit: contain;
+  border-radius: var(--radio-boton);
+  background: var(--fondo-foto);
+}
+
+.iaAcciones {
+  display: grid;
+  gap: 8px;
+}
+
+/* Informativa: propuesta para revisar y aprobar antes de crear. */
+.iaPropuesta {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-boton);
+}
+
+.iaCampo {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--texto-suave);
+}
+
+.iaPrompt {
+  font-size: 12.5px;
+  color: var(--texto-suave);
+}
+
+.iaPrompt summary {
+  cursor: pointer;
+  color: var(--acento-fuerte);
+  font-weight: 600;
+}
+
+.iaPrompt p {
+  margin: 8px 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.iaResultados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+/* Fase 4 — competencia del mismo producto. */
+.alertas {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--peligro-texto);
+}
+
+.filaPropia > td {
+  background: var(--acento-suave);
+}
+
+/* Resumen global de la tienda, arriba de la lista. */
+.resumenTienda {
+  display: grid;
+  gap: 12px;
+}
+
+/* Bitácora de cambios: chip del resultado + resumen. */
+.resultadoCambio {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+/* Lista: aviso de un cambio que ya cumplió 7 días. */
+.chipRevisar {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  text-decoration: none;
+  border: 1px solid var(--acento-fuerte);
+  border-radius: 999px;
+}
+
+/* Bitácora: anotar un cambio y revisar cada uno. */
+.notaBitacora,
+.revisarCambio {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.accionesBitacora,
+.revisionCelda {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Diagnóstico de solo lectura (solo administradores). */
+.diagnostico {
+  margin: 0;
+  padding: 12px;
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--fondo);
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+}
+
+.listaTitulosScroll {
+  max-height: 420px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.listaKeywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Alertas de publicaciones (como Mercado Libre): fila desplazable. */
+.alertasMarco {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.alertasFila {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
+  padding-bottom: 10px;
+  /* Barra de desplazamiento visible y a tono con el tema. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--acento) var(--superficie-2);
+}
+
+.alertasFila::-webkit-scrollbar {
+  height: 8px;
+}
+
+.alertasFila::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: var(--superficie-2);
+}
+
+.alertasFila::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--acento);
+}
+
+.alertaTarjeta {
+  display: grid;
+  flex: 0 0 min(280px, 80%);
+  gap: 4px;
+  align-content: start;
+  padding: 14px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radio-tarjeta);
+  background:
+    linear-gradient(var(--superficie-2), var(--superficie-2)) padding-box,
+    var(--degradado-plata-borde) border-box;
+  color: var(--texto-superficie-2);
+  text-decoration: none;
+  scroll-snap-align: start;
+}
+
+.alertaTarjeta:hover,
+.alertaTarjeta[aria-current="page"] {
+  border-color: var(--acento);
+}
+
+.alertaNumero {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--acento-fuerte);
+}
+
+.alertaTitulo {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.alertaTexto {
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.alertaChica {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.alertasFlecha {
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--acento);
+  border-radius: 50%;
+  background: var(--superficie-2);
+  color: var(--acento-fuerte);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.alertaFilaDetalle {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+/* Período personalizado: <details> sin JS con el formulario GET desde–hasta.
+   Abierto, ocupa su propia fila dentro de la caja para que el formulario no desarme el control. */
+.personalizado summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.personalizado summary::-webkit-details-marker {
+  display: none;
+}
+
+.personalizado[open] {
+  flex-basis: 100%;
+}
+
+.rangoFechas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 8px 4px 4px;
+}
+
+.rangoFechas label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+
+/* Foto de competidor: miniatura clicable, vista previa al pasar el mouse
+   y visor al hacer clic. */
+.fotoBoton {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.fotoVista {
+  position: fixed;
+  z-index: 60;
+  width: 280px;
+  height: 280px;
+  padding: 6px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-boton);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.fotoVista img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.fotoVisor {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.75);
+  cursor: zoom-out;
+}
+
+.fotoVisor img {
+  max-width: min(92vw, 900px);
+  max-height: 88vh;
+  object-fit: contain;
+  background: #fff;
+  border-radius: var(--radio-boton);
+}
+
+.fotoCerrar {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  width: 40px;
+  height: 40px;
+  font-size: 28px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Cuánto se parece el competidor a la publicación propia. */
+.parecidoAlto {
+  color: var(--exito-texto);
+}
+
+.parecidoBajo {
+  color: var(--peligro-texto);
+}
+
+.accionesCompetidor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.estadoCompetidor {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+/* Qué cambió en un competidor desde la lectura anterior. */
+.cambios {
+  margin: 4px 0 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texto);
+}
+
+.resumenCambios {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: var(--acento-suave);
+  border-radius: var(--radio-boton);
+}
+
+.resumenCambios ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.resumenCambios ul ul {
+  list-style: none;
+  padding-left: 4px;
+  font-weight: 600;
+}

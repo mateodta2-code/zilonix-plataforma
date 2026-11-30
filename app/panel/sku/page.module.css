@@ -29,116 +29,104 @@
   outline-offset: 2px;
 }
 
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.botonCrear {
-  align-self: flex-start;
-  margin-top: 4px;
-}
-
 .detalleSku {
   color: var(--texto-suave);
 }
 
-/* Tarea "marca unificada" + issue #186 (Sharel, Refs): mismo borde
-   azul/plata, línea azul superior y la MISMA superficie oscura que
-   <Tarjeta>/TarjetaKpi (ver app/panel/pedidos/page.module.css, el
-   mismo bloque .filtros exacto) — nunca más "caja blanca" en claro. */
-.filtros {
-  position: relative;
-  isolation: isolate;
+/* Módulo unificado (28-nov): accesos a Importar CSV y Publicaciones
+   sin SKU, justo debajo del aviso. El resto de la pantalla (tarjetas,
+   filtros, paginación) usa app/panel/sku/crear/page.module.css. */
+.accesos {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  margin: 20px 0;
-  padding: 18px 18px 16px;
-  border: 1px solid transparent;
-  border-radius: var(--radio-tarjeta);
-  background:
-    radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
-    var(--tarjeta-fondo) padding-box,
-    var(--degradado-plata-borde) border-box;
-  overflow: hidden;
-
-  /* color explícito, no solo la variable — mismo motivo que
-     Tarjeta.module.css/ListaFilas.module.css (issue #186): un texto
-     plano sin su propia regla de color no recoge el --texto
-     redefinido abajo si nada vuelve a leerlo en este nivel. */
-  color: var(--texto);
-  --degradado-plata-texto: var(--degradado-plata-texto-zona-oscura);
-  --plata-etiqueta: var(--plata-etiqueta-zona-oscura);
-  --texto-suave: var(--texto-suave-zona-oscura);
-  --texto: var(--texto-zona-oscura);
-  --exito-texto: var(--kpi-exito-texto);
-  --peligro-texto: var(--kpi-peligro-texto);
-}
-
-.filtros::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 14%;
-  right: 14%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--azul-metal-3), transparent);
-  pointer-events: none;
-}
-
-/* Corrección (fix-ui-claro-sidebar-marca, punto 3): "azul arriba Y
-   abajo" — antes solo el filete de arriba. Mismo filete, espejado. */
-.filtros::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 14%;
-  right: 14%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--azul-metal-3), transparent);
-  pointer-events: none;
-}
-
-.campoBusqueda {
-  min-width: 200px;
-}
-
-.accionesFiltro {
-  display: flex;
   gap: 8px;
+  margin: 12px 0 0;
 }
 
-.vacioConAccion {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+/* Issue #280 — columnas de stock: cifras alineadas a la derecha con
+   ancho fijo por dígito (se comparan de un vistazo hacia abajo) y, bajo
+   el total, la línea chica con cada bodega y su cantidad. Solo tokens
+   existentes: se ve igual en tema claro y oscuro. */
+.numero {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
-.paginacion {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
-}
-
-.resumenPaginacion {
-  margin: 0;
-  font-size: 13px;
+.detalleBodegas {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
   color: var(--texto-suave);
+  text-align: right;
+  max-width: 220px;
+  margin-left: auto;
 }
 
-.botonesPaginacion {
+/* «Definir kit» compacta (28-nov): cada componente en una línea —
+   SKU (crece, sin empujar la tarjeta) + cantidad de ~80 px + Quitar.
+   La tarjeta va en la grilla .columnas de crear/page.module.css, así
+   mide lo mismo que Crear producto y Carga masiva. Solo tokens. */
+.lineasKit {
   display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
-.volver {
+.encabezadoKit {
+  display: flex;
+  gap: 8px;
+  padding-right: 72px; /* ancho aprox. del botón Quitar */
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--plata-etiqueta);
+}
+
+.encabezadoKit > :first-child {
+  flex: 1 1 0;
+}
+
+.lineaKit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  --alinear-boton: center;
+}
+
+.lineaKit > select {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.cantidadKit {
+  flex: 0 0 80px;
+  width: 80px;
+  min-width: 0;
+}
+
+.agregarKit {
   align-self: flex-start;
-  margin-top: 16px;
+}
+
+/* Refs #280 — «Ver archivados» en la fila de filtros y la celda de
+   acciones (Editar · Archivar · Eliminar) de cada SKU. */
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  font-size: 13.5px;
+  color: var(--texto);
+  cursor: pointer;
+}
+
+.accionesFila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  --alinear-boton: flex-start;
 }

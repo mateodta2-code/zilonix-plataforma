@@ -1,7 +1,10 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
+import { BotonMenuMovil } from "./BotonMenuMovil";
 import { cambiarEmpresaActiva } from "@/app/panel/actions";
+import { Boton } from "./Boton";
 import { BotonCerrarSesion } from "./BotonCerrarSesion";
-import { IconoBuscar, iconoDeClave } from "./iconos";
+import { IconoBuscar, IconoCampana, iconoDeClave } from "./iconos";
 import { SaludoHeader } from "./SaludoHeader";
 import { SelectorTema } from "./SelectorTema";
 import styles from "./BarraSuperior.module.css";
@@ -12,15 +15,21 @@ export function BarraSuperior({
   empresasPropias,
   usuario,
   mostrarCampana,
+  mostrarNotificaciones = false,
+  cerrarSesion,
 }: {
-  empresaActivaId: string;
+  empresaActivaId?: string;
   empresasPropias: EmpresaSelector[];
   usuario: DatosUsuario;
   mostrarCampana: boolean;
+  mostrarNotificaciones?: boolean;
+  cerrarSesion?: ReactNode;
 }) {
   return (
     <header className={styles.barra}>
       <div className={styles.izquierda}>
+        {/* Celular (28-nov): ☰ abre el menú deslizable (solo en pantalla angosta). */}
+        <BotonMenuMovil />
         {/* Corrección (fix-ui-claro-sidebar-marca, punto 1): el
             saludo vive acá (header) pero solo se pinta en /panel
             exacto — SaludoHeader decide con usePathname(), ver ese
@@ -39,9 +48,7 @@ export function BarraSuperior({
                 </option>
               ))}
             </select>
-            <button type="submit" className={styles.botonCambiar}>
-              Cambiar
-            </button>
+            <Boton type="submit">Cambiar</Boton>
           </form>
         )}
       </div>
@@ -64,6 +71,14 @@ export function BarraSuperior({
           </Link>
         )}
         <SelectorTema />
+        {/* 29-nov: Notificaciones del celular pasa de la barra lateral a
+            una campanita junto al usuario (pedido del usuario). Mismo
+            permiso que Pedidos: lo decide app/panel/layout.tsx. */}
+        {mostrarNotificaciones && (
+          <Link href="/panel/notificaciones" className={styles.botonIcono} title="Notificaciones" aria-label="Notificaciones">
+            <IconoCampana size={18} />
+          </Link>
+        )}
         <Link href="/cuenta" className={styles.usuario} title="Mi cuenta">
           {usuario.imagenUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- la
@@ -77,7 +92,7 @@ export function BarraSuperior({
           )}
           <span className={styles.nombreUsuario}>{usuario.nombre}</span>
         </Link>
-        <BotonCerrarSesion variante="barra" />
+        {cerrarSesion ?? <BotonCerrarSesion variante="barra" />}
       </div>
     </header>
   );

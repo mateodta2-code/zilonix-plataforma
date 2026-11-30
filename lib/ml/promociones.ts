@@ -1,6 +1,9 @@
 import { inArray } from "drizzle-orm";
+import { codigosParaMaestra, parsearComboSku, resolverCostoSku, type MaestraSku } from "@/lib/finanzas/combo-sku";
+import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, promocionesReglas } from "@/db/schema";
+import { aplicaToleranciaCompartida } from "@/lib/ml/promocionesReglasTexto";
 import { leerItemParaPromocionMl, leerPromocionesItemMl, listarItemsActivosMl, type PromocionCrudaMl } from "@/lib/ml/cliente";
 
 // Rama feat-promociones — motor de reglas puro, portado de
@@ -12,12 +15,17 @@ import { leerItemParaPromocionMl, leerPromocionesItemMl, listarItemsActivosMl, t
 //   cuenta (lib/ml/cuentas.ts), vía lib/trabajos/buscarPromocionesMultiCuenta.ts.
 // - Nunca una regla global ni la clasificación suplemento/importación
 //   de Zilonix OS — reglas por cuenta (promociones_reglas).
-// - El piso SIEMPRE sale de costos_sku (decisión de Mateo, "el freno
-//   no se puede apagar"): sin SKU o sin precio mínimo cargado, un
-//   producto queda bloqueado para participar O modificar — nunca se
-//   inventa un precio ni se usa el sugerido de Mercado Libre como
-//   respaldo (al revés de la versión vieja de Zilonix OS, que sí lo
-//   hacía cuando no había piso).
+// - Por defecto el piso SALE de costos_sku (aplicarPiso = true): sin SKU
+//   o sin precio mínimo cargado, un producto queda bloqueado para
+//   participar O modificar — nunca se inventa un precio. Excepción
+//   explícita y única, decisión de Mateo: la regla «Participar en todas
+//   las promociones disponibles» (lib/ml/promocionesPublicaciones.ts)
+//   llama con aplicarPiso = false — ahí NO se exige piso y el precio es
+//   el que Mercado Libre ya sugiere en la promoción (nunca uno
+//   inventado: sin precio sugerido, la fila se omite). Esto PUEDE
+//   dejar un producto vendiéndose bajo su costo; el resto de los
+//   caminos (tabla maestra, máximo %, flujo viejo de Buscar/aprobar,
+//   Participar individual) siguen siempre con piso.
 
 // Tarea "Promociones-Ajustes-1" — PRICE_DISCOUNT SALIÓ de esta lista
 // (antes estaba acá por un intento viejo mal diagnosticado como
@@ -138,12 +146,39 @@ export type PisoYCostoFrescos = { precioMinimo: number | null; costo: number | n
 export async function leerPisosYCostosFrescos(empresaId: string, skuCodigos: string[]): Promise<Map<string, PisoYCostoFrescos>> {
   const mapa = new Map<string, PisoYCostoFrescos>();
   if (skuCodigos.length === 0) return mapa;
-  const filas = await dbComoEmpresa(empresaId, (tx) => tx.select().from(costosSku).where(inArray(costosSku.skuCodigo, skuCodigos)));
-  for (const fila of filas) {
-    mapa.set(fila.skuCodigo, {
-      precioMinimo: fila.precioMinimoUnidad != null ? Number(fila.precioMinimoUnidad) : null,
-      costo: fila.costo != null ? Number(fila.costo) : null,
-    });
+  // Mismo criterio que Finanzas (trim + mayúsculas): el SKU de la publicación
+  // puede venir en minúsculas y la maestra siempre guarda la llave normalizada.
+  const normalizados = new Map<string, string>();
+  for (const original of skuCodigos) {
+    try {
+      normalizados.set(original, normalizarSkuCodigo(original));
+    } catch {
+      // SKU vacío: sin piso ni costo, igual que sin SKU.
+    }
+  }
+  if (normalizados.size === 0) return mapa;
+  // Cada SKU y, si es combo X2/X3, su base — una sola regla (combo-sku.ts).
+  const codigos = codigosParaMaestra([...normalizados.values()]);
+  const filas = await dbComoEmpresa(empresaId, (tx) => tx.select().from(costosSku).where(inArray(costosSku.skuCodigo, codigos)));
+  const porCodigo = new Map(filas.map((f) => [f.skuCodigo, f]));
+  const maestra = new Map<string, MaestraSku>(
+    filas.map((f) => [f.skuCodigo, { costo: f.costo ?? null, empaque: null, empaqueProveedor: null, envioAgencia: null }]),
+  );
+  for (const [original, sku] of normalizados) {
+    const exacta = porCodigo.get(sku);
+    const combo = parsearComboSku(sku);
+    const base = combo ? porCodigo.get(combo.base) : undefined;
+    if (!exacta && !base) continue; // sin fila en costos_sku: nunca se inventa una
+    // Piso: el de la fila exacta gana; si no, el mínimo combo de la base.
+    let precioMinimo: number | null = null;
+    if (exacta?.precioMinimoUnidad != null) {
+      precioMinimo = Number(exacta.precioMinimoUnidad);
+    } else if (combo && base) {
+      const minCombo = combo.multiplicador === 2 ? base.precioMinimoComboX2 : base.precioMinimoComboX3;
+      if (minCombo != null) precioMinimo = Number(minCombo);
+    }
+    const { costoUnitario } = resolverCostoSku(sku, maestra);
+    mapa.set(original, { precioMinimo, costo: costoUnitario != null ? Number(costoUnitario) : null });
   }
   return mapa;
 }
@@ -196,7 +231,16 @@ export type CandidatoCalculado = {
   // bloqueado — ver motivoRevisarManual para el porqué).
   accionSugerida: "participar" | "modificar" | null;
   motivoRevisarManual: string | null;
+  // Nombre real y fechas tal como las manda Mercado Libre (null = no vino;
+  // nunca se inventa). PRICE_DISCOUNT no trae nombre.
+  nombreMl: string | null;
+  fechaInicioMl: string | null;
+  fechaFinMl: string | null;
 };
+
+function textoNoVacioOrNull(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v : null;
+}
 
 function precioFinal(promo: PromocionCrudaMl): number | null {
   if (Number(promo.price) > 0) return Number(promo.price);
@@ -262,17 +306,68 @@ export function fechasParaParticipar(promo: PromocionCrudaMl): { fechaInicio: st
 export const DESCUENTO_MINIMO_PRICE_DISCOUNT = 5;
 export const DESCUENTO_MAXIMO_PRICE_DISCOUNT = 80;
 
-export function descuentoFueraDeRangoPriceDiscount(tipoPromocion: string, precioOriginal: number | null, nuevoPrecio: number): string | null {
+export function descuentoFueraDeRangoPriceDiscount(
+  tipoPromocion: string,
+  precioOriginal: number | null,
+  nuevoPrecio: number,
+  // Sin piso (regla «todas») el precio sale del sugerido de Mercado
+  // Libre, no del piso de Finanzas — el motivo tiene que decirlo bien.
+  origenPrecio: "piso" | "sugerido-ml" = "piso"
+): string | null {
   if (tipoPromocion !== "PRICE_DISCOUNT" || precioOriginal == null || precioOriginal <= 0) return null;
   const descuentoPct = ((precioOriginal - nuevoPrecio) / precioOriginal) * 100;
   const descuentoRedondeado = Math.round(descuentoPct * 10) / 10;
+  const inicio = origenPrecio === "piso" ? "Con el precio mínimo de Finanzas" : "Con el precio sugerido por Mercado Libre";
   if (descuentoPct < DESCUENTO_MINIMO_PRICE_DISCOUNT) {
-    return `Con el precio mínimo de Finanzas, el descuento quedaría en ${descuentoRedondeado}% — "Descuento de precio" exige un mínimo de ${DESCUENTO_MINIMO_PRICE_DISCOUNT}%, se revisa a mano.`;
+    return `${inicio}, el descuento quedaría en ${descuentoRedondeado}% — "Descuento de precio" exige un mínimo de ${DESCUENTO_MINIMO_PRICE_DISCOUNT}%, se revisa a mano.`;
   }
   if (descuentoPct > DESCUENTO_MAXIMO_PRICE_DISCOUNT) {
-    return `Con el precio mínimo de Finanzas, el descuento quedaría en ${descuentoRedondeado}% — "Descuento de precio" no permite más de ${DESCUENTO_MAXIMO_PRICE_DISCOUNT}%, se revisa a mano.`;
+    return `${inicio}, el descuento quedaría en ${descuentoRedondeado}% — "Descuento de precio" no permite más de ${DESCUENTO_MAXIMO_PRICE_DISCOUNT}%, se revisa a mano.`;
   }
   return null;
+}
+
+// Modo «sin piso» (regla «Participar en todas») — se llama DESPUÉS de
+// los frenos 1 (variantes) y 2 (tipos sin escritura), que no dependen
+// del piso. No hay "modificar": una promoción ya activa se deja como
+// está (igualar al piso no aplica sin piso). Para una candidata el
+// precio es el que Mercado Libre ya devuelve en la promoción
+// (precioFinal: price, o suggested_discounted_price); si ML no da
+// ninguno, se omite con motivo claro — NUNCA se inventa un precio.
+function calcularSinPiso(base: CandidatoCalculado, promo: PromocionCrudaMl, estadoMl: string, esCompartida: boolean, reglas: ReglasCuentaPromocion, costo: number | null): CandidatoCalculado {
+  const { maxDiscountedPrice, precioOriginal, tipoPromocion } = base;
+  // Candidata: primero el sugerido explícito de ML; si no vino, el precio que
+  // ya devuelve la promoción (precioFinal). Activa: el precio actual.
+  const precioActual = estadoMl === "candidate" ? numeroOrNull(promo.suggested_discounted_price) ?? base.precioActual : base.precioActual;
+  const gananciaEn = (precio: number | null) => (costo != null && precio != null ? precio - costo : null);
+
+  if (estadoMl === "started" || estadoMl === "pending") {
+    return { ...base, cumpleReglas: true, precioSugerido: precioActual, gananciaEstimada: gananciaEn(precioActual) };
+  }
+  if (estadoMl !== "candidate") {
+    return { ...base, motivoRevisarManual: `Estado de Mercado Libre no reconocido ("${estadoMl}") — se revisa a mano.` };
+  }
+  // El gate de "compartida" SÍ se respeta sin piso (decisión pendiente
+  // de confirmar por Mateo).
+  if (esCompartida && !reglas.participarCompartidas) {
+    return { ...base, motivoRevisarManual: "Promoción compartida con Mercado Libre (+Meli) — esta cuenta no tiene habilitado participar en estas. Se revisa a mano." };
+  }
+  if (precioActual == null) {
+    return { ...base, motivoRevisarManual: "Mercado Libre no sugiere un precio para esta promoción — no se puede participar sin elegir el precio a mano." };
+  }
+  if (maxDiscountedPrice != null && precioActual > maxDiscountedPrice) {
+    return {
+      ...base,
+      precioSugerido: precioActual,
+      gananciaEstimada: gananciaEn(precioActual),
+      motivoRevisarManual: `El precio sugerido por Mercado Libre (${precioActual}) supera el máximo que permite esta promoción puntual (${maxDiscountedPrice}) — se revisa a mano.`,
+    };
+  }
+  const motivoFueraDeRango = descuentoFueraDeRangoPriceDiscount(tipoPromocion, precioOriginal, precioActual, "sugerido-ml");
+  if (motivoFueraDeRango) {
+    return { ...base, precioSugerido: precioActual, gananciaEstimada: gananciaEn(precioActual), motivoRevisarManual: motivoFueraDeRango };
+  }
+  return { ...base, cumpleReglas: true, accionSugerida: "participar", precioSugerido: precioActual, gananciaEstimada: gananciaEn(precioActual) };
 }
 
 // El corazón de las reglas — calculado en código, NUNCA le toca a la
@@ -284,7 +379,19 @@ export function calcularCandidatosItem(
   item: ItemConPromociones,
   reglas: ReglasCuentaPromocion,
   precioMinimo: number | null,
-  costo: number | null
+  costo: number | null,
+  // true (por defecto) = el piso de costos_sku manda, como siempre.
+  // false = modo «sin piso» (solo la regla «todas», ver el comentario
+  // de arriba): no se exige SKU ni precio mínimo, no se aplica el tope
+  // de % de la cuenta, y el precio es el que Mercado Libre sugiere.
+  aplicarPiso: boolean = true,
+  // ÚNICA excepción al piso (decisión de Mateo): monto de la «tolerancia en
+  // promociones compartidas» guardada en la cuenta (reglas adicionales), o
+  // null. Solo se usa con piso, con participarCompartidas prendido y en
+  // promociones compartidas (meli_percentage > 0) cuyo max_discounted_price
+  // queda por debajo del piso por <= monto: entonces el precio es ese
+  // máximo. En cualquier otro caso el piso sigue mandando.
+  toleranciaCompartidaBajoPiso: number | null = null
 ): CandidatoCalculado[] {
   const original = numeroOrNull(item.promociones.find((p) => numeroOrNull(p.original_price))?.original_price);
 
@@ -318,6 +425,9 @@ export function calcularCandidatosItem(
       cumpleReglas: false,
       accionSugerida: null,
       motivoRevisarManual: null,
+      nombreMl: textoNoVacioOrNull(promo.name),
+      fechaInicioMl: textoNoVacioOrNull(promo.start_date),
+      fechaFinMl: textoNoVacioOrNull(promo.finish_date),
     };
 
     // 1) Variantes — SIEMPRE a mano, sin importar el tipo ni el estado
@@ -344,15 +454,20 @@ export function calcularCandidatosItem(
       return { ...base, motivoRevisarManual: `El tipo "${tipoPromocion}" no se puede ajustar por la API de Mercado Libre — solo se puede desde la Central de Promociones ("Solo en ML").` };
     }
 
-    // 3) Precio mínimo — freno real de Mateo, nunca se apaga: sin un
-    // piso real de costos_sku, ni "participar" ni "modificar" se
-    // calculan — nunca se inventa un precio con el sugerido de
-    // Mercado Libre como respaldo.
+    if (!aplicarPiso) return calcularSinPiso(base, promo, estadoMl, esCompartida, reglas, costo);
+
+    // 3) Precio mínimo — freno real de Mateo: sin un piso real de
+    // costos_sku, ni "participar" ni "modificar" se calculan — nunca se
+    // inventa un precio con el sugerido de Mercado Libre como respaldo
+    // (salvo en el modo explícito aplicarPiso=false, arriba).
     if (precioMinimo == null) {
       return { ...base, motivoRevisarManual: "Falta precio mínimo para este SKU en Finanzas — no se puede participar ni ajustar hasta que se cargue." };
     }
 
-    const gananciaEstimada = costo != null ? precioMinimo - costo : null;
+    const entraBajoPiso = reglas.participarCompartidas && aplicaToleranciaCompartida({ esCompartida, precioMinimo, maxDiscountedPrice }, toleranciaCompartidaBajoPiso);
+    // Precio con el que se entra: el piso, salvo la excepción de arriba.
+    const precioDeEntrada = entraBajoPiso && maxDiscountedPrice != null ? maxDiscountedPrice : precioMinimo;
+    const gananciaEstimada = costo != null ? precioDeEntrada - costo : null;
 
     // 4) Ya confirmada (started/pending) — igualar al piso si está por
     // encima, solo si la cuenta tiene esa regla prendida.
@@ -360,8 +475,8 @@ export function calcularCandidatosItem(
       if (!reglas.igualarAlPiso) {
         return { ...base, cumpleReglas: true, precioSugerido: precioActual, gananciaEstimada: costo != null && precioActual != null ? precioActual - costo : null };
       }
-      if (precioActual != null && precioActual > precioMinimo) {
-        if (maxDiscountedPrice != null && precioMinimo > maxDiscountedPrice) {
+      if (precioActual != null && precioActual > precioDeEntrada) {
+        if (maxDiscountedPrice != null && precioMinimo > maxDiscountedPrice && !entraBajoPiso) {
           return {
             ...base,
             precioSugerido: precioMinimo,
@@ -369,11 +484,11 @@ export function calcularCandidatosItem(
             motivoRevisarManual: `El piso (${precioMinimo}) está por encima del máximo que permite esta promoción puntual (${maxDiscountedPrice}) — no se puede ajustar sin quedar por encima de lo que Mercado Libre deja.`,
           };
         }
-        const motivoFueraDeRango = descuentoFueraDeRangoPriceDiscount(tipoPromocion, original, precioMinimo);
+        const motivoFueraDeRango = descuentoFueraDeRangoPriceDiscount(tipoPromocion, original, precioDeEntrada);
         if (motivoFueraDeRango) {
-          return { ...base, precioSugerido: precioMinimo, gananciaEstimada, motivoRevisarManual: motivoFueraDeRango };
+          return { ...base, precioSugerido: precioDeEntrada, gananciaEstimada, motivoRevisarManual: motivoFueraDeRango };
         }
-        return { ...base, cumpleReglas: true, accionSugerida: "modificar", precioSugerido: precioMinimo, gananciaEstimada };
+        return { ...base, cumpleReglas: true, accionSugerida: "modificar", precioSugerido: precioDeEntrada, gananciaEstimada };
       }
       return { ...base, cumpleReglas: true, precioSugerido: precioActual, gananciaEstimada: costo != null && precioActual != null ? precioActual - costo : null };
     }
@@ -383,7 +498,7 @@ export function calcularCandidatosItem(
       if (esCompartida && !reglas.participarCompartidas) {
         return { ...base, motivoRevisarManual: "Promoción compartida con Mercado Libre (+Meli) — esta cuenta no tiene habilitado participar en estas. Se revisa a mano." };
       }
-      if (maxDiscountedPrice != null && precioMinimo > maxDiscountedPrice) {
+      if (maxDiscountedPrice != null && precioMinimo > maxDiscountedPrice && !entraBajoPiso) {
         return {
           ...base,
           precioSugerido: precioMinimo,
@@ -392,21 +507,21 @@ export function calcularCandidatosItem(
         };
       }
       if (original != null && original > 0) {
-        const descuentoPct = ((original - precioMinimo) / original) * 100;
+        const descuentoPct = ((original - precioDeEntrada) / original) * 100;
         if (descuentoPct > reglas.descuentoMaximoPct) {
           return {
             ...base,
-            precioSugerido: precioMinimo,
+            precioSugerido: precioDeEntrada,
             gananciaEstimada,
             motivoRevisarManual: `Igualar al piso implica ${Math.round(descuentoPct * 10) / 10}% de descuento, por encima del tope configurado para esta cuenta (${reglas.descuentoMaximoPct}%) — se revisa a mano.`,
           };
         }
       }
-      const motivoFueraDeRango = descuentoFueraDeRangoPriceDiscount(tipoPromocion, original, precioMinimo);
+      const motivoFueraDeRango = descuentoFueraDeRangoPriceDiscount(tipoPromocion, original, precioDeEntrada);
       if (motivoFueraDeRango) {
-        return { ...base, precioSugerido: precioMinimo, gananciaEstimada, motivoRevisarManual: motivoFueraDeRango };
+        return { ...base, precioSugerido: precioDeEntrada, gananciaEstimada, motivoRevisarManual: motivoFueraDeRango };
       }
-      return { ...base, cumpleReglas: true, accionSugerida: "participar", precioSugerido: precioMinimo, gananciaEstimada };
+      return { ...base, cumpleReglas: true, accionSugerida: "participar", precioSugerido: precioDeEntrada, gananciaEstimada };
     }
 
     return { ...base, motivoRevisarManual: `Estado de Mercado Libre no reconocido ("${estadoMl}") — se revisa a mano.` };

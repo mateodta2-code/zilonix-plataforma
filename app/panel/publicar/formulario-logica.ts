@@ -156,7 +156,34 @@ export type EstadoInicialFormulario = {
   variantes: VariantesTexto | null;
   portadasPorVariante: Record<string, string>;
   modoPrueba: boolean;
+  // Solo al cargar una publicación de Falabella desde el historial: lo propio
+  // de Falabella (categoría, atributos, medidas) para precargar su sección.
+  falabella?: { categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
 };
+
+// Cargar/Reintentar y Duplicar de una fila de FALABELLA: mismo criterio que el
+// de Mercado Libre — Reintentar deja marcada la cuenta de Falabella, Duplicar
+// la deja desmarcada; todo lo demás se copia igual. El precio de «Datos
+// generales» es la oferta (el precio normal se vuelve a calcular).
+export function construirEstadoInicialFalabella(
+  p: {
+    cuentaId: string;
+    borrador: { sku: string; titulo: string; descripcion: string; precioOferta: number; stock: number; imagenes: string[]; categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
+  },
+  modo: "reintentar" | "duplicar"
+): EstadoInicialFormulario {
+  const b = p.borrador;
+  return {
+    ...estadoInicialVacioBase(),
+    cuentasIncluidas: modo === "reintentar" ? [p.cuentaId] : [],
+    datosPorCuenta: { [p.cuentaId]: { titulo: b.titulo, descripcion: b.descripcion, portadaUrl: b.imagenes[0] ?? "" } },
+    precio: String(b.precioOferta),
+    stock: String(b.stock),
+    sku: b.sku,
+    imagenes: b.imagenes,
+    falabella: { categoriaId: b.categoriaId, atributos: b.atributos, medidas: b.medidas },
+  };
+}
 
 // Punto 8 — "Cargar/Reintentar: carga ese producto en el formulario de
 // arriba... (solo en las cuentas que fallaron, preseleccionadas)" /
@@ -237,6 +264,42 @@ export function moverFoto(fotos: string[], desde: number, hasta: number): string
   const [movida] = copia.splice(desde, 1);
   copia.splice(hasta, 0, movida);
   return copia;
+}
+
+// «Crear con IA» → imágenes generadas (23-nov): entran solas a la galería
+// y se pueden arrastrar a un lugar. MIME propio del arrastre desde una
+// tarjeta generada (no es un archivo: es una URL ya subida a Cloudinary).
+export const TIPO_ARRASTRE_FOTO_URL = "application/x-zilonix-foto-url";
+
+// Pone `url` en la posición `indice`: si ya está, la mueve; si no, la
+// inserta (indice fuera de rango = al final). Con `limite` lleno y una
+// URL nueva no cambia nada (devuelve null para que se avise).
+export function ponerFotoEn(fotos: string[], url: string, indice: number, limite: number | null): string[] | null {
+  const actual = fotos.indexOf(url);
+  if (actual >= 0) return moverFoto(fotos, actual, Math.min(Math.max(indice, 0), fotos.length - 1));
+  if (limite != null && fotos.length >= limite) return null;
+  const copia = [...fotos];
+  copia.splice(Math.min(Math.max(indice, 0), copia.length), 0, url);
+  return copia;
+}
+
+// Al regenerar una imagen: la nueva queda en el lugar de la anterior. Si
+// la anterior ya no está (la quitaron), la nueva va al final.
+export function reemplazarOAgregarFoto(fotos: string[], nueva: string, anterior: string | null, limite: number | null): string[] | null {
+  if (fotos.includes(nueva)) return fotos;
+  const i = anterior ? fotos.indexOf(anterior) : -1;
+  if (i >= 0) return fotos.map((f, idx) => (idx === i ? nueva : f));
+  return ponerFotoEn(fotos, nueva, fotos.length, limite);
+}
+
+// «Descargar» de una imagen creada con IA (23-nov): en Cloudinary, la
+// transformación documentada fl_attachment hace que el navegador la
+// descargue en vez de abrirla (el atributo download no sirve entre
+// dominios). Cualquier otra URL queda igual.
+export function urlDescarga(url: string): string {
+  const m = url.match(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.*)$/);
+  if (!m || m[2].startsWith("fl_attachment")) return url;
+  return `${m[1]}fl_attachment/${m[2]}`;
 }
 
 // --- Parte 3 (importadores + permalink) ---

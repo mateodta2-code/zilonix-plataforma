@@ -34,6 +34,12 @@
    El brillo real de marca en hover es esta línea de abajo (azul-metal-3
    en vez de transparent), con el mismo resplandor que ya usa la
    pestaña activa (::after, más abajo). */
+.pestana:is(button) {
+  background: none;
+  border-width: 0 0 2px;
+  font-family: inherit;
+}
+
 .pestana:hover {
   color: var(--texto-zona-oscura);
   border-bottom-color: var(--azul-metal-3);
@@ -64,4 +70,18 @@
 .pestana[data-deshabilitada="true"] {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* 17-nov: desde que la franja negra del tema claro es corta (en px),
+   un aviso arriba (ej. "Token vencido" en Despachos) empuja las
+   pestañas a la parte blanca y el texto de zona oscura no se leía.
+   zonaFondo.ts marca data-zona según dónde caen de verdad; en la zona
+   clara usan el texto normal del tema claro. */
+:root[data-tema="claro"] .contenedor[data-zona="clara"] .pestana {
+  color: var(--texto-suave);
+}
+
+:root[data-tema="claro"] .contenedor[data-zona="clara"] .pestana:hover,
+:root[data-tema="claro"] .contenedor[data-zona="clara"] .pestana[data-activa="true"] {
+  color: var(--texto);
 }

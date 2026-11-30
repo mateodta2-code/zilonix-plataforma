@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Chip } from "@/components/marco/Chip";
 import { Boton } from "@/components/marco/Boton";
+import { BarraCarga } from "@/components/marco/BarraCarga";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { InsigniaExtension } from "@/components/marco/InsigniaExtension";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
@@ -30,7 +31,8 @@ import {
   type SesionBusqueda,
 } from "@/lib/ml/listadoCliente";
 import { ETIQUETA_APROXIMADO } from "@/lib/seguimiento/aproximados";
-import { generarVariantesBusqueda } from "@/lib/ml/variantesBusqueda";
+import { completarQueriesAnalizar, generarVariantesBusqueda } from "@/lib/ml/variantesBusqueda";
+import { ComparacionFoto } from "./ComparacionFoto";
 import { consumirClicAnalizarReciente, marcarClicAnalizar, type PlataformaAnalizar } from "./analizarClic";
 import { generarQueriesAnalizarAction, generarQueriesPlataformaAction } from "./actions";
 import { INTERRUPTORES_EXTENSION } from "@/lib/extension/configuracion";
@@ -205,6 +207,8 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   const [cargado, setCargado] = useState(false);
 
   const [escaneoEnCurso, setEscaneoEnCurso] = useState(false);
+  // Para mostrar «completa» ~4 s cuando termina un escaneo (ML o secundaria).
+  const [escaneoTermino, setEscaneoTermino] = useState(false);
   const [queriesUsadas, setQueriesUsadas] = useState<string[]>([]);
   const [escaneoPlataformaEnCurso, setEscaneoPlataformaEnCurso] = useState<string | null>(null);
   const [captchaPlataforma, setCaptchaPlataforma] = useState<string | null>(null);
@@ -362,7 +366,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     const marca = consumirClicAnalizarReciente();
     if (!marca) return;
     if (marca.plataforma === "ml") {
-      void escanearMercadoLibre(marca.pais);
+      void escanearMercadoLibre(marca.pais, marca.consultasFoto);
     } else {
       void analizarEnPlataforma(marca.plataforma);
     }
@@ -386,7 +390,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
       clearInterval(id);
       const marca = consumirClicAnalizarReciente();
       if (!marca) return;
-      marcarClicAnalizar(marca.pais, marca.plataforma);
+      marcarClicAnalizar(marca.pais, marca.plataforma, marca.consultasFoto);
       ponerAviso("extension", AVISO_EXTENSION_SIN_RESPUESTA);
     }, 250);
     return () => clearInterval(id);
@@ -398,13 +402,21 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   // de la versión anterior (que solo vivían dentro del efecto) — mismo
   // criterio que ya usa `limitePlataformaRef` para el escaneo
   // multiplataforma.
-  async function escanearMercadoLibre(pais: string) {
+  async function escanearMercadoLibre(pais: string, consultasFoto?: string[]) {
     if (limiteMlRef.current) clearTimeout(limiteMlRef.current);
     let queries: string[];
-    try {
-      queries = await generarQueriesAnalizarAction(termino);
-    } catch {
-      queries = generarVariantesBusqueda(termino);
+    if (consultasFoto?.length) {
+      // «Buscar por foto»: las consultas ya vienen de la IA de la empresa
+      // (editadas por la persona) — se mezclan con el término y el respaldo
+      // de reglas, tope TOPE_QUERIES_ANALIZAR, y NO se llama a la IA de la
+      // plataforma (generarQueriesAnalizarAction), que Zilonix pagaría.
+      queries = completarQueriesAnalizar(termino, consultasFoto);
+    } else {
+      try {
+        queries = await generarQueriesAnalizarAction(termino);
+      } catch {
+        queries = generarVariantesBusqueda(termino);
+      }
     }
     if (!queries.length) return;
     terminoEscaneoMlRef.current = termino;
@@ -594,6 +606,16 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     }
     return lista;
   }, [bloques, yaTieneBloqueMl]);
+
+  const escaneoActivo = algoEnCurso;
+  const nombrePlataformaEnCurso = plataformasPendientes.find((x) => x.tipo === escaneoPlataformaEnCurso)?.nombre ?? escaneoPlataformaEnCurso ?? "";
+  // Al pasar de «en curso» a terminado, la barra muestra «completa» (se oculta sola en ~4 s).
+  const estabaActivo = useRef(false);
+  useEffect(() => {
+    if (estabaActivo.current && !escaneoActivo) setEscaneoTermino(true);
+    if (escaneoActivo) setEscaneoTermino(false);
+    estabaActivo.current = escaneoActivo;
+  }, [escaneoActivo]);
 
   function analizarSecundaria(tipo: PlataformaAnalizar) {
     if (tipo === "ml") {
@@ -820,11 +842,16 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
         </div>
       ))}
 
-      {escaneoEnCurso ? (
-        <div className={styles.insignia}>
-          <Chip estado="aviso">Escaneando Mercado Libre…</Chip>
-          <span className={styles.notaInsignia}>La extensión está abriendo y cerrando el listado real — no cierres esta pestaña, ya vuelve sola.</span>
-        </div>
+      <BarraCarga
+        estado={escaneoActivo ? "cargando" : escaneoTermino ? "completa" : "inactiva"}
+        titulo={escaneoPlataformaEnCurso ? `Analizando ${nombrePlataformaEnCurso}…` : "Escaneando Mercado Libre…"}
+        avance={null}
+        textoCompleta="Análisis completo"
+        ariaLabel="Progreso del escaneo"
+        sticky={false}
+      />
+      {escaneoActivo ? (
+        <p className={styles.notaInsignia}>La extensión está abriendo y cerrando el listado real — no cierres esta pestaña, ya vuelve sola.</p>
       ) : null}
 
       {queriesUsadas.length > 1 ? (
@@ -844,7 +871,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
           {plataformasPendientes.map(({ tipo, nombre }) => {
             const enCursoEsta = (tipo === "ml" && escaneoEnCurso) || escaneoPlataformaEnCurso === tipo;
             return (
-              <Boton key={tipo} type="button" variante="secundario" chico disabled={algoEnCurso} onClick={() => analizarSecundaria(tipo)}>
+              <Boton key={tipo} type="button" variante="primario" disabled={algoEnCurso} onClick={() => analizarSecundaria(tipo)}>
                 {enCursoEsta ? `Analizando ${nombre}…` : nombre}
               </Boton>
             );
@@ -878,10 +905,10 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
           <Chip estado="aviso">
             {pendiente.plataforma}: {pendiente.productos.length} candidatos recibidos
           </Chip>
-          <Boton type="button" variante="secundario" chico onClick={confirmarPendiente}>
+          <Boton type="button" variante="primario" onClick={confirmarPendiente}>
             Agregar como bloque nuevo
           </Boton>
-          <Boton type="button" variante="fantasma" chico onClick={descartarPendiente}>
+          <Boton type="button" variante="fantasma" onClick={descartarPendiente}>
             Descartar
           </Boton>
         </div>
@@ -889,13 +916,15 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
 
       {conExtension && top8ParaResenas.length > 0 ? (
         <div className={styles.insignia}>
-          <Boton type="button" variante="secundario" chico onClick={verResenas} disabled={resenasEnCurso}>
+          <Boton type="button" variante="primario" onClick={verResenas} disabled={resenasEnCurso}>
             {resenasEnCurso ? "Leyendo reseñas…" : `Ver reseñas (Top ${top8ParaResenas.length} ML)`}
           </Boton>
         </div>
       ) : null}
 
       {!bloques.length ? <p className={styles.notaInsignia}>Todavía no hay ningún bloque — analizá un término para empezar.</p> : null}
+
+      <ComparacionFoto termino={termino} bloques={bloques} />
 
       {bloques.map((bloque) => {
         const esMl = bloque.plataforma.startsWith("Mercado Libre");
@@ -937,14 +966,14 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
                 ))}
               </select>
               {hayAusentesMl ? (
-                <Boton type="button" variante="secundario" chico onClick={() => completarVendidosBloque(bloque)}>
+                <Boton type="button" variante="primario" onClick={() => completarVendidosBloque(bloque)}>
                   {yaAbrioCompletar[bloque.id] ? "Completar vendidos de nuevo" : "Completar vendidos"}
                 </Boton>
               ) : null}
-              <Boton type="button" variante="fantasma" chico onClick={() => toggleColapso(bloque.id)}>
+              <Boton type="button" variante="fantasma" onClick={() => toggleColapso(bloque.id)}>
                 {colapsado ? "Mostrar" : "Ocultar"}
               </Boton>
-              <Boton type="button" variante="fantasma" chico onClick={() => eliminarBloque(bloque.id)}>
+              <Boton type="button" variante="fantasma" onClick={() => eliminarBloque(bloque.id)}>
                 Eliminar
               </Boton>
             </div>

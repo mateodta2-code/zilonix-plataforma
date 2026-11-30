@@ -10,6 +10,7 @@ import {
   type EstadoVistaRecalculo,
 } from "@/app/panel/finanzas/ventas/actions";
 import { Boton } from "@/components/marco/Boton";
+import { BarraCarga } from "@/components/marco/BarraCarga";
 import { Campo } from "@/components/marco/Campo";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { parsearComboSku } from "@/lib/finanzas/combo-sku";
@@ -17,6 +18,7 @@ import { mostrarMonto } from "@/lib/finanzas/montos";
 import type { CambioCosto, OmitidoRecalculo } from "@/lib/finanzas/recalcular-costos";
 import { MENSAJE_FILTRO_VACIO, type EntradaFiltroRecalculo } from "@/lib/finanzas/recalculo-pantalla";
 import estilos from "./ventasUtilidad.module.css";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 // Issue #131 (Parte C) — recalcular el costo congelado de ventas ya
 // guardadas con el costo actual de la tabla maestra. Primero «Ver
@@ -134,11 +136,19 @@ export function PanelRecalculoCostos() {
           <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="zx-control" />
         </Campo>
         <div className={estilos.accionesFiltro}>
-          <Boton type="submit" chico disabled={pendiente}>
+          <Boton type="submit" disabled={pendiente}>
             {pendiente && accion === "ver" ? "Buscando…" : "Ver cambios"}
           </Boton>
         </div>
       </form>
+
+      <BarraCarga
+        estado={pendiente && accion ? "cargando" : "inactiva"}
+        titulo={accion === "confirmar" ? "Aplicando recálculo…" : "Buscando cambios de costo…"}
+        avance={null}
+        ariaLabel="Progreso del recálculo de costos"
+        sticky={false}
+      />
 
       {aviso && (
         <div className={aviso.tipo === "exito" ? estilos.avisoExito : estilos.avisoError} role="status">
@@ -167,7 +177,7 @@ export function PanelRecalculoCostos() {
                       </Link>
                     </CeldaTabla>
                     <CeldaTabla className={estilos.numero}>{c.linea}</CeldaTabla>
-                    <CeldaTabla>{c.skuCodigo}</CeldaTabla>
+                    <CeldaTabla><SkuCopiable sku={c.skuCodigo} /></CeldaTabla>
                     <CeldaTabla className={estilos.numero}>{c.antes === null ? "Sin costo" : mostrarMonto(c.antes)}</CeldaTabla>
                     <CeldaTabla className={estilos.numero}>{mostrarMonto(c.despues)}</CeldaTabla>
                     <CeldaTabla>{textoOrigen(c)}</CeldaTabla>
@@ -185,7 +195,7 @@ export function PanelRecalculoCostos() {
               <ul className={estilos.listaSimple}>
                 {vista.omitidos.map((o) => (
                   <li key={`${o.pedidoId}-${o.linea}`}>
-                    {ETIQUETA_OMITIDO[o.motivo]} · {o.skuCodigo ?? "sin SKU"} · línea {o.linea} ·{" "}
+                    {ETIQUETA_OMITIDO[o.motivo]} · {o.skuCodigo ? <SkuCopiable sku={o.skuCodigo} /> : "sin SKU"} · línea {o.linea} ·{" "}
                     <Link href={`/panel/finanzas/ventas/${o.pedidoId}`} className={estilos.enlace}>
                       ver venta
                     </Link>

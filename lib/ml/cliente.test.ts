@@ -39,6 +39,7 @@ import {
   PATRON_ID_PRODUCTO_O_ITEM,
   resolverCategoria,
   salirDePromocionMl,
+  visitasItemMl,
 } from "./cliente";
 
 function respuestaJson(data: unknown, status = 200) {
@@ -1312,5 +1313,64 @@ describe("salirDePromocionMl — rama feat-promociones (SIN CONFIRMAR contra Mer
   it("falla de red: {ok:false, status:0}, nunca lanza", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("red caída"); }));
     await expect(salirDePromocionMl("MCO111", "token", "p1", "DEAL")).resolves.toEqual({ ok: false, status: 0, textoCrudo: "" });
+  });
+});
+
+describe("actualizarNombreFamiliaMl (título de «User Products», 22-nov)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("PUT /user-products-families/{family_id} con solo family_name", async () => {
+    const llamadas: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      llamadas.push({ url, init });
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const { actualizarNombreFamiliaMl } = await import("./cliente");
+    const r = await actualizarNombreFamiliaMl("6267009945680719", "token", "Compresa de hielo para rodilla");
+    expect(r.ok).toBe(true);
+    expect(llamadas).toHaveLength(1);
+    expect(llamadas[0].url).toBe("https://api.mercadolibre.com/user-products-families/6267009945680719");
+    expect(llamadas[0].init?.method).toBe("PUT");
+    expect(JSON.parse(String(llamadas[0].init?.body))).toEqual({ family_name: "Compresa de hielo para rodilla" });
+  });
+
+  it("rechaza un family_id que no es número sin llamar a Mercado Libre", async () => {
+    const fetchFalso = vi.fn();
+    vi.stubGlobal("fetch", fetchFalso);
+    const { actualizarNombreFamiliaMl } = await import("./cliente");
+    await expect(actualizarNombreFamiliaMl("../items/MCO1", "token", "x")).rejects.toThrow();
+    expect(fetchFalso).not.toHaveBeenCalled();
+  });
+});
+
+describe("lib/ml/cliente — visitasItemMl con ending (Optimización, período Hoy y rango)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function urlPedida(fetchMock: ReturnType<typeof vi.fn>): string {
+    return String(fetchMock.mock.calls[0][0]);
+  }
+
+  it("sin ending arma la misma URL de siempre", async () => {
+    const fetchMock = vi.fn(async () => respuestaJson({ total_visits: 12 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await visitasItemMl("MCO123", "token", 7)).toBe(12);
+    expect(urlPedida(fetchMock)).toMatch(/\/items\/MCO123\/visits\/time_window\?last=7&unit=day$/);
+  });
+
+  it("con ending agrega &ending= (exclusivo, tal cual lo recibe)", async () => {
+    const fetchMock = vi.fn(async () => respuestaJson({ total_visits: 3 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await visitasItemMl("MCO123", "token", 15, "2026-11-16")).toBe(3);
+    expect(urlPedida(fetchMock)).toMatch(/\?last=15&unit=day&ending=2026-11-16$/);
+  });
+
+  it("un ending con formato raro lanza y nunca llama a fetch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(visitasItemMl("MCO123", "token", 7, "2026-11-16&x=1")).rejects.toThrow();
+    await expect(visitasItemMl("MCO123", "token", 7, "mañana")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

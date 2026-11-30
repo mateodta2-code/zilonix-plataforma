@@ -4,6 +4,7 @@ import * as indicadores from "@/lib/finanzas/indicadores";
 import * as metaMes from "@/lib/finanzas/meta-mes";
 import * as tablero from "@/lib/finanzas/tablero";
 import { guardarMetaMensual } from "@/lib/metas-mensuales";
+import { guardarMetaVentasDia } from "@/lib/en-vivo/meta-dia";
 import { crearEmpresaConPermisos } from "@/lib/test-utils/empresa-con-permiso";
 import PanelPage from "./page";
 
@@ -174,5 +175,26 @@ describe("Inicio (#143; Hoy · Meta · Período, 13-nov)", () => {
       expect(html).not.toContain(`href="${ruta}"`);
     }
     expect(html).not.toContain(">Resumen<");
+  });
+
+  it("En vivo (29-nov): con ventas.consultar sale arriba, sin ventas hoy y con la meta del día; sin el permiso no sale", async () => {
+    const permisos: PermisoPrueba[] = [{ modulo: "ventas", accion: "consultar" }];
+    const e = await crearEmpresaConPermisos("Inicio en vivo", permisos);
+    const html = await pintarInicio(e, permisos);
+    for (const texto of ["En vivo · hoy", "Vendido hoy", "Modo TV", "Todavía no hay ventas hoy", "Sin meta de ventas del día."]) {
+      expect(html).toContain(texto);
+    }
+    // Quien no es Dueño no ve cómo ponerla.
+    expect(html).not.toContain("Poner meta del día");
+
+    await guardarMetaVentasDia({ empresaId: e.empresaId, usuarioId: e.usuarioId, monto: "5000000.00", moneda: "COP" });
+    const conMeta = await pintarInicio(e, permisos, {}, "Dueño");
+    expect(conMeta).toContain("Meta del día");
+    expect(conMeta).toContain("0 %");
+    expect(conMeta).toContain("Cambiar meta");
+
+    const sinVentas = await crearEmpresaConPermisos("Inicio sin ventas", [{ modulo: "inventario", accion: "consultar" }]);
+    const nada = await pintarInicio(sinVentas, [{ modulo: "inventario", accion: "consultar" }]);
+    expect(nada).not.toContain("En vivo · hoy");
   });
 });

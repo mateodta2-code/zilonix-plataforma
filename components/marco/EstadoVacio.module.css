@@ -15,7 +15,7 @@
   border: 1px solid transparent;
   border-radius: var(--radio-tarjeta);
   background:
-    var(--tarjeta-fondo) padding-box,
+    var(--tarjeta-fondo-capa) padding-box,
     var(--degradado-plata-borde) border-box;
   overflow: hidden;
 }
@@ -42,4 +42,19 @@
   height: 2px;
   background: linear-gradient(90deg, transparent, var(--azul-metal-3), transparent);
   pointer-events: none;
+}
+
+/* Tema de día (issue #518): fondo claro y sombra suave, con el borde
+   azul-plata y los filetes de marca (tokens claros de globals.css). */
+:root[data-tema="claro"] .vacio {
+  border: 1px solid transparent;
+  background:
+    var(--tarjeta-fondo-capa) padding-box,
+    var(--degradado-plata-borde) border-box;
+  box-shadow: var(--sombra-tarjeta);
+}
+
+:root[data-tema="claro"] .vacio::before,
+:root[data-tema="claro"] .vacio::after {
+  background: var(--filete-marca-gradiente);
 }

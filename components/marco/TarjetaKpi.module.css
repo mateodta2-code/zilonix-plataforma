@@ -15,7 +15,7 @@
   border-radius: var(--radio-tarjeta);
   background:
     radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
-    var(--kpi-fondo) padding-box,
+    var(--kpi-fondo-capa) padding-box,
     var(--degradado-plata-borde) border-box;
   padding: 16px 18px;
   display: flex;
@@ -74,15 +74,37 @@
   margin: 0;
 }
 
+.tituloConJunto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .valor {
   margin: 0;
   font-family: var(--fuente-titulos);
   /* Manual de marca: ExtraBold (800) para cifras grandes. */
   font-weight: 800;
-  font-size: 28px;
+  /* Issue #525: las cifras largas («COP 16.059.595») se partían en dos líneas.
+     27-nov: y en tarjetas angostas se cortaban («$ 27.466.7…», con rangos
+     de hasta 1 año en Ventas y utilidad). El tamaño sale del ancho de la
+     tarjeta (cqi de .cajaValor): ~13 caracteres caben enteros; nunca
+     menos de 15px ni más de 28px. Sin soporte de cqi queda el de antes. */
+  font-size: clamp(20px, 1.6vw + 8px, 28px);
+  font-size: clamp(15px, 11.5cqi, 28px);
   line-height: 1.15;
-  /* "COP 1.234.000 · USD 50" no cabe en una columna del grid a 28px. */
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Contenedor que da el ancho de la tarjeta a la cifra (container
+   query). Ocupa todo el ancho: la tarjeta vive en rejillas de columnas
+   fijas, así que su ancho nunca depende de la cifra. */
+.cajaValor {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
 }
 
 .detalle {
@@ -116,4 +138,24 @@
   width: 100%;
   height: 28px;
   margin-top: 4px;
+}
+
+/* Tema de día (issue #518): fondo claro y sombra suave, con el borde
+   azul-plata y los filetes de marca (tokens claros de globals.css). */
+:root[data-tema="claro"] .tarjeta {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
+    var(--kpi-fondo-capa) padding-box,
+    var(--degradado-plata-borde) border-box;
+  box-shadow: var(--sombra-tarjeta);
+}
+
+:root[data-tema="claro"] .tarjeta::before,
+:root[data-tema="claro"] .tarjeta::after {
+  background: var(--filete-marca-gradiente);
+}
+
+:root[data-tema="claro"] .tarjeta:hover {
+  box-shadow: var(--sombra-tarjeta), var(--sombra-marca-hover);
 }

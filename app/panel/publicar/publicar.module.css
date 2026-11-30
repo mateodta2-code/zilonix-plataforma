@@ -21,6 +21,12 @@
     var(--degradado-plata-borde) border-box;
   box-shadow: var(--filete-marca-arriba-abajo);
   color: var(--texto-superficie-2);
+  /* Pinta su propio --superficie-2: el texto, las etiquetas (Campo) y
+     la letra suave usan los colores de ESE fondo, no los de zona
+     oscura que redefine la Tarjeta que lo rodea (tema claro). */
+  --texto: var(--texto-superficie-2);
+  --texto-suave: var(--texto-suave-superficie-2);
+  --plata-etiqueta: var(--plata-etiqueta-superficie-2);
 }
 
 .miniatura {
@@ -147,4 +153,209 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* «Crear con IA» (PR1, textos). */
+.crearIA,
+.bloqueIA {
+  display: grid;
+  gap: 12px;
+}
+
+.bloqueIA {
+  padding-top: 14px;
+  border-top: 1px solid var(--borde);
+}
+
+/* Sub pestañas «Generar imágenes / Títulos / Descripción» (24-nov). La
+   pestaña inactiva solo se oculta (sigue montada): el display de la clase
+   le ganaría al [hidden] del navegador, por eso va explícito. */
+.subPestanasIA {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crearIA[hidden] {
+  display: none;
+}
+
+.ayudaIA {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.avisoIA {
+  margin: 0;
+  font-size: 13px;
+  color: var(--peligro-texto);
+}
+
+.okIA {
+  margin: 0;
+  font-size: 13px;
+  color: var(--exito-texto, var(--acento-fuerte));
+}
+
+.fichaIA {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.etiquetaFichaIA {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tituloIA {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--borde);
+  font-size: 14px;
+}
+
+.contadorIA {
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+
+/* Barra de caracteres usados del título (60 o 120). */
+.barraTituloIA {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--borde);
+  overflow: hidden;
+}
+
+.barraTituloIA > span {
+  display: block;
+  height: 100%;
+  background: var(--acento, currentColor);
+}
+
+/* «Más buscados en la categoría». */
+.masBuscadosIA {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.accionesIA {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.palabraIA {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 10px;
+}
+
+/* «Generar con IA» (PR2, imágenes). */
+.filtroIA {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.tiposIA {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.tipoIA {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.tarjetasIA {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.tarjetaIA {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-boton);
+}
+
+.miniaturaIA {
+  width: 180px;
+  height: 180px;
+  object-fit: contain;
+  border-radius: var(--radio-boton);
+  background: var(--fondo-foto);
+}
+
+.promptIA {
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+
+.promptIA summary {
+  cursor: pointer;
+  color: var(--acento-fuerte);
+  font-weight: 600;
+}
+
+.promptIA p {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.enlaceIA {
+  font-size: 13px;
+  color: var(--acento-fuerte);
+}
+
+/* Ficha confirmada: plegada en una línea, se despliega para revisarla. */
+.fichaPlegadaIA {
+  display: grid;
+  gap: 12px;
+}
+
+.fichaPlegadaIA summary {
+  cursor: pointer;
+  font-size: 14px;
+  padding: 8px 0;
+}
+
+
+.listaTitulosIA {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listaKeywordsIA {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

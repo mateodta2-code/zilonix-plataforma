@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("dns/promises", () => ({ lookup: vi.fn() }));
 
 import { lookup } from "dns/promises";
-import { ErrorProveedorIA, llamarIA } from "./proveedores";
+import { ErrorProveedorIA, llamarIA, llamarIAConImagenes, MARGEN_RAZONAMIENTO_TOKENS, tiempoDeEspera } from "./proveedores";
 import type { ConexionIAConClave } from "./tipos";
 
 const lookupMock = lookup as unknown as ReturnType<typeof vi.fn>;
@@ -19,7 +19,7 @@ function respuestaJson(data: unknown, status = 200): Response {
 }
 
 function conexion(overrides: Partial<ConexionIAConClave> = {}): ConexionIAConClave {
-  return { id: "c1", proveedor: "anthropic", baseUrl: null, modelo: "claude-sonnet-5", actualizadoTs: new Date(), apiKey: "clave-real", ...overrides };
+  return { id: "c1", nombre: "IA", esPrincipal: true, proveedor: "anthropic", baseUrl: null, modelo: "claude-sonnet-5", actualizadoTs: new Date(), apiKey: "clave-real", ...overrides };
 }
 
 // Rama feat-promociones, punto 6 — cada proveedor habla el contrato
@@ -51,6 +51,26 @@ describe("llamarIA — dispatch por proveedor (rama feat-promociones)", () => {
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("https://api.openai.com/v1/chat/completions");
     expect((init?.headers as Record<string, string>).authorization).toBe("Bearer clave-real");
+  });
+
+  it("openai — max_completion_tokens (nunca max_tokens, que gpt-5 rechaza con 400) y margen para los modelos que razonan", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({ choices: [{ message: { content: "ok" } }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await llamarIA(conexion({ proveedor: "openai", modelo: "gpt-5-mini" }), "hola", { maxTokens: 16 });
+    await llamarIA(conexion({ proveedor: "openai", modelo: "o4-mini" }), "hola", { maxTokens: 16 });
+    await llamarIA(conexion({ proveedor: "openai", modelo: "gpt-4.1-mini" }), "hola", { maxTokens: 16 });
+    const cuerpos = fetchMock.mock.calls.map(([, init]) => JSON.parse(init?.body as string));
+    for (const c of cuerpos) expect(c).not.toHaveProperty("max_tokens");
+    expect(cuerpos.map((c) => c.max_completion_tokens)).toEqual([16 + MARGEN_RAZONAMIENTO_TOKENS, 16 + MARGEN_RAZONAMIENTO_TOKENS, 16]);
+  });
+
+  it("xai y otro compatible siguen con max_tokens", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({ choices: [{ message: { content: "ok" } }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await llamarIA(conexion({ proveedor: "xai", modelo: "grok" }), "hola", { maxTokens: 50 });
+    const cuerpo = JSON.parse(fetchMock.mock.calls[0]![1]?.body as string);
+    expect(cuerpo.max_tokens).toBe(50);
+    expect(cuerpo).not.toHaveProperty("max_completion_tokens");
   });
 
   it("xai — mismo formato que OpenAI, host distinto", async () => {
@@ -140,14 +160,29 @@ describe("llamarIA — dispatch por proveedor (rama feat-promociones)", () => {
     expect(url).toBe("https://mi-servidor.test/v1/chat/completions");
   });
 
-  it("google — generateContent, la key va en la query, nunca en un header", async () => {
+  it("google — generateContent, la key va en la cabecera x-goog-api-key, nunca en la URL", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({ candidates: [{ content: { parts: [{ text: "Resumen Google." }] } }] }));
     vi.stubGlobal("fetch", fetchMock);
     const texto = await llamarIA(conexion({ proveedor: "google", modelo: "gemini-2.5" }), "hola");
     expect(texto).toBe("Resumen Google.");
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toContain("key=clave-real");
-    expect((init?.headers as Record<string, string> | undefined)?.["x-api-key"]).toBeUndefined();
+    expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5:generateContent");
+    expect(String(url)).not.toContain("clave-real");
+    expect(String(url)).not.toContain("key=");
+    expect((init?.headers as Record<string, string> | undefined)?.["x-goog-api-key"]).toBe("clave-real");
+  });
+
+  it("google — un error o una caída nunca exponen la llave ni la URL en el mensaje", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => respuestaJson({ error: "API key not valid" }, 400)));
+    const errorDe = (p: Promise<unknown>) => p.then(() => new Error("no falló"), (e: unknown) => e as Error);
+    const e1 = await errorDe(llamarIA(conexion({ proveedor: "google" }), "hola"));
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => { throw new Error(`fetch failed: ${u}`); }));
+    const e2 = await errorDe(llamarIA(conexion({ proveedor: "google" }), "hola"));
+    for (const e of [e1, e2]) {
+      expect(e).toBeInstanceOf(ErrorProveedorIA);
+      expect(e.message).not.toContain("clave-real");
+      expect(e.message).not.toContain("googleapis");
+    }
   });
 
   it("respuesta no-ok de cualquier proveedor: ErrorProveedorIA, nunca el texto crudo expuesto sin filtrar", async () => {
@@ -158,5 +193,29 @@ describe("llamarIA — dispatch por proveedor (rama feat-promociones)", () => {
   it("falla de red: ErrorProveedorIA, nunca una excepción cruda sin filtrar", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("red caída"); }));
     await expect(llamarIA(conexion(), "hola")).rejects.toBeInstanceOf(ErrorProveedorIA);
+  });
+});
+
+describe("tiempo de espera por llamada (24-nov)", () => {
+  it("tiempoDeEspera: 30 s por defecto, con piso de 5 s y tope de 120 s", () => {
+    expect(tiempoDeEspera(undefined)).toBe(30_000);
+    expect(tiempoDeEspera(90_000)).toBe(90_000);
+    expect(tiempoDeEspera(1)).toBe(5_000);
+    expect(tiempoDeEspera(999_999)).toBe(120_000);
+    expect(tiempoDeEspera(Number.NaN)).toBe(30_000);
+  });
+
+  it("llamarIA y llamarIAConImagenes usan el tiempo pedido; sin pedir, 30 s", async () => {
+    const espia = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 }));
+    const conexion = { proveedor: "openai", modelo: "gpt-5-mini", apiKey: "k", baseUrl: null } as never;
+    await llamarIA(conexion, "hola", { timeoutMs: 60_000 });
+    expect(espia).toHaveBeenLastCalledWith(60_000);
+    await llamarIA(conexion, "hola");
+    expect(espia).toHaveBeenLastCalledWith(30_000);
+    await llamarIAConImagenes(conexion, "hola", [{ base64: "AA==", tipo: "image/png" }] as never, { timeoutMs: 90_000 });
+    expect(espia).toHaveBeenLastCalledWith(90_000);
+    espia.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

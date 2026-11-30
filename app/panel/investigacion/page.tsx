@@ -71,11 +71,6 @@ export default async function InvestigacionPage({ searchParams }: { searchParams
       <EncabezadoPagina
         titulo="Investigación"
         descripcion="Analiza un producto o nicho con listados reales de Mercado Libre y otras plataformas antes de invertir en él."
-        accion={
-          <BotonLink href="/panel/investigacion/seguimiento" variante="secundario" chico>
-            Seguimiento diario
-          </BotonLink>
-        }
       />
 
       <Tarjeta className={styles.formulario}>
@@ -99,7 +94,7 @@ export default async function InvestigacionPage({ searchParams }: { searchParams
         </div>
       ) : null}
 
-      <BotonLink href="/panel" variante="fantasma" chico className={styles.volver}>
+      <BotonLink href="/panel" variante="fantasma" className={styles.volver}>
         Volver al panel
       </BotonLink>
     </>
