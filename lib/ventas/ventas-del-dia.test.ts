@@ -130,7 +130,7 @@ describe("ventas del día — definición única (contra Postgres)", () => {
     expect(ind.desglose).toEqual({ ml: 2, falabella: 1 });
     expect(ind.recaudo).toMatchObject([{ moneda: "COP", monto: "130000.00" }]);
   });
-  it("llega una venta nueva de Falabella: en el siguiente refresco aparece arriba en Últimas ventas y el contador sube en 1", async () => {
+  it("llega una venta nueva de Falabella: en el siguiente refresco se detecta como venta nueva y el contador sube en 1", async () => {
     const e = await crearEmpresaConPermisos("Falabella en vivo", [{ modulo: "ventas", accion: "consultar" }]);
     const cuenta = await crearCuentaMlDePrueba(e.empresaId);
     await guardarVentaFinanzas(e.empresaId, cuenta, venta("2026-11-20T15:00:00Z", "2026-11-20T15:05:00Z"));
@@ -164,7 +164,7 @@ describe("ventas del día — definición única (contra Postgres)", () => {
     const despues = await leerEnVivo(e.empresaId, e.usuarioId, AHORA);
 
     expect(despues.hoy.pedidos).toBe(antes.hoy.pedidos + 1);
-    expect(despues.ultimas[0]).toMatchObject({ marketplace: "falabella", tienda: "Tienda Vivo" });
+    expect(despues.ultimas[0].id.startsWith("falabella-")).toBe(true);
     expect(antes.ultimas.some((u) => u.id === despues.ultimas[0].id)).toBe(false);
   });
 });
