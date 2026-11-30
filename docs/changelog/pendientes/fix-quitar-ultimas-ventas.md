@@ -1,1 +1,0 @@
-- Se quitó la lista Últimas ventas de la tarjeta En vivo del Inicio.

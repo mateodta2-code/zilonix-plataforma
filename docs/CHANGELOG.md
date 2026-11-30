@@ -2,6 +2,19 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.2 — 2026-11-30
+
+Solo el arreglo de «ventas de hoy» (#807, Refs #804) y quitar «Últimas ventas» de En vivo (#811), con el sí de Mateo (30 nov). Sin migraciones.
+
+### fix-ventas-de-hoy-unica
+
+- **Ventas de hoy, una sola cifra.** «Vendido hoy» (En vivo), la tarjeta «Hoy» de Finanzas y «Ventas de hoy» del panel ahora usan la misma regla (`lib/ventas/ventas-del-dia.ts`) y cuentan Mercado Libre + Falabella juntos en un solo total, con el desglose «Mercado Libre X · Falabella Y». Mercado Libre: órdenes con pago aprobado hoy (día de Bogotá), sin canceladas ni reembolsadas; el monto es lo pagado (`valor_venta`). Falabella: órdenes del día de Bogotá sin `canceled`/`failed`. Las órdenes con pago pendiente ya no cuentan como venta. Monedas distintas se suman solo dentro de la misma moneda. Sin migración. Refs #804.
+- **«En vivo» y tarjeta «Hoy» en vivo.** «Últimas ventas» vuelve a mostrarse en «En vivo» con Mercado Libre y Falabella («Falabella · cuenta»); cada venta nueva aparece arriba, suma al contador, al monto y a la gráfica por hora en el siguiente refresco (20 s), sin recargar. La tarjeta «Hoy» de Finanzas se refresca con el mismo ritmo. Refs #804.
+
+### fix-quitar-ultimas-ventas
+
+- Se quitó la lista Últimas ventas de la tarjeta En vivo del Inicio.
+
 ## v0.5.1 — 2026-11-30
 
 Solo el mapa de Santiago de «En vivo» (#799, #802, #803); migraciones 0069 y 0070; #804 queda fuera.
