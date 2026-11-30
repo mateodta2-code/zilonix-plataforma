@@ -81,3 +81,8 @@ export function leerMontoMeta(entrada: unknown): string | null {
   if (sinCeros === "") return null;
   return `${sinCeros}.00`;
 }
+
+// «Mercado Libre · tienda» / «Falabella · tienda» para la lista de últimas ventas.
+export function etiquetaVenta(marketplace: "ml" | "falabella", tienda: string): string {
+  return `${marketplace === "falabella" ? "Falabella" : "Mercado Libre"} · ${tienda}`;
+}

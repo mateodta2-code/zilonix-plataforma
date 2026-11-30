@@ -130,4 +130,41 @@ describe("ventas del día — definición única (contra Postgres)", () => {
     expect(ind.desglose).toEqual({ ml: 2, falabella: 1 });
     expect(ind.recaudo).toMatchObject([{ moneda: "COP", monto: "130000.00" }]);
   });
+  it("llega una venta nueva de Falabella: en el siguiente refresco aparece arriba en Últimas ventas y el contador sube en 1", async () => {
+    const e = await crearEmpresaConPermisos("Falabella en vivo", [{ modulo: "ventas", accion: "consultar" }]);
+    const cuenta = await crearCuentaMlDePrueba(e.empresaId);
+    await guardarVentaFinanzas(e.empresaId, cuenta, venta("2026-11-20T15:00:00Z", "2026-11-20T15:05:00Z"));
+    const falaId = await dbComoEmpresa(e.empresaId, async (tx) => {
+      const [c] = await tx
+        .insert(cuentasFalabella)
+        .values({
+          empresaId: e.empresaId,
+          userId: `fala-${randomUUID()}@ejemplo.com`,
+          apiKeyCifrada: { version: 1, iv: "x", authTag: "y", datos: "z" },
+          sellerId: "TIENDA_VIVO",
+          nickname: "Tienda Vivo",
+        })
+        .returning({ id: cuentasFalabella.id });
+      return c.id;
+    });
+    const antes = await leerEnVivo(e.empresaId, e.usuarioId, AHORA);
+
+    await dbComoEmpresa(e.empresaId, async (tx) => {
+      await tx.insert(pedidosFalabella).values({
+        empresaId: e.empresaId,
+        cuentaFalabellaId: falaId,
+        moneda: "COP",
+        items: [],
+        pedidoIdExterno: `f-${randomUUID()}`,
+        fecha: new Date("2026-11-20T18:00:00Z"),
+        total: "45000.00",
+        estado: "delivered",
+      });
+    });
+    const despues = await leerEnVivo(e.empresaId, e.usuarioId, AHORA);
+
+    expect(despues.hoy.pedidos).toBe(antes.hoy.pedidos + 1);
+    expect(despues.ultimas[0]).toMatchObject({ marketplace: "falabella", tienda: "Tienda Vivo" });
+    expect(antes.ultimas.some((u) => u.id === despues.ultimas[0].id)).toBe(false);
+  });
 });

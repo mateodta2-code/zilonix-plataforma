@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { guardarMetaVentasDiaAction, leerEnVivoAction, quitarMetaVentasDiaAction } from "@/app/panel/en-vivo/actions";
 import { Boton } from "@/components/marco/Boton";
 import { desbloquearSonido, tocarCaching } from "@/components/notificaciones/sonidoCaching";
-import { avanceMeta, cruzoMeta, idsNuevos, SEGUNDOS_REFRESCO, variacionPct } from "@/lib/en-vivo/calculo";
+import { avanceMeta, cruzoMeta, etiquetaVenta, haceCuanto, idsNuevos, SEGUNDOS_REFRESCO, variacionPct } from "@/lib/en-vivo/calculo";
 import type { DatosEnVivo } from "@/lib/en-vivo/datos";
 import { formatearMonedaIso } from "@/lib/ml/sitios";
 import styles from "./EnVivo.module.css";
@@ -14,9 +14,9 @@ import { MapaVentas, RankingDepartamentos, type Cometa } from "./MapaVentas";
 // por hora contra ayer, meta del día con celebración y
 // «Modo TV» (pantalla completa para dejarla en un televisor). Se refresca
 // sola cada SEGUNDOS_REFRESCO mientras la pestaña está visible. A la
-// derecha, el mapa de Colombia por departamento (MapaVentas); la lista de
-// «Últimas ventas» se quitó el 30-nov a pedido del usuario (las ventas
-// nuevas se siguen detectando con datos.ultimas para la estela y el sonido).
+// derecha, el mapa de Colombia por departamento (MapaVentas). La lista de
+// «Últimas ventas» (Mercado Libre y Falabella) vuelve el 30-nov: cada venta
+// nueva aparece arriba en el siguiente refresco, sin recargar la página.
 
 function plata(valor: number, moneda: string): string {
   return formatearMonedaIso(Math.round(valor), moneda).replace(/[,.]00$/, "");
@@ -315,6 +315,26 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
           {datos.hayOtrasMonedas && <p className={styles.aviso}>También hay ventas en otra moneda; aquí solo se suma {datos.moneda}.</p>}
 
           <RankingDepartamentos porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={formatear} />
+
+          <p className={styles.etiqueta}>Últimas ventas</p>
+          {datos.ultimas.length === 0 ? (
+            <p className={styles.aviso}>Todavía no hay ventas hoy.</p>
+          ) : (
+            <ul className={styles.ultimas}>
+              {datos.ultimas.map((v) => (
+                <li key={v.id} className={styles.ultimasFila}>
+                  <span className={styles.ultimasTexto}>
+                    <strong>{v.titulo ?? "Pedido"}</strong>
+                    <span>{etiquetaVenta(v.marketplace, v.tienda)}</span>
+                  </span>
+                  <span className={styles.ultimasMonto}>
+                    <strong>{plata(Number(v.total), v.moneda)}</strong>
+                    <span>{haceCuanto(v.fecha, ahora)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className={styles.columnaMapa}>
