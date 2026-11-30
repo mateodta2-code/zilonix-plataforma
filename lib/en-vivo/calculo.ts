@@ -61,15 +61,6 @@ export function idsNuevos(anteriores: ReadonlySet<string>, actuales: { id: strin
   return actuales.filter((v) => !anteriores.has(v.id)).map((v) => v.id);
 }
 
-// «hace 3 min», «hace 2 h»; lo de menos de un minuto es «justo ahora».
-export function haceCuanto(fechaIso: string, ahora: Date): string {
-  const ms = ahora.getTime() - new Date(fechaIso).getTime();
-  if (!Number.isFinite(ms) || ms < 60_000) return "justo ahora";
-  const min = Math.floor(ms / 60_000);
-  if (min < 60) return `hace ${min} min`;
-  return `hace ${Math.floor(min / 60)} h`;
-}
-
 // Monto de la meta escrito por el Dueño: solo dígitos (se aceptan puntos o
 // comas de miles, que es como se escribe en Colombia). Devuelve el texto
 // para numeric(14,2) o null si no sirve. Sin decimales: es una meta.
