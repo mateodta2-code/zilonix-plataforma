@@ -72,7 +72,7 @@
 
 .cuerpo {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 24px;
 }
 
@@ -230,100 +230,6 @@
   color: var(--texto-suave-zona-oscura);
 }
 
-.lista {
-  min-width: 0;
-}
-
-.vacio {
-  margin: 0;
-  font-size: 13px;
-  color: var(--texto-suave-zona-oscura);
-}
-
-.ventas {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.venta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  border-radius: var(--radio-boton);
-  background: var(--superficie-2-zona-oscura);
-  transition: background 0.6s ease, box-shadow 0.6s ease;
-}
-
-/* La venta que acaba de entrar brilla unos segundos. */
-.ventaNueva {
-  animation: entra 0.6s ease-out;
-  background: color-mix(in srgb, var(--kpi-exito-texto) 18%, var(--superficie-2-zona-oscura));
-  box-shadow: 0 0 0 1px var(--kpi-exito-texto), 0 0 22px color-mix(in srgb, var(--kpi-exito-texto) 45%, transparent);
-}
-
-@keyframes entra {
-  from {
-    transform: translateY(-8px);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-.foto,
-.fotoVacia {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--fondo-foto);
-}
-
-.fotoVacia {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-}
-
-.ventaTexto {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-
-.ventaTitulo {
-  font-size: 13.5px;
-  color: var(--texto-zona-oscura);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ventaDetalle {
-  font-size: 11.5px;
-  color: var(--texto-suave-zona-oscura);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ventaMonto {
-  flex-shrink: 0;
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--texto-zona-oscura);
-}
-
 /* Celebración al cruzar la meta: la cifra enorme encima del bloque. */
 .celebracion {
   position: absolute;
@@ -406,35 +312,25 @@
   height: clamp(100px, 18vh, 200px);
 }
 
-.tv .ventaTitulo,
-.tv .ventaMonto {
-  font-size: clamp(15px, 1.5vw, 20px);
-}
-
-.tv .foto,
-.tv .fotoVacia {
-  width: 52px;
-  height: 52px;
-}
-
-/* Mapa por departamento (29-nov): silueta en puntos + ranking al lado. */
-.mapaZona {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: 24px;
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px solid var(--borde-zona-oscura);
+/* Mapa por departamento (29-nov; grande a la derecha desde el 30-nov). */
+/* Columna derecha: el mapa grande, centrado y a toda la altura. */
+.columnaMapa {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
 }
 
 .mapaDibujo {
   display: flex;
   justify-content: center;
+  width: 100%;
 }
 
 .mapa {
   width: 100%;
-  max-width: 260px;
+  max-width: 440px;
+  max-height: 560px;
   height: auto;
 }
 
@@ -559,6 +455,7 @@
 
 .mapaLista {
   min-width: 0;
+  margin-top: 20px;
 }
 
 .ranking {
@@ -618,7 +515,8 @@
 }
 
 .tv .mapa {
-  max-width: min(360px, 38vh);
+  max-width: none;
+  max-height: calc(100vh - 140px);
 }
 
 .tv .ranking li {
@@ -626,15 +524,18 @@
 }
 
 @media (max-width: 860px) {
-  .cuerpo,
-  .mapaZona {
+  .cuerpo {
     grid-template-columns: 1fr;
+  }
+
+  /* Celular: el mapa va debajo de las cifras, a lo ancho. */
+  .mapa {
+    max-width: 360px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .punto,
-  .ventaNueva,
   .celebracion,
   .celebracionMonto,
   .mapaVentaNueva {
