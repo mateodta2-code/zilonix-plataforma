@@ -4,20 +4,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { guardarMetaVentasDiaAction, leerEnVivoAction, quitarMetaVentasDiaAction } from "@/app/panel/en-vivo/actions";
 import { Boton } from "@/components/marco/Boton";
 import { desbloquearSonido, tocarCaching } from "@/components/notificaciones/sonidoCaching";
-import { avanceMeta, cruzoMeta, haceCuanto, idsNuevos, SEGUNDOS_REFRESCO, variacionPct } from "@/lib/en-vivo/calculo";
+import { avanceMeta, cruzoMeta, idsNuevos, SEGUNDOS_REFRESCO, variacionPct } from "@/lib/en-vivo/calculo";
 import type { DatosEnVivo } from "@/lib/en-vivo/datos";
 import { formatearMonedaIso } from "@/lib/ml/sitios";
-import { DEPARTAMENTO_POR_CODIGO } from "@/lib/en-vivo/mapa-colombia";
 import styles from "./EnVivo.module.css";
-import { MapaVentas, type Cometa } from "./MapaVentas";
+import { MapaVentas, RankingDepartamentos, type Cometa } from "./MapaVentas";
 
 // Inicio «En vivo» (29-nov): contador grande de lo vendido hoy, gráfica
-// por hora contra ayer, últimas ventas, meta del día con celebración y
+// por hora contra ayer, meta del día con celebración y
 // «Modo TV» (pantalla completa para dejarla en un televisor). Se refresca
-// sola cada SEGUNDOS_REFRESCO mientras la pestaña está visible. Debajo, el
-// mapa de Colombia por departamento (MapaVentas, solo Mercado Libre).
-
-const NOMBRE_MARKETPLACE = { ml: "Mercado Libre", falabella: "Falabella" } as const;
+// sola cada SEGUNDOS_REFRESCO mientras la pestaña está visible. A la
+// derecha, el mapa de Colombia por departamento (MapaVentas); la lista de
+// «Últimas ventas» se quitó el 30-nov a pedido del usuario (las ventas
+// nuevas se siguen detectando con datos.ultimas para la estela y el sonido).
 
 function plata(valor: number, moneda: string): string {
   return formatearMonedaIso(Math.round(valor), moneda).replace(/[,.]00$/, "");
@@ -61,7 +60,6 @@ async function tieneAvisosActivos(): Promise<boolean> {
 export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; puedeFijarMeta: boolean }) {
   const [datos, setDatos] = useState(inicial);
   const [ahora, setAhora] = useState(() => new Date());
-  const [nuevas, setNuevas] = useState<Set<string>>(new Set());
   const [cometas, setCometas] = useState<Cometa[]>([]);
   const [celebrando, setCelebrando] = useState(false);
   const [modoTv, setModoTv] = useState(false);
@@ -105,7 +103,6 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
       const recien = idsNuevos(vistas.current, d.ultimas);
       if (recien.length > 0) {
         recien.forEach((id) => vistas.current.add(id));
-        setNuevas(new Set(recien));
         // La más vieja primero: las estelas caen en el orden en que entraron.
         setCometas(
           d.ultimas
@@ -113,10 +110,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
             .reverse()
             .map((v) => ({ id: v.id, codigo: v.departamento as string }))
         );
-        window.setTimeout(() => {
-          setNuevas(new Set());
-          setCometas([]);
-        }, 8000);
+        window.setTimeout(() => setCometas([]), 8000);
         if (!conAvisos.current) tocarCaching();
       }
       const nuevoTotal = Number(d.hoy.total);
@@ -205,6 +199,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
   const ticket = datos.hoy.pedidos > 0 ? total / datos.hoy.pedidos : null;
   const horaActual = (ahora.getUTCHours() + 24 - 5) % 24;
   const maxHora = Math.max(1, ...datos.porHora, ...datos.ayerPorHora);
+  const formatear = (n: number) => plata(n, datos.moneda);
 
   return (
     <section ref={bloque} className={[styles.bloque, modoTv ? styles.tv : ""].join(" ")} aria-labelledby="titulo-en-vivo">
@@ -313,44 +308,15 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
             <span>23 h</span>
           </div>
           {datos.hayOtrasMonedas && <p className={styles.aviso}>También hay ventas en otra moneda; aquí solo se suma {datos.moneda}.</p>}
+
+          <RankingDepartamentos porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={formatear} />
         </div>
 
-        <div className={styles.lista}>
-          <p className={styles.etiqueta}>Últimas ventas</p>
-          {datos.ultimas.length === 0 ? (
-            <p className={styles.vacio}>Todavía no hay ventas hoy. Apenas entre una, aparece aquí.</p>
-          ) : (
-            <ul className={styles.ventas}>
-              {datos.ultimas.map((v) => (
-                <li key={v.id} className={[styles.venta, nuevas.has(v.id) ? styles.ventaNueva : ""].join(" ")}>
-                  {v.imagenUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- la app no usa next/image (ver BarraSuperior)
-                    <img src={v.imagenUrl} alt="" width={40} height={40} className={styles.foto} loading="lazy" />
-                  ) : (
-                    <span className={styles.fotoVacia} aria-hidden="true">
-                      🛍
-                    </span>
-                  )}
-                  <div className={styles.ventaTexto}>
-                    <span className={styles.ventaTitulo}>
-                      {v.unidades && v.unidades > 1 ? `${v.unidades}× ` : ""}
-                      {v.titulo ?? "Venta"}
-                    </span>
-                    {/* «hace X min» depende del reloj: el del servidor y el del navegador difieren unos segundos. */}
-                    <span className={styles.ventaDetalle} suppressHydrationWarning>
-                      {NOMBRE_MARKETPLACE[v.marketplace]} · {v.tienda}
-                      {v.departamento && DEPARTAMENTO_POR_CODIGO.get(v.departamento) ? ` · ${DEPARTAMENTO_POR_CODIGO.get(v.departamento)?.nombre}` : ""} · {haceCuanto(v.fecha, ahora)}
-                    </span>
-                  </div>
-                  <strong className={styles.ventaMonto}>{plata(Number(v.total), v.moneda)}</strong>
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className={styles.columnaMapa}>
+          <MapaVentas porDepartamento={datos.porDepartamento} cometas={cometas} formatear={formatear} />
         </div>
       </div>
 
-      <MapaVentas porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={(n) => plata(n, datos.moneda)} />
 
       {celebrando && meta !== null && (
         <div className={styles.celebracion} role="status">
