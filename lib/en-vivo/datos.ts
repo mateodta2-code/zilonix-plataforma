@@ -6,15 +6,15 @@ import { elegirMoneda, MAX_ULTIMAS_VENTAS, serieHoras, type TotalMoneda } from "
 import { leerMetaVentasDia } from "./meta-dia";
 import { codigoDepartamento } from "./mapa-colombia";
 import { aCentavos, desdeCentavos } from "@/lib/finanzas/utilidad-venta";
+import { ventasDelTramoEnTx, ventasFalabellaSql, ventasMlSql } from "@/lib/ventas/ventas-del-dia";
 
 // Inicio «En vivo» (29-nov) — lo vendido HOY (día de Bogotá) en Mercado
 // Libre y Falabella, para el contador grande, la gráfica por hora y la
 // lista de últimas ventas. Pide ventas.consultar (lo mismo que Pedidos y la
 // tarjeta «Ventas de hoy»). Todo pasa por la RLS de la empresa.
 //
-// Estados que NO son venta: los mismos que ya usan «Ventas de hoy»
-// (lib/panel-kpis.ts, ML) y la utilidad de Falabella
-// (lib/finanzas/utilidad-falabella-consulta.ts). Listas fijas del código.
+// Qué es una venta (pago aprobado, sin canceladas ni reembolsadas, día de
+// Bogotá del pago) se define SOLO en lib/ventas/ventas-del-dia.ts.
 //
 // Nada del comprador: producto, tienda, marketplace, monto y hora. Para el
 // mapa, solo el departamento de destino (envio_departamento de pedidos y
@@ -66,8 +66,6 @@ function avisarNoReconocido(nombre: string | null): void {
   console.warn(`[en-vivo] departamento no reconocido en el mapa: ${JSON.stringify(nombre.slice(0, 80))}`);
 }
 
-type FilaTotal = { moneda: string; total_hoy: string; pedidos_hoy: number; total_ayer: string; pedidos_ayer: number };
-type FilaHora = { es_hoy: boolean; hora: number; moneda: string; total: string };
 type FilaUltima = {
   marketplace: "ml" | "falabella";
   id: string;
@@ -82,84 +80,45 @@ type FilaUltima = {
 };
 type FilaDepartamento = { departamento: string | null; moneda: string; total: string; pedidos: number };
 
-// Ventas de ML y Falabella en un solo conjunto, entre `desde` y `hasta`.
-function ventasUnidas(empresaId: string, desde: string, hasta: string) {
-  return sql`
-    select 'ml'::text as marketplace, p.id::text as id, p.fecha, p.total, p.moneda
-      from pedidos p
-     where p.empresa_id = ${empresaId}::uuid
-       and p.fecha >= ${desde}::timestamptz and p.fecha < ${hasta}::timestamptz
-       and p.estado not in ('cancelled', 'invalid')
-    union all
-    select 'falabella'::text, f.id::text, f.fecha, f.total, f.moneda
-      from pedidos_falabella f
-     where f.empresa_id = ${empresaId}::uuid
-       and f.fecha >= ${desde}::timestamptz and f.fecha < ${hasta}::timestamptz
-       and f.estado not in ('canceled', 'failed')`;
-}
-
 export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Date = new Date()): Promise<DatosEnVivo> {
   await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
   const { inicio, finExclusivo } = rangoDiaBogota(ahora);
   // Colombia no tiene horario de verano: «ayer» es exactamente 24 h antes.
-  const hoyDesde = inicio.toISOString();
-  const hoyHasta = finExclusivo.toISOString();
   const ayerDesde = new Date(inicio.getTime() - DIA_MS).toISOString();
   const ayerCorte = new Date(ahora.getTime() - DIA_MS).toISOString();
   const dia = new Date(inicio.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  const { totales, horas, ultimas, departamentos } = await dbComoEmpresa(empresaId, async (tx) => {
-    const v = ventasUnidas(empresaId, ayerDesde, hoyHasta);
-    const totales = (await tx.execute(sql`
-      with v as (${v})
-      select moneda,
-             coalesce(sum(total) filter (where fecha >= ${hoyDesde}::timestamptz), 0)::text as total_hoy,
-             (count(*) filter (where fecha >= ${hoyDesde}::timestamptz))::int as pedidos_hoy,
-             coalesce(sum(total) filter (where fecha < ${ayerCorte}::timestamptz), 0)::text as total_ayer,
-             (count(*) filter (where fecha < ${ayerCorte}::timestamptz))::int as pedidos_ayer
-        from v
-       group by moneda
-       order by moneda`)) as unknown as FilaTotal[];
-
-    const horas = (await tx.execute(sql`
-      with v as (${v})
-      select (fecha >= ${hoyDesde}::timestamptz) as es_hoy,
-             extract(hour from fecha at time zone 'America/Bogota')::int as hora,
-             moneda,
-             sum(total)::text as total
-        from v
-       group by 1, 2, 3`)) as unknown as FilaHora[];
+  const { hoyV, ayerV, ayerCorteV, ultimas, departamentos } = await dbComoEmpresa(empresaId, async (tx) => {
+    const hoyV = await ventasDelTramoEnTx(tx, empresaId, { inicio, finExclusivo });
+    const ayerV = await ventasDelTramoEnTx(tx, empresaId, { inicio: new Date(ayerDesde), finExclusivo: inicio });
+    const ayerCorteV = await ventasDelTramoEnTx(tx, empresaId, { inicio: new Date(ayerDesde), finExclusivo: new Date(ayerCorte) });
+    const mlHoy = ventasMlSql(empresaId, { inicio, finExclusivo });
+    const falaHoy = ventasFalabellaSql(empresaId, { inicio, finExclusivo });
 
     // La foto y el título salen del primer ítem guardado del pedido (ML)
     // o del primer ítem de GetOrderItems (Falabella, sin foto).
     const ultimas = (await tx.execute(sql`
       select * from (
-        select 'ml'::text as marketplace, p.id::text as id, p.fecha, p.total::text as total, p.moneda,
-               c.nickname as tienda, pi.titulo, pi.imagen_url, pu.unidades, p.envio_departamento as departamento
-          from pedidos p
-          join cuentas_ml c on c.id = p.cuenta_ml_id
+        select 'ml'::text as marketplace, v.id, v.fecha, v.total::text as total, v.moneda,
+               c.nickname as tienda, pi.titulo, pi.imagen_url, pu.unidades, v.departamento
+          from (${mlHoy}) v
+          join cuentas_ml c on c.id = v.cuenta_id::uuid and c.empresa_id = ${empresaId}::uuid
           left join lateral (
             select i.titulo, i.imagen_url from pedido_items i
-             where i.pedido_id = p.id and i.empresa_id = p.empresa_id
+             where i.pedido_id = v.id::uuid and i.empresa_id = ${empresaId}::uuid
              order by i.linea limit 1
           ) pi on true
           left join lateral (
             select sum(i.cantidad)::int as unidades from pedido_items i
-             where i.pedido_id = p.id and i.empresa_id = p.empresa_id
+             where i.pedido_id = v.id::uuid and i.empresa_id = ${empresaId}::uuid
           ) pu on true
-         where p.empresa_id = ${empresaId}::uuid
-           and p.fecha >= ${hoyDesde}::timestamptz and p.fecha < ${hoyHasta}::timestamptz
-           and p.estado not in ('cancelled', 'invalid')
         union all
-        select 'falabella'::text, f.id::text, f.fecha, f.total::text, f.moneda,
-               c.nickname, f.items -> 0 ->> 'Name', null::text,
-               case when jsonb_typeof(f.items) = 'array' then jsonb_array_length(f.items) else null end,
-               f.envio_departamento
-          from pedidos_falabella f
-          join cuentas_falabella c on c.id = f.cuenta_falabella_id
-         where f.empresa_id = ${empresaId}::uuid
-           and f.fecha >= ${hoyDesde}::timestamptz and f.fecha < ${hoyHasta}::timestamptz
-           and f.estado not in ('canceled', 'failed')
+        select 'falabella'::text, v.id, v.fecha, v.total::text, v.moneda,
+               c.nickname, v.items -> 0 ->> 'Name', null::text,
+               case when jsonb_typeof(v.items) = 'array' then jsonb_array_length(v.items) else null end,
+               v.departamento
+          from (${falaHoy}) v
+          join cuentas_falabella c on c.id = v.cuenta_id::uuid and c.empresa_id = ${empresaId}::uuid
       ) u
       order by fecha desc
       limit ${MAX_ULTIMAS_VENTAS}`)) as unknown as FilaUltima[];
@@ -168,21 +127,29 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     // del marketplace; se traduce a código abajo).
     const departamentos = (await tx.execute(sql`
       select departamento, moneda, sum(total)::text as total, count(*)::int as pedidos from (
-        select p.envio_departamento as departamento, p.moneda, p.total
-          from pedidos p
-         where p.empresa_id = ${empresaId}::uuid
-           and p.fecha >= ${hoyDesde}::timestamptz and p.fecha < ${hoyHasta}::timestamptz
-           and p.estado not in ('cancelled', 'invalid')
+        select departamento, moneda, total from (${mlHoy}) a
         union all
-        select f.envio_departamento, f.moneda, f.total
-          from pedidos_falabella f
-         where f.empresa_id = ${empresaId}::uuid
-           and f.fecha >= ${hoyDesde}::timestamptz and f.fecha < ${hoyHasta}::timestamptz
-           and f.estado not in ('canceled', 'failed')
+        select departamento, moneda, total from (${falaHoy}) b
       ) d
       group by 1, 2`)) as unknown as FilaDepartamento[];
-    return { totales, horas, ultimas, departamentos };
+    return { hoyV, ayerV, ayerCorteV, ultimas, departamentos };
   });
+
+  const deMoneda = (m: { moneda: string; total: string; cantidad: number }[]) => new Map(m.map((x) => [x.moneda, x]));
+  const hoyM = deMoneda(hoyV.total.montos);
+  const ayerM = deMoneda(ayerCorteV.total.montos);
+  const monedas = [...new Set([...hoyM.keys(), ...ayerM.keys()])].sort();
+  const totales = monedas.map((m) => ({
+    moneda: m,
+    total_hoy: hoyM.get(m)?.total ?? "0",
+    pedidos_hoy: hoyM.get(m)?.cantidad ?? 0,
+    total_ayer: ayerM.get(m)?.total ?? "0",
+    pedidos_ayer: ayerM.get(m)?.cantidad ?? 0,
+  }));
+  const horas = [
+    ...hoyV.porHora.map((h) => ({ es_hoy: true, ...h })),
+    ...ayerV.porHora.map((h) => ({ es_hoy: false, ...h })),
+  ];
 
   const filasHoy: TotalMoneda[] = totales.map((t) => ({ moneda: t.moneda, total: t.total_hoy, pedidos: Number(t.pedidos_hoy) }));
   const moneda = elegirMoneda(filasHoy);

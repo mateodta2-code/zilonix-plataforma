@@ -2,8 +2,8 @@
 // cualquier tramo: «Hoy» (arriba), el mes en curso (meta) y el rango del
 // filtro (abajo). Reusa las lecturas del tablero y de Finanzas → Ventas
 // (una sola fórmula, mismas cifras que en Finanzas):
-// - Ventas: cantidad de pedidos del tramo (criterio de leerTableroMes:
-//   sin canceladas ni inválidas), con o sin foto financiera.
+// - Ventas: definición única de lib/ventas/ventas-del-dia.ts (pagadas en el
+//   tramo, sin canceladas ni reembolsadas).
 // - Recaudo: pedidos_finanzas.valor_venta de las ventas sincronizadas.
 // - Ticket promedio: recaudo ÷ ventas sincronizadas, por moneda.
 // - Utilidad (antes de publicidad) y margen: listarVentasUtilidad; el
@@ -14,13 +14,11 @@
 //   Sin filas de publicidad en el tramo se resta $0 y se dice.
 // Rango máximo: 31 días (tope de listarVentasUtilidad).
 
-import { and, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { pedidos, pedidosFinanzas } from "@/db/schema";
 import { leerConfiguracionFinanzas } from "@/lib/configuracion-finanzas";
-import { ESTADOS_QUE_NO_SON_VENTA } from "@/lib/estados-venta";
 import { limitesDiaBogota } from "@/lib/filtros-listado";
 import { requierePermiso } from "@/lib/permisos";
+import { ventasDelTramoEnTx } from "@/lib/ventas/ventas-del-dia";
 import {
   leerPorCuentaTramo,
   leerPublicidadTramo,
@@ -118,31 +116,12 @@ export type Indicadores = {
   porCuenta: FilaCuentaTablero[];
 };
 
+// «Número de ventas» y recaudo = la definición única (lib/ventas/ventas-del-dia.ts):
+// pago aprobado en el tramo, sin canceladas ni reembolsadas; monto = valor_venta.
+// Todas salen de pedidos_finanzas, así que ninguna queda «sin sincronizar».
 async function leerVentasTramo(empresaId: string, tramo: Tramo) {
-  return dbComoEmpresa(empresaId, (tx) =>
-    tx
-      .select({
-        moneda: pedidos.moneda,
-        ventas: sql<number>`count(*)`.mapWith(Number),
-        sincronizadas: sql<number>`count(${pedidosFinanzas.pedidoId})`.mapWith(Number),
-        recaudo: sql<string>`coalesce(sum(${pedidosFinanzas.valorVenta}), 0)::text`,
-      })
-      .from(pedidos)
-      .leftJoin(
-        pedidosFinanzas,
-        and(eq(pedidosFinanzas.empresaId, empresaId), eq(pedidosFinanzas.empresaId, pedidos.empresaId), eq(pedidosFinanzas.pedidoId, pedidos.id))
-      )
-      .where(
-        and(
-          eq(pedidos.empresaId, empresaId),
-          gte(pedidos.fecha, tramo.inicio),
-          lt(pedidos.fecha, tramo.finExclusivo),
-          notInArray(pedidos.estado, ESTADOS_QUE_NO_SON_VENTA),
-          sql`coalesce(${pedidosFinanzas.cancelada}, false) = false`
-        )
-      )
-      .groupBy(pedidos.moneda)
-  );
+  const v = await dbComoEmpresa(empresaId, (tx) => ventasDelTramoEnTx(tx, empresaId, tramo));
+  return v.ml.montos.map((m) => ({ moneda: m.moneda, ventas: m.cantidad, sincronizadas: m.cantidad, recaudo: m.total }));
 }
 
 export async function leerIndicadores(empresaId: string, usuarioId: string, tramo: Tramo): Promise<Indicadores> {

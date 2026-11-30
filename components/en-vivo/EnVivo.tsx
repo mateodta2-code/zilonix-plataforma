@@ -222,7 +222,9 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
       <div className={styles.cuerpo}>
         <div className={styles.cifras}>
-          <p className={styles.etiqueta}>Vendido hoy</p>
+          <p className={styles.etiqueta} title="Pagadas hoy, sin canceladas ni reembolsadas">
+            Vendido hoy
+          </p>
           <p className={styles.contador} aria-live="polite">
             {plata(totalAnimado, datos.moneda)}
           </p>

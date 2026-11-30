@@ -267,7 +267,7 @@ export function InicioFinanzas(props: Props) {
           <h2 id="titulo-hoy" className={styles.titulo}>
             Hoy <span className={styles.rango}>({hoy.tramo.desde}, día de Bogotá)</span>
           </h2>
-          <p className={styles.ayuda}>Igual que en Finanzas · todas las cuentas de Mercado Libre de esta empresa.</p>
+          <p className={styles.ayuda}>Pagadas hoy, sin canceladas ni reembolsadas · todas las cuentas de Mercado Libre de esta empresa · se actualiza al cargar la página.</p>
         </Tarjeta>
         <Tarjetas ind={hoy} completo={false} tablero={null} />
       </section>
