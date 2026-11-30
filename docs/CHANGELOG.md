@@ -2,6 +2,22 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.1 — 2026-11-30
+
+Solo el mapa de Santiago de «En vivo» (#799, #802, #803); migraciones 0069 y 0070; #804 queda fuera.
+
+### feat-inicio-mapa
+
+- **Inicio → «En vivo · hoy», mapa de Colombia** (migración 0069: columnas `envio_ciudad` y `envio_departamento` en `pedidos`, nulas). Al guardar una venta de Mercado Libre se guarda solo la ciudad y el departamento de destino de `receiver_address` del envío (que ya se consultaba; nunca nombre ni dirección), sin borrar un dato que ML deje de mandar. El bloque «En vivo» suma debajo una silueta de Colombia en puntos (Natural Earth, dominio público) con un círculo por departamento con ventas de hoy, proporcional a la plata, el ranking por departamento y un destello en el departamento de cada venta nueva; la lista de últimas ventas muestra el departamento. Falabella y las ventas viejas cuentan como «sin ubicar». No sube la versión.
+
+### feat-inicio-mapa-falabella
+
+- **Inicio → mapa de «En vivo»: Falabella y estela de venta nueva** (migración 0070: `envio_ciudad` y `envio_departamento` en `pedidos_falabella`, nulas). Al sincronizar Falabella se guardan solo `City` y `Region` (departamento en Colombia) de `AddressShipping` de GetOrders v2, que ya se consultaba; nunca nombre, teléfono ni dirección, y sin borrar un destino ya guardado. El mapa suma Falabella y avisa en el log (`[en-vivo] departamento no reconocido`) un nombre que no conozca. Cada venta nueva lanza una estela que cae hasta su departamento y estalla en un brillo con anillos (en orden si entran varias); botón «✨ Probar efecto»; círculos más chicos y Cundinamarca separada de Bogotá. No sube la versión.
+
+### feat-inicio-mapa-grande
+
+- **Inicio → «En vivo · hoy» rediseñado**: se quita la lista «Últimas ventas» (a pedido del usuario); el mapa de Colombia pasa a la columna derecha y crece, y a la izquierda quedan «Vendido hoy», la meta, la gráfica por hora y el ranking «Por departamento». Las ventas nuevas se siguen detectando para la estela y el sonido. En Modo TV el mapa usa casi toda la altura. Sin migración. No sube la versión.
+
 ## v0.5.0 — 2026-11-29
 
 Lanzamiento de todo main a producción en un solo corte (decisión de Mateo, 29 nov). Junta 462 fragmentos de docs/changelog/pendientes/, incluidos los de releases anteriores que no se habían juntado.
