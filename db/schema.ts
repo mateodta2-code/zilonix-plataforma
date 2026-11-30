@@ -676,6 +676,12 @@ export const pedidos = pgTable(
     total: numeric("total", { precision: 14, scale: 2 }).notNull(),
     moneda: text("moneda").notNull(),
     estado: text("estado").notNull(),
+    // Inicio «En vivo», mapa (29-nov): ciudad y departamento de destino,
+    // de receiver_address de /shipments/{id} (ya se lee al guardar la
+    // venta). Solo eso del comprador: nunca nombre ni dirección. Nulo en
+    // ventas viejas o si ML no lo manda.
+    envioCiudad: text("envio_ciudad"),
+    envioDepartamento: text("envio_departamento"),
     importadoTs: timestamp("importado_ts", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({

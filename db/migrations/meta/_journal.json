@@ -484,6 +484,13 @@
       "when": 1795975109970,
       "tag": "0068_groovy_sinister_six",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796001090045,
+      "tag": "0069_burly_karnak",
+      "breakpoints": true
     }
   ]
 }

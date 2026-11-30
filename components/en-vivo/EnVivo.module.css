@@ -409,8 +409,138 @@
   height: 52px;
 }
 
+/* Mapa por departamento (29-nov): silueta en puntos + ranking al lado. */
+.mapaZona {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 24px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--borde-zona-oscura);
+}
+
+.mapaDibujo {
+  display: flex;
+  justify-content: center;
+}
+
+.mapa {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+}
+
+.mapaPunto {
+  fill: var(--texto-suave-zona-oscura);
+  opacity: 0.35;
+}
+
+.mapaRecuadro {
+  fill: none;
+  stroke: var(--borde-zona-oscura);
+  stroke-width: 0.12;
+  stroke-dasharray: 0.4 0.3;
+}
+
+.mapaVenta {
+  fill: color-mix(in srgb, var(--acento-zona-oscura) 70%, transparent);
+  stroke: var(--acento-zona-oscura);
+  stroke-width: 0.15;
+  transition: r 1.2s ease;
+}
+
+/* La venta que acaba de entrar: un anillo que crece y se desvanece. */
+.mapaDestello {
+  fill: none;
+  stroke: var(--kpi-exito-texto);
+  stroke-width: 0.3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: onda 1.6s ease-out 4;
+}
+
+@keyframes onda {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+
+.mapaLista {
+  min-width: 0;
+}
+
+.ranking {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: puesto;
+}
+
+.ranking li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radio-boton);
+  background: var(--superficie-2-zona-oscura);
+  font-size: 13.5px;
+  counter-increment: puesto;
+}
+
+.ranking li::before {
+  content: counter(puesto);
+  width: 18px;
+  color: var(--plata-etiqueta-zona-oscura);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rankingNuevo {
+  box-shadow: 0 0 0 1px var(--kpi-exito-texto);
+}
+
+.rankingNombre {
+  flex: 1;
+  min-width: 0;
+  color: var(--texto-zona-oscura);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rankingPedidos {
+  color: var(--texto-suave-zona-oscura);
+  font-size: 12px;
+}
+
+.rankingPedidos::after {
+  content: " ped.";
+}
+
+.rankingMonto {
+  font-variant-numeric: tabular-nums;
+  color: var(--texto-zona-oscura);
+}
+
+.tv .mapa {
+  max-width: min(360px, 38vh);
+}
+
+.tv .ranking li {
+  font-size: clamp(15px, 1.5vw, 20px);
+}
+
 @media (max-width: 860px) {
-  .cuerpo {
+  .cuerpo,
+  .mapaZona {
     grid-template-columns: 1fr;
   }
 }
@@ -419,7 +549,8 @@
   .punto,
   .ventaNueva,
   .celebracion,
-  .celebracionMonto {
+  .celebracionMonto,
+  .mapaDestello {
     animation: none;
   }
 }

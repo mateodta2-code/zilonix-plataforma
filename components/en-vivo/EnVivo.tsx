@@ -7,13 +7,15 @@ import { desbloquearSonido, tocarCaching } from "@/components/notificaciones/son
 import { avanceMeta, cruzoMeta, haceCuanto, idsNuevos, SEGUNDOS_REFRESCO, variacionPct } from "@/lib/en-vivo/calculo";
 import type { DatosEnVivo } from "@/lib/en-vivo/datos";
 import { formatearMonedaIso } from "@/lib/ml/sitios";
+import { DEPARTAMENTO_POR_CODIGO } from "@/lib/en-vivo/mapa-colombia";
 import styles from "./EnVivo.module.css";
+import { MapaVentas } from "./MapaVentas";
 
 // Inicio «En vivo» (29-nov): contador grande de lo vendido hoy, gráfica
 // por hora contra ayer, últimas ventas, meta del día con celebración y
 // «Modo TV» (pantalla completa para dejarla en un televisor). Se refresca
-// sola cada SEGUNDOS_REFRESCO mientras la pestaña está visible. El mapa de
-// Colombia es la parte 2 (necesita guardar la ciudad de cada venta).
+// sola cada SEGUNDOS_REFRESCO mientras la pestaña está visible. Debajo, el
+// mapa de Colombia por departamento (MapaVentas, solo Mercado Libre).
 
 const NOMBRE_MARKETPLACE = { ml: "Mercado Libre", falabella: "Falabella" } as const;
 
@@ -60,6 +62,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
   const [datos, setDatos] = useState(inicial);
   const [ahora, setAhora] = useState(() => new Date());
   const [nuevas, setNuevas] = useState<Set<string>>(new Set());
+  const [destellos, setDestellos] = useState<Set<string>>(new Set());
   const [celebrando, setCelebrando] = useState(false);
   const [modoTv, setModoTv] = useState(false);
   const [editandoMeta, setEditandoMeta] = useState(false);
@@ -103,7 +106,12 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
       if (recien.length > 0) {
         recien.forEach((id) => vistas.current.add(id));
         setNuevas(new Set(recien));
-        window.setTimeout(() => setNuevas(new Set()), 8000);
+        const deps = d.ultimas.filter((v) => recien.includes(v.id) && v.departamento).map((v) => v.departamento as string);
+        setDestellos(new Set(deps));
+        window.setTimeout(() => {
+          setNuevas(new Set());
+          setDestellos(new Set());
+        }, 8000);
         if (!conAvisos.current) tocarCaching();
       }
       const nuevoTotal = Number(d.hoy.total);
@@ -305,7 +313,8 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
                     </span>
                     {/* «hace X min» depende del reloj: el del servidor y el del navegador difieren unos segundos. */}
                     <span className={styles.ventaDetalle} suppressHydrationWarning>
-                      {NOMBRE_MARKETPLACE[v.marketplace]} · {v.tienda} · {haceCuanto(v.fecha, ahora)}
+                      {NOMBRE_MARKETPLACE[v.marketplace]} · {v.tienda}
+                      {v.departamento && DEPARTAMENTO_POR_CODIGO.get(v.departamento) ? ` · ${DEPARTAMENTO_POR_CODIGO.get(v.departamento)?.nombre}` : ""} · {haceCuanto(v.fecha, ahora)}
                     </span>
                   </div>
                   <strong className={styles.ventaMonto}>{plata(Number(v.total), v.moneda)}</strong>
@@ -315,6 +324,8 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
           )}
         </div>
       </div>
+
+      <MapaVentas porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} destellos={destellos} formatear={(n) => plata(n, datos.moneda)} />
 
       {celebrando && meta !== null && (
         <div className={styles.celebracion} role="status">

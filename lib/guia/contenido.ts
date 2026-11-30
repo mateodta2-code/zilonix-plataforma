@@ -54,6 +54,7 @@ export const GUIA: GrupoGuia[] = [
           "Arriba, «En vivo · hoy» muestra lo vendido hoy en Mercado Libre y Falabella y se actualiza solo cada 20 segundos: pedidos, ticket, comparación con ayer a la misma hora, ventas por hora y las últimas ventas. Con cada venta nueva suena el «caching».",
           "El Dueño toca «Poner meta del día» y escribe la cifra (por ejemplo 5.000.000). La meta vale todos los días hasta cambiarla; cuando las ventas del día la cruzan con la pantalla abierta, Zilonix celebra.",
           "Para dejarlo en un televisor, toca «⛶ Modo TV»: ocupa toda la pantalla. Sales con «Salir del modo TV» o la tecla Esc.",
+          "Debajo está el mapa de Colombia: cada departamento con ventas de hoy en Mercado Libre se enciende (más grande, más plata) y al lado ves el ranking por departamento. Cuando entra una venta, su departamento destella. Falabella y las ventas de antes de esta función salen como «sin ubicar».",
         ],
         consejos: [
           "Cada módulo tiene su propia guía arriba, en «Guía de este módulo».",
