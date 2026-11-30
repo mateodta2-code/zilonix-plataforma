@@ -72,8 +72,18 @@ export async function guardarVentaFinanzas(empresaId: string, cuentaMlId: string
         total: venta.total,
         moneda: venta.moneda,
         estado: venta.estado,
+        envioCiudad: venta.envioCiudad ?? null,
+        envioDepartamento: venta.envioDepartamento ?? null,
       })
-      .onConflictDoUpdate({ target: [pedidos.empresaId, pedidos.pedidoIdExterno], set: { estado: venta.estado } })
+      .onConflictDoUpdate({
+        target: [pedidos.empresaId, pedidos.pedidoIdExterno],
+        set: {
+          estado: venta.estado,
+          // Nunca se borra un destino que ML deje de mandar.
+          envioCiudad: sql`coalesce(excluded.envio_ciudad, ${pedidos.envioCiudad})`,
+          envioDepartamento: sql`coalesce(excluded.envio_departamento, ${pedidos.envioDepartamento})`,
+        },
+      })
       // xmax = 0 solo en la fila recién insertada (no en la actualizada por
       // el ON CONFLICT): así se sabe si la venta es nueva sin otra consulta.
       .returning({ id: pedidos.id, nueva: sql<boolean>`(xmax = 0)` });

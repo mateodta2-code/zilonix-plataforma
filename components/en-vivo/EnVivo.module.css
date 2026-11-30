@@ -24,6 +24,13 @@
   margin-bottom: 14px;
 }
 
+.encabezadoAcciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .titulo {
   display: flex;
   align-items: center;
@@ -65,7 +72,7 @@
 
 .cuerpo {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 24px;
 }
 
@@ -223,99 +230,6 @@
   color: var(--texto-suave-zona-oscura);
 }
 
-.lista {
-  min-width: 0;
-}
-
-.vacio {
-  margin: 0;
-  font-size: 13px;
-  color: var(--texto-suave-zona-oscura);
-}
-
-.ventas {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.venta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  border-radius: var(--radio-boton);
-  background: var(--superficie-2-zona-oscura);
-  transition: background 0.6s ease, box-shadow 0.6s ease;
-}
-
-/* La venta que acaba de entrar brilla unos segundos. */
-.ventaNueva {
-  animation: entra 0.6s ease-out;
-  box-shadow: 0 0 0 1px var(--kpi-exito-texto), 0 0 18px color-mix(in srgb, var(--kpi-exito-texto) 35%, transparent);
-}
-
-@keyframes entra {
-  from {
-    transform: translateY(-8px);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-.foto,
-.fotoVacia {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--fondo-foto);
-}
-
-.fotoVacia {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-}
-
-.ventaTexto {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-
-.ventaTitulo {
-  font-size: 13.5px;
-  color: var(--texto-zona-oscura);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ventaDetalle {
-  font-size: 11.5px;
-  color: var(--texto-suave-zona-oscura);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ventaMonto {
-  flex-shrink: 0;
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--texto-zona-oscura);
-}
-
 /* Celebración al cruzar la meta: la cifra enorme encima del bloque. */
 .celebracion {
   position: absolute;
@@ -398,28 +312,240 @@
   height: clamp(100px, 18vh, 200px);
 }
 
-.tv .ventaTitulo,
-.tv .ventaMonto {
-  font-size: clamp(15px, 1.5vw, 20px);
+/* Mapa por departamento (29-nov; grande a la derecha desde el 30-nov). */
+/* Columna derecha: el mapa grande, centrado y a toda la altura. */
+.columnaMapa {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
 }
 
-.tv .foto,
-.tv .fotoVacia {
-  width: 52px;
-  height: 52px;
+.mapaDibujo {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.mapa {
+  width: 100%;
+  max-width: 440px;
+  max-height: 560px;
+  height: auto;
+}
+
+.mapaPunto {
+  fill: var(--texto-suave-zona-oscura);
+  opacity: 0.35;
+}
+
+.mapaRecuadro {
+  fill: none;
+  stroke: var(--borde-zona-oscura);
+  stroke-width: 0.12;
+  stroke-dasharray: 0.4 0.3;
+}
+
+.mapaVenta {
+  fill: color-mix(in srgb, var(--acento-zona-oscura) 70%, transparent);
+  stroke: var(--acento-zona-oscura);
+  stroke-width: 0.15;
+  transition: r 1.2s ease;
+}
+
+/* Venta nueva (30-nov): estela que cae (0,9 s), estallido blanco y dos
+   anillos que se abren; el círculo del departamento late un momento. Las
+   piezas arrancan invisibles (fill-mode both) y el retraso lo pone cada
+   cometa en línea. */
+.cometaEstela {
+  stroke-width: 0.35;
+  stroke-linecap: round;
+  stroke-dasharray: 0.35 2;
+  stroke-dashoffset: 0.35;
+  animation: cae 0.9s cubic-bezier(0.55, 0, 0.9, 0.6) both;
+}
+
+@keyframes cae {
+  0% {
+    stroke-dashoffset: 0.35;
+    opacity: 1;
+  }
+  90% {
+    stroke-dashoffset: -0.65;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -0.65;
+    opacity: 0;
+  }
+}
+
+.cometaBrillo,
+.cometaAnillo {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cometaBrillo {
+  fill: white;
+  filter: drop-shadow(0 0 1.2px white) drop-shadow(0 0 2.5px var(--kpi-exito-texto));
+  animation: estalla 1.4s ease-out both;
+}
+
+@keyframes estalla {
+  0% {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+  25% {
+    transform: scale(1.6);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
+.cometaAnillo {
+  fill: none;
+  stroke: white;
+  stroke-width: 0.25;
+  animation: anillo 1.6s ease-out both;
+}
+
+.cometaAnillo2 {
+  stroke: var(--kpi-exito-texto);
+  animation-name: anillo2;
+}
+
+@keyframes anillo {
+  0% {
+    transform: scale(0.5);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(5);
+    opacity: 0;
+  }
+}
+
+@keyframes anillo2 {
+  0%,
+  20% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(7);
+    opacity: 0;
+  }
+}
+
+.mapaVentaNueva {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: late 0.8s ease-in-out 1s 3;
+  fill: color-mix(in srgb, var(--kpi-exito-texto) 75%, transparent);
+  stroke: var(--kpi-exito-texto);
+}
+
+.mapaLista {
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.ranking {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: puesto;
+}
+
+.ranking li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radio-boton);
+  background: var(--superficie-2-zona-oscura);
+  font-size: 13.5px;
+  counter-increment: puesto;
+}
+
+.ranking li::before {
+  content: counter(puesto);
+  width: 18px;
+  color: var(--plata-etiqueta-zona-oscura);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rankingNuevo {
+  box-shadow: 0 0 0 1px var(--kpi-exito-texto);
+}
+
+.rankingNombre {
+  flex: 1;
+  min-width: 0;
+  color: var(--texto-zona-oscura);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rankingPedidos {
+  color: var(--texto-suave-zona-oscura);
+  font-size: 12px;
+}
+
+.rankingPedidos::after {
+  content: " ped.";
+}
+
+.rankingMonto {
+  font-variant-numeric: tabular-nums;
+  color: var(--texto-zona-oscura);
+}
+
+.tv .mapa {
+  max-width: none;
+  max-height: calc(100vh - 140px);
+}
+
+.tv .ranking li {
+  font-size: clamp(15px, 1.5vw, 20px);
 }
 
 @media (max-width: 860px) {
   .cuerpo {
     grid-template-columns: 1fr;
   }
+
+  /* Celular: el mapa va debajo de las cifras, a lo ancho. */
+  .mapa {
+    max-width: 360px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .punto,
-  .ventaNueva,
   .celebracion,
-  .celebracionMonto {
+  .celebracionMonto,
+  .mapaVentaNueva {
     animation: none;
+  }
+
+  /* Sin movimiento: sin estela, solo el círculo en verde. */
+  .cometaEstela,
+  .cometaBrillo,
+  .cometaAnillo {
+    display: none;
   }
 }

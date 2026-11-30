@@ -26,7 +26,24 @@ type OrdenFalabella = {
   Price: string | number;
   GrandTotal?: string | number;
   Statuses?: { Status: string | string[] };
+  // Dirección de envío (GetOrders v2). Se lee con cuidado: el único
+  // ejemplo de la doc es de Chile. Solo se usan City y Region.
+  AddressShipping?: unknown;
 };
+
+// Texto corto de un campo de AddressShipping (recortado a 80: va a la base
+// y al mapa de Inicio).
+function textoLugar(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const texto = valor.trim().slice(0, 80);
+  return texto === "" ? null : texto;
+}
+
+// Inicio «En vivo», mapa: ciudad y departamento de destino, nada más.
+export function destinoFalabella(direccion: unknown): { envioCiudad: string | null; envioDepartamento: string | null } {
+  const d = direccion && typeof direccion === "object" ? (direccion as Record<string, unknown>) : {};
+  return { envioCiudad: textoLugar(d.City), envioDepartamento: textoLugar(d.Region) };
+}
 
 type ItemOrdenFalabella = {
   OrderItemId: string;
@@ -154,13 +171,14 @@ export async function importarPedidos(
       moneda: items[0]?.Currency ?? "COP",
       estado: estadoDeOrden(orden),
       items,
+      ...destinoFalabella(orden.AddressShipping),
     };
   });
 
   // Las órdenes que no existían (para la notificación de venta nueva).
   const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
-    for (const { orderId, numeroOrden, fecha, total, moneda, estado, items } of filas) {
+    for (const { orderId, numeroOrden, fecha, total, moneda, estado, items, envioCiudad, envioDepartamento } of filas) {
       try {
         const [fila] = await tx
           .insert(pedidosFalabella)
@@ -174,6 +192,8 @@ export async function importarPedidos(
             moneda,
             estado,
             items,
+            envioCiudad,
+            envioDepartamento,
           })
           .onConflictDoUpdate({
             target: [pedidosFalabella.empresaId, pedidosFalabella.pedidoIdExterno],
@@ -183,7 +203,15 @@ export async function importarPedidos(
             // no trae OrderNumber, se conserva el que ya estaba.
             // costo_manual y flete_manual NUNCA van acá: los escribe solo
             // la persona desde Finanzas y resincronizar no puede borrarlos.
-            set: { estado, total, items, numeroOrden: sql`coalesce(excluded.numero_orden, ${pedidosFalabella.numeroOrden})` },
+            set: {
+              estado,
+              total,
+              items,
+              numeroOrden: sql`coalesce(excluded.numero_orden, ${pedidosFalabella.numeroOrden})`,
+              // Mapa de Inicio: nunca se borra un destino que ya estaba.
+              envioCiudad: sql`coalesce(excluded.envio_ciudad, ${pedidosFalabella.envioCiudad})`,
+              envioDepartamento: sql`coalesce(excluded.envio_departamento, ${pedidosFalabella.envioDepartamento})`,
+            },
           })
           // xmax = 0 solo en la fila recién insertada.
           .returning({ nueva: sql<boolean>`(xmax = 0)` });
