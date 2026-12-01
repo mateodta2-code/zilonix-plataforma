@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, publicaciones, skus } from "@/db/schema";
+import { cuentasMl, publicaciones, publicacionesVariaciones, skus } from "@/db/schema";
 import { cifrarToken } from "@/lib/cifrado";
 import { guardarCostoSku } from "@/lib/costos-sku";
 import { crearTercero } from "@/lib/terceros";
@@ -100,5 +100,51 @@ describe("alertas de la tabla maestra (issue #128)", () => {
     const deB = await alertasMaestra(c.empresaBId);
     expect(deB.sinCosto.total).toBe(0);
     expect(deB.publicadosFueraDeMaestra.total).toBe(0);
+  });
+
+  it("dropshipping (sin inventario): cuenta sku_ml y variaciones, con combo X2 por la base", async () => {
+    const c = await cargarMaestra();
+    const empresaId = c.empresaAId;
+    await dbComoEmpresa(empresaId, async (tx) => {
+      const [cuenta] = await tx
+        .insert(cuentasMl)
+        .values({
+          empresaId,
+          cuentaIdExterna: `ml-drop-${randomUUID()}`,
+          nickname: "DROP",
+          accessTokenCifrado: cifrarToken("a"),
+          refreshTokenCifrado: cifrarToken("r"),
+          tokenExpiraTs: new Date(Date.now() + 3_600_000),
+        })
+        .returning({ id: cuentasMl.id });
+      const pub = (n: number, skuMl: string | null) => ({
+        empresaId,
+        cuentaMlId: cuenta.id,
+        publicacionIdExterno: `MCO${n}${randomUUID().slice(0, 6)}`,
+        titulo: `Drop ${n}`,
+        precio: "1000",
+        stock: 1,
+        skuMl,
+        skuMlSincronizadoTs: new Date(),
+      });
+      const [, , , conVariaciones] = await tx
+        .insert(publicaciones)
+        .values([pub(1, "FUL-1"), pub(2, "FUL-1X2"), pub(3, "FALTA-1"), pub(4, null)])
+        .returning({ id: publicaciones.id });
+      await tx.insert(publicacionesVariaciones).values([
+        { empresaId, publicacionId: conVariaciones.id, variationIdExterno: "1", sku: "UNM-1" },
+        { empresaId, publicacionId: conVariaciones.id, variationIdExterno: "2", sku: "FALTA-2" },
+      ]);
+    });
+
+    const alertas = await alertasMaestra(empresaId);
+    // FUL-1 y FUL-1X2 (base en la maestra) no son alerta; FALTA-1 (sku_ml) y FALTA-2 (variación) sí.
+    expect(alertas.publicadosFueraDeMaestra.skus).toEqual([
+      { skuCodigo: "FALTA-1", publicaciones: 1 },
+      { skuCodigo: "FALTA-2", publicaciones: 1 },
+    ]);
+    // Sin vincular: FALTA-1 y la de variaciones (una fuera de la maestra).
+    expect(alertas.publicacionesSinSku).toBe(2);
+    expect((await alertasMaestra(c.empresaBId)).publicadosFueraDeMaestra.total).toBe(0);
   });
 });

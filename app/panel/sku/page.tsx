@@ -17,7 +17,7 @@ import {
   ordenSkusCreadosValido,
 } from "@/lib/inventario/crear-producto";
 import { stockPorBodegaDeSkus } from "@/lib/inventario/stock";
-import { listarPublicacionesSinSku, listarSkus, TIPOS_SKU_FILTRO } from "@/lib/ml/sku";
+import { contarEnMaestraSinInventario, listarPublicacionesSinSku, listarSkus, TIPOS_SKU_FILTRO } from "@/lib/ml/sku";
 import { definirKitAction } from "./actions";
 import { crearProductoAction, editarProductoAction } from "./crear/actions";
 import { BotonSkuAleatorio } from "./crear/BotonSkuAleatorio";
@@ -74,12 +74,14 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
   const editarId = normalizarParametro(searchParams.editar) ?? "";
   // ?archivados=1 = vista de archivados; cualquier otro valor = vigentes.
   const archivados = parsearFiltroArchivados(normalizarParametro(searchParams.archivados));
-  const [bodegas, lista, enEdicion, publicacionesSinSku, catalogo] = await Promise.all([
+  const [bodegas, lista, enEdicion, publicacionesSinSku, catalogo, enMaestraSinInventario] = await Promise.all([
     puedeCrear ? listarBodegas(activa.id, { soloActivas: true }) : Promise.resolve([]),
     listarSkusCreados(activa.id, { q, tipo, orden, archivados, pagina: normalizarParametro(searchParams.pagina) }),
     puedeModificar && editarId ? obtenerSkuParaEditar(activa.id, editarId, { archivados }) : Promise.resolve(null),
     listarPublicacionesSinSku(activa.id),
     puedeModificar ? listarSkus(activa.id) : Promise.resolve([]),
+    // Issue #128 — aviso secundario, no entra al KPI «SKU sin vincular».
+    contarEnMaestraSinInventario(activa.id),
   ]);
   // Stock solo de los 25 SKU de esta página (nunca de toda la empresa).
   const stock = await stockPorBodegaDeSkus(
@@ -129,10 +131,22 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
 
       {publicacionesSinSku.length > 0 && (
         <div className={estilosSku.avisoSinVincular}>
-          {publicacionesSinSku.length} publicación(es) sin SKU todavía.{" "}
+          {publicacionesSinSku.length} publicación(es) sin vincular (ni en el inventario ni en la maestra).{" "}
           {puedeModificar && (
             <Link href="/panel/sku/sin-vincular" className={estilosSku.enlaceAviso}>
               Enlazarlas
+            </Link>
+          )}
+        </div>
+      )}
+      {enMaestraSinInventario > 0 && (
+        <div className={estilosSku.avisoSinVincular}>
+          {enMaestraSinInventario === 1
+            ? "1 publicación está en la maestra pero no enlazada al inventario."
+            : `${enMaestraSinInventario} publicaciones están en la maestra pero no enlazadas al inventario.`}{" "}
+          {puedeModificar && (
+            <Link href="/panel/sku/sin-vincular" className={estilosSku.enlaceAviso}>
+              Revisar
             </Link>
           )}
         </div>

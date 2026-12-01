@@ -125,7 +125,7 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
   const operacion = (
     <div className={styles.gridKpi}>
       {vePedidosYDespachos && kpis.despachosPendientes !== null && <TarjetaKpi titulo="Despachos pendientes" valor={kpis.despachosPendientes} />}
-      {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} />}
+      {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} href="/panel/sku/sin-vincular" />}
     </div>
   );
 
@@ -159,7 +159,7 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
           {vePedidosYDespachos && kpis.despachosPendientes !== null && (
             <TarjetaKpi titulo="Despachos pendientes" valor={kpis.despachosPendientes} />
           )}
-          {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} />}
+          {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} href="/panel/sku/sin-vincular" />}
         </div>
       )}
 

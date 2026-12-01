@@ -1,9 +1,9 @@
-import { and, asc, count, eq, ilike, isNotNull, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, publicaciones, skus, terceros } from "@/db/schema";
 import { packingEfectivo, type PackingEfectivo } from "@/lib/costos-sku";
 import { acotarPagina, parsearPagina, patronBusquedaLike } from "@/lib/filtros-listado";
-import { contarPublicacionesSinSku } from "@/lib/ml/sku";
+import { contarPublicacionesSinSku, skuEnMaestraSql } from "@/lib/ml/sku";
 
 // Issue #128 (Z-FIN-06) — lectura de la tabla maestra para la pantalla
 // y las alertas. Los filtros salen de la URL: el proveedor solo se
@@ -116,8 +116,8 @@ const LIMITE_LISTA_ALERTA = 100;
 export type AlertasMaestra = {
   // Costo vacío en la maestra. Un costo 0 puesto a propósito no entra.
   sinCosto: { total: number; skus: { skuCodigo: string; nombreProducto: string | null }[] };
-  // SKU de publicaciones (vía publicaciones.sku_id → skus.codigo) que no
-  // tienen fila en la maestra: sus ventas van a quedar sin costo.
+  // SKU de publicaciones (sku_id → skus.codigo, sku_ml o el de cada
+  // variación) que no están en la maestra: sus ventas van a quedar sin costo.
   publicadosFueraDeMaestra: { total: number; skus: { skuCodigo: string; publicaciones: number }[] };
   publicacionesSinSku: number;
 };
@@ -140,19 +140,32 @@ export async function alertasMaestra(empresaId: string): Promise<AlertasMaestra>
       return { total, skus: lista };
     }),
     dbComoEmpresa(empresaId, async (tx) => {
-      const fuera = notExists(
-        tx
-          .select({ uno: sql`1` })
-          .from(costosSku)
-          .where(and(eq(costosSku.empresaId, empresaId), eq(costosSku.skuCodigo, codigoNormalizado)))
-      );
-      const filas = await tx
-        .select({ skuCodigo: codigoNormalizado, publicaciones: count() })
-        .from(publicaciones)
-        .innerJoin(skus, and(eq(skus.id, publicaciones.skuId), eq(skus.empresaId, publicaciones.empresaId)))
-        .where(and(eq(publicaciones.empresaId, empresaId), isNotNull(publicaciones.skuId), fuera))
-        .groupBy(codigoNormalizado)
-        .orderBy(codigoNormalizado);
+      // Issue #128 — además del SKU de inventario (sku_id → skus.codigo),
+      // el SKU que la publicación tiene en ML (sku_ml, si no tiene
+      // variaciones) y el de cada variación: así se ve a un comercio de
+      // dropshipping, que no usa sku_id. Mismo «existe en la maestra»
+      // (con combo X2/X3) que la regla de vinculación.
+      const filas = (await tx.execute(sql`
+        select t.codigo as "skuCodigo", count(distinct t.publicacion_id)::int as "publicaciones"
+        from (
+          select ${codigoNormalizado} as codigo, ${publicaciones.id} as publicacion_id
+          from ${publicaciones}
+          join ${skus} on ${skus.id} = ${publicaciones.skuId} and ${skus.empresaId} = ${publicaciones.empresaId}
+          where ${publicaciones.empresaId} = ${empresaId}
+          union all
+          select ${publicaciones.skuMl}, ${publicaciones.id}
+          from ${publicaciones}
+          where ${publicaciones.empresaId} = ${empresaId} and ${publicaciones.skuMl} is not null
+            and not exists (select 1 from publicaciones_variaciones pv where pv.empresa_id = ${publicaciones.empresaId} and pv.publicacion_id = ${publicaciones.id})
+          union all
+          select pv.sku, pv.publicacion_id
+          from publicaciones_variaciones pv
+          where pv.empresa_id = ${empresaId} and pv.sku is not null
+        ) t
+        where t.codigo <> '' and not ${skuEnMaestraSql(empresaId, sql`t.codigo`)}
+        group by t.codigo
+        order by t.codigo
+      `)) as unknown as { skuCodigo: string; publicaciones: number }[];
       return { total: filas.length, skus: filas.slice(0, LIMITE_LISTA_ALERTA) };
     }),
     contarPublicacionesSinSku(empresaId),

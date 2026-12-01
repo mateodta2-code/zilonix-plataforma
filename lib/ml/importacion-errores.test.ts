@@ -31,8 +31,9 @@ describe("publicaciones: errores de ML (issue #561)", () => {
     const r = await traerPublicacionesReales("tok", "1");
     expect(r.publicaciones.map((p) => p.id)).toEqual(["A"]);
     expect(r.omitidas).toBe(1);
+    // Issue #128 — la lectura va por lib/ml/cliente.ts: el motivo es el
+    // código corto del 403, nunca el cuerpo de ML.
     expect(r.motivos[0]).toContain("status=403");
-    expect(r.motivos[0]).toContain("bloqueado");
   });
 
   it("todos 403: no lanza, todas omitidas", async () => {

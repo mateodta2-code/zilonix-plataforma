@@ -1017,9 +1017,49 @@ export const publicaciones = pgTable(
     // momento de la venta, nunca va a leerlo en vivo desde acá.
     skuId: uuid("sku_id").references(() => skus.id, { onDelete: "set null" }),
     importadoTs: timestamp("importado_ts", { withTimezone: true }).notNull().defaultNow(),
+    // Issue #128 — SKU tal cual lo tiene la publicación en Mercado Libre
+    // (SELLER_SKU, si no seller_custom_field), normalizado. Un comercio de
+    // dropshipping (JCR) no tiene inventario propio: su publicación cuenta
+    // como vinculada si este SKU está en la maestra (costos_sku), sin
+    // tocar sku_id. Con variaciones de SKU distinto queda null (nunca se
+    // adivina uno); el detalle vive en publicaciones_variaciones.
+    skuMl: text("sku_ml"),
+    skuMlSincronizadoTs: timestamp("sku_ml_sincronizado_ts", { withTimezone: true }),
+    // Código corto del último fallo al leer el SKU (mp_401, mp_403,
+    // mp_429, mp_http, mp_red). Nunca el cuerpo de ML ni un token.
+    ultimoErrorSkuMl: text("ultimo_error_sku_ml"),
   },
   (t) => ({
     publicacionUnica: uniqueIndex("publicaciones_empresa_publicacion_externa_unica").on(t.empresaId, t.publicacionIdExterno),
+    skuMlNormalizado: check("publicaciones_sku_ml_normalizado", sql`${t.skuMl} IS NULL OR (${t.skuMl} = upper(btrim(${t.skuMl})) AND ${t.skuMl} <> '')`),
+    // Destino de la FK compuesta de publicaciones_variaciones: una
+    // variación de la empresa A nunca cuelga de una publicación de B.
+    empresaIdUnica: unique("publicaciones_empresa_id_unica").on(t.empresaId, t.id),
+  })
+);
+
+// Issue #128 — variaciones de una publicación de ML con su SKU. Se
+// reemplazan completas en cada lectura (lib/ml/sku-publicacion.ts). Con
+// variaciones, la publicación solo cuenta como vinculada si TODAS traen
+// SKU y cada uno está en la maestra (lib/ml/sku.ts).
+export const publicacionesVariaciones = pgTable(
+  "publicaciones_variaciones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    publicacionId: uuid("publicacion_id").notNull(),
+    variationIdExterno: text("variation_id_externo").notNull(),
+    sku: text("sku"),
+  },
+  (t) => ({
+    variacionUnica: unique("publicaciones_variaciones_publicacion_variacion_unica").on(t.publicacionId, t.variationIdExterno),
+    porPublicacion: index("publicaciones_variaciones_empresa_publicacion_idx").on(t.empresaId, t.publicacionId),
+    skuNormalizado: check("publicaciones_variaciones_sku_normalizado", sql`${t.sku} IS NULL OR (${t.sku} = upper(btrim(${t.sku})) AND ${t.sku} <> '')`),
+    publicacionDeLaEmpresa: foreignKey({
+      name: "publicaciones_variaciones_publicacion_misma_empresa_fk",
+      columns: [t.empresaId, t.publicacionId],
+      foreignColumns: [publicaciones.empresaId, publicaciones.id],
+    }).onDelete("cascade"),
   })
 );
 
