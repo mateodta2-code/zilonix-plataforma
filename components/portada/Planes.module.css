@@ -14,23 +14,8 @@
   color: var(--acento-fuerte);
 }
 
-.precio {
-  margin: 10px 0 0;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
 
-.precioNumero {
-  font-size: 34px;
-  font-weight: 700;
-  color: var(--texto);
-}
 
-.precioMoneda {
-  font-size: 13px;
-  color: var(--texto-suave);
-}
 
 .incluye {
   margin: 22px 0 0;
@@ -56,7 +41,14 @@
   color: var(--acento-fuerte);
 }
 
-.tarjeta > a {
+.botones {
   margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.botones > a {
+  flex: 1 1 180px;
   text-align: center;
 }

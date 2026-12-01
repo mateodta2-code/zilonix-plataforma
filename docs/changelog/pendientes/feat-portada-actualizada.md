@@ -1,0 +1,6 @@
+- **feat-portada-actualizada** — **Portada pública (`/`) al día con lo que ya hace Zilonix; precios pendientes.**
+  - Módulos: de 9 a 14 tarjetas con lo construido: Ventas en vivo (mapa, meta, Modo TV, aviso al celular), Pedidos y Despachos con Falabella, Productos y SKU (carga masiva Excel), Inventario y bodegas (trazabilidad, averiados, convenios), Investigación (también por foto), Publicar con IA (ML y Falabella), Optimización, Promociones, Publicidad (ganancia por producto), Finanzas (inventario valorizado, por pagar), Preguntas y posventa (sugerencias de IA, devoluciones), Tu propia IA y Equipo y roles.
+  - Hero, «Cómo funciona», problema y llamado final mencionan Mercado Libre **y Falabella**.
+  - **Precios: pendientes.** La sección Planes ya no muestra Emprendedor/Pro/Elite ni montos en USD: muestra «Precios muy pronto», qué incluye el acceso y botones «Pregunta por WhatsApp» / «Crear mi cuenta». Cuando se definan los precios se vuelve a agregar la lista en `components/portada/datos.ts`.
+  - FAQ: quitada «¿En qué moneda se cobra?»; nuevas «¿Cuánto cuesta?», «¿Con qué marketplaces funciona?», «¿Necesito pagar una IA aparte?» y «¿Puedo trabajar con mi equipo?»; países: hoy Colombia.
+  - La garantía de 14 días se mantiene. Sin migración.
