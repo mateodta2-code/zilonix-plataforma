@@ -11,7 +11,7 @@ import styles from "../finanzas.module.css";
 // código exacto. El servidor vuelve a evaluar los usos antes de borrar.
 
 const DESCRIPCION =
-  "Se quita el SKU de la tabla maestra de forma permanente. Solo se puede si no tiene ventas, publicaciones en Mercado Libre o Falabella, ni es la base de un combo (X2/X3). Las ventas ya registradas no cambian.";
+  "Se quita el SKU de la tabla maestra de forma permanente. Solo se puede si no tiene ventas, publicaciones en Mercado Libre o Falabella, no está en el catálogo de inventario ni es la base de un combo (X2/X3). Las ventas ya registradas no cambian. Ojo: las publicaciones de Mercado Libre sin SKU enlazado (comercios de dropshipping) todavía no se detectan; no borres en masa esos SKU por ahora.";
 
 export function EliminarFilaMaestra({ sku, volver }: { sku: string; volver: string }) {
   const [enviando, setEnviando] = useState(false);

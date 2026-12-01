@@ -106,6 +106,16 @@ describe("eliminarCostoSku", () => {
     expect(await leerCostoSku(empresaAId, "PUB-1")).not.toBeNull();
   });
 
+  it("bloquea si el SKU está en el catálogo de inventario, aunque no tenga publicación", async () => {
+    const { empresaAId, usuarioAId } = await empresaConSku("CAT-1");
+    await dbComoEmpresa(empresaAId, (tx) => tx.insert(skus).values({ empresaId: empresaAId, codigo: " cat-1", nombre: "Solo en catálogo" }));
+
+    await expect(eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "CAT-1", codigoConfirmacion: "CAT-1" })).rejects.toThrow(
+      "No se puede eliminar: está en el catálogo de inventario. Las ventas ya registradas no cambian."
+    );
+    expect(await leerCostoSku(empresaAId, "CAT-1")).not.toBeNull();
+  });
+
   it("bloquea si es la base de un combo: con fila propia o con ventas del combo", async () => {
     const { empresaAId, usuarioAId } = await empresaConSku("BASE");
     await guardarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "BASEX2", datos: { precioMinimoComboX2: "5000" } });

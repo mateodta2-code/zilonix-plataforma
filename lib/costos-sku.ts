@@ -264,6 +264,9 @@ export type UsosCostoSku = {
   ventas: boolean;
   // publicaciones de ML enlazadas a un SKU del catálogo con este código.
   publicacionMl: boolean;
+  // El código existe en el catálogo de Inventario (`skus`), aunque no
+  // tenga publicación: Inventario lo sigue usando.
+  catalogoInventario: boolean;
   publicacionFalabella: boolean;
   ventasFalabella: boolean;
   // Combos (BASEX2/BASEX3) que se costean con esta fila: tienen su
@@ -324,6 +327,11 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
     .innerJoin(skus, and(eq(skus.id, publicaciones.skuId), eq(skus.empresaId, publicaciones.empresaId)))
     .where(and(eq(publicaciones.empresaId, empresaId), enLista(skus.codigo, [sku])))
     .limit(1);
+  const enCatalogo = await tx
+    .select({ id: skus.id })
+    .from(skus)
+    .where(and(eq(skus.empresaId, empresaId), enLista(skus.codigo, [sku])))
+    .limit(1);
   const publicacionFala = await tx
     .select({ id: publicacionesFalabella.id })
     .from(publicacionesFalabella)
@@ -341,6 +349,7 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
   return {
     ventas: propios.some((c) => codigosVentaMl.has(c)),
     publicacionMl: publicacionMl.length > 0,
+    catalogoInventario: enCatalogo.length > 0,
     publicacionFalabella: publicacionFala.length > 0,
     ventasFalabella: propios.some((c) => ventasFala.has(c)),
     basesDeCombo: combos.filter((c) => filasCombo.some((f) => f.sku === c) || codigosVentaMl.has(c) || ventasFala.has(c)),
@@ -357,6 +366,7 @@ export function resumenUsos(usos: UsosCostoSku): string | null {
   const partes: string[] = [];
   if (usos.ventas) partes.push("tiene ventas");
   if (usos.publicacionMl) partes.push("tiene publicaciones en Mercado Libre");
+  if (usos.catalogoInventario) partes.push("está en el catálogo de inventario");
   if (usos.publicacionFalabella) partes.push("tiene publicaciones en Falabella");
   if (usos.ventasFalabella) partes.push("tiene ventas en Falabella");
   if (usos.basesDeCombo.length) partes.push(`es la base del combo ${usos.basesDeCombo.join(" y ")}`);
