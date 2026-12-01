@@ -2,7 +2,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 
 // Versión de los Términos y la Política que la persona aceptó. Se sube
 // cuando cambie el texto legal, para poder saber quién aceptó cuál.
-export const VERSION_TERMINOS = "2026-11-23";
+export const VERSION_TERMINOS = "2026-12-01";
 
 export const MENSAJE_ACEPTACION_REQUERIDA = "Debes aceptar los Términos y la Política de privacidad para continuar.";
 
