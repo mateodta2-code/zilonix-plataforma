@@ -3,6 +3,7 @@ import { SignedOut } from "@clerk/nextjs";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import Encabezado from "@/components/portada/Encabezado";
 import Hero from "@/components/portada/Hero";
+import VentasEnVivo from "@/components/portada/VentasEnVivo";
 import Problema from "@/components/portada/Problema";
 import Modulos from "@/components/portada/Modulos";
 import ComoFunciona from "@/components/portada/ComoFunciona";
@@ -51,6 +52,7 @@ export default async function HomePage({ searchParams }: { searchParams: { salid
       <Encabezado />
       <main>
         <Hero />
+        <VentasEnVivo />
         <Problema />
         <Modulos />
         <ComoFunciona />
