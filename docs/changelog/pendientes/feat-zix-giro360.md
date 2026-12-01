@@ -1,0 +1,7 @@
+- **feat-zix-giro360** — **ZIX con la animación 3D del GIF «zix giro 360»** en el centro de la Constelación. Reemplaza la imagen fija con efecto CSS del #836, que al usuario no le gustó.
+  - **Fondo:** los 76 cuadros del GIF (480×480, 70 ms por cuadro) se pasaron por rembg (`isnet-general-use`) para quitarles el fondo claro. Se recortaron al mismo encuadre para que los pies no salten y se armaron dos tiras con transparencia:
+    - `public/marca/zix-quieto.webp` (13 cuadros, ~170 KB): ZIX de pie respirando, en bucle de ida y vuelta.
+    - `public/marca/zix-celebra.webp` (63 cuadros, ~690 KB): se agacha, salta girando 360°, cae, saluda y queda de pie. Se precarga al abrir la vista.
+  - **Animación:** se pinta con CSS (`background-position` + `steps(N, jump-none)`), así la celebración arranca justo cuando entra una venta, o con «✨ Probar efecto». Dura 4,4 s y una venta durante otra celebración la reinicia. La sombra se achica mientras ZIX está en el aire, la plataforma se pone verde y aparece «¡Venta! 🎉».
+  - **Reducir movimiento:** ZIX queda de pie, quieto.
+  - Se borró `zix-cuerpo.webp`. Guía de Inicio actualizada. Sin migración.
