@@ -92,11 +92,15 @@ export async function listarConvenios(empresaId: string): Promise<{ comoDuena: C
   };
 }
 
-export async function solicitarConvenio(empresaId: string, usuarioId: string, bodegaId: string): Promise<void> {
+// Sin terceroId: convenio de bodega (como siempre). Con terceroId: modo
+// proveedor (Refs #830) enlazado a un tercero proveedor_producto activo de
+// ESTA empresa (la vendedora); la función de base lo vuelve a validar.
+export async function solicitarConvenio(empresaId: string, usuarioId: string, bodegaId: string, terceroId: string | null = null): Promise<void> {
   if (!esUuid(bodegaId)) throw new ConvenioError("Esa bodega no está disponible para convenio.");
+  if (terceroId !== null && !esUuid(terceroId)) throw new ConvenioError("Ese proveedor no es válido para el convenio.");
   try {
     await dbComoEmpresa(empresaId, async (tx) => {
-      const r = await tx.execute(sql`select solicitar_convenio(${bodegaId}::uuid, ${usuarioId}::uuid) as id`);
+      const r = await tx.execute(sql`select solicitar_convenio(${bodegaId}::uuid, ${usuarioId}::uuid, ${terceroId}::uuid) as id`);
       const id = (r as unknown as { id: string }[])[0].id;
       await registrarAuditoria(tx, {
         empresaId,
@@ -105,11 +109,17 @@ export async function solicitarConvenio(empresaId: string, usuarioId: string, bo
         accion: "convenio.solicitado",
         entidad: "convenios_bodega",
         entidadId: id,
+        detalle: terceroId ? "Convenio de proveedor." : undefined,
       });
     });
   } catch (error) {
     const texto = String((error as { message?: string; cause?: { message?: string } })?.cause?.message ?? (error as Error)?.message ?? "");
     if (texto.includes("no está disponible para convenio")) throw new ConvenioError("Esa bodega no está disponible para convenio.");
+    if (texto.includes("no es válido para el convenio")) throw new ConvenioError("Ese proveedor no es válido: debe ser un tercero tuyo, activo y de tipo proveedor de producto.");
+    if (texto.includes("ya tiene un convenio vigente") || texto.includes("convenios_bodega_proveedor_vigente_unico")) {
+      throw new ConvenioError("Ese proveedor ya tiene un convenio vigente con otra bodega.");
+    }
+    if (texto.includes("en otro modo")) throw new ConvenioError("Ya tienes un convenio vigente con esa bodega en el otro modo.");
     throw error;
   }
 }

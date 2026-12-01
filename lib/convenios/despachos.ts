@@ -31,6 +31,10 @@ export type DespachoConvenio = {
 
 // VENDEDORA: copia su pedido (SKU, cantidad, título y precio de venta; nunca
 // datos del comprador) al convenio activo elegido. Un pedido se envía una vez.
+// En un convenio de PROVEEDOR (Refs #830) el precio NO se copia (queda null):
+// el proveedor no debe ver el margen del comercio. El de bodega sí lo copia
+// (decisión de Mateo, 28-nov). Aún no se filtra por costos_sku.tercero_id:
+// el pedido se manda entero (el filtro por proveedor llega en otro PR).
 export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string, pedidoIdExterno: string, convenioId: string): Promise<{ despachoId: string }> {
   const numero = pedidoIdExterno.trim();
   if (!numero) throw new ConvenioError("Falta el número del pedido.");
@@ -84,7 +88,7 @@ export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string
         sku: l.sku,
         titulo: detalle.get(l.sku)?.titulo ?? null,
         cantidad: l.cantidad,
-        precioUnitario: detalle.get(l.sku)?.precio ?? null,
+        precioUnitario: convenio.modo === "proveedor" ? null : (detalle.get(l.sku)?.precio ?? null),
       }))
     );
     await registrarAuditoria(tx, {
@@ -173,6 +177,8 @@ export async function listarDespachosConvenioComoVendedora(empresaId: string, li
 // DUEÑA: marca el despacho. En la misma transacción baja el stock de su
 // bodega (kardex, origen «convenio») y cierra el despacho; si algún SKU no
 // existe en la empresa o no alcanza el stock, no se descuenta nada.
+// Convenio de PROVEEDOR (Refs #830): la mercancía no vive en el inventario
+// de la dueña, así que no se exige el SKU ni se mueve stock; solo se cierra.
 export async function marcarDespachadoConvenio(empresaId: string, usuarioId: string, despachoId: string, guia: string | null): Promise<void> {
   if (!esUuid(despachoId)) throw new ConvenioError("Ese despacho no existe.");
   await dbComoEmpresa(empresaId, async (tx) => {
@@ -182,25 +188,33 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
       .where(and(eq(despachosConvenio.id, despachoId), eq(despachosConvenio.empresaDuenaId, empresaId)));
     if (!despacho) throw new ConvenioError("Ese despacho no existe.");
     if (despacho.estado === "despachado") throw new ConvenioError("Ese despacho ya está marcado como despachado.");
-    const items = await tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId));
-    const codigos = items.map((i) => i.sku);
-    const propios = await tx
-      .select({ id: skus.id, codigo: skus.codigo, esKit: skus.esKit })
-      .from(skus)
-      .where(and(eq(skus.empresaId, empresaId), inArray(sql`upper(${skus.codigo})`, codigos)));
-    const porCodigo = new Map(propios.map((s) => [s.codigo.toUpperCase(), s]));
-    const faltantes = codigos.filter((c) => !porCodigo.has(c));
-    if (faltantes.length > 0) throw new ConvenioError(`Estos SKU no existen en tu inventario: ${faltantes.join(", ")}. Créalos antes de despachar.`);
-    if (items.some((i) => porCodigo.get(i.sku)?.esKit)) throw new ConvenioError("Un kit no se puede despachar por convenio: usa sus componentes.");
+    const [convenio] = await tx
+      .select({ modo: conveniosBodega.modo })
+      .from(conveniosBodega)
+      .where(and(eq(conveniosBodega.id, despacho.convenioId), eq(conveniosBodega.empresaDuenaId, empresaId)));
+    if (!convenio) throw new ConvenioError("Ese despacho no existe.");
 
-    await aplicarMovimientosTx(tx, empresaId, {
-      claveIdempotencia: `convenio:${despachoId}:salida`,
-      origen: "convenio",
-      referenciaId: despachoId,
-      actor: { tipo: "persona", usuarioId },
-      nota: `Venta de ${despacho.vendedoraNombre} · pedido ${despacho.numeroPedido}`,
-      lineas: items.map((i) => ({ tipo: "salida" as const, bodegaId: despacho.bodegaId, skuId: porCodigo.get(i.sku)!.id, cantidad: i.cantidad })),
-    });
+    if (convenio.modo !== "proveedor") {
+      const items = await tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId));
+      const codigos = items.map((i) => i.sku);
+      const propios = await tx
+        .select({ id: skus.id, codigo: skus.codigo, esKit: skus.esKit })
+        .from(skus)
+        .where(and(eq(skus.empresaId, empresaId), inArray(sql`upper(${skus.codigo})`, codigos)));
+      const porCodigo = new Map(propios.map((s) => [s.codigo.toUpperCase(), s]));
+      const faltantes = codigos.filter((c) => !porCodigo.has(c));
+      if (faltantes.length > 0) throw new ConvenioError(`Estos SKU no existen en tu inventario: ${faltantes.join(", ")}. Créalos antes de despachar.`);
+      if (items.some((i) => porCodigo.get(i.sku)?.esKit)) throw new ConvenioError("Un kit no se puede despachar por convenio: usa sus componentes.");
+
+      await aplicarMovimientosTx(tx, empresaId, {
+        claveIdempotencia: `convenio:${despachoId}:salida`,
+        origen: "convenio",
+        referenciaId: despachoId,
+        actor: { tipo: "persona", usuarioId },
+        nota: `Venta de ${despacho.vendedoraNombre} · pedido ${despacho.numeroPedido}`,
+        lineas: items.map((i) => ({ tipo: "salida" as const, bodegaId: despacho.bodegaId, skuId: porCodigo.get(i.sku)!.id, cantidad: i.cantidad })),
+      });
+    }
     const guiaLimpia = guia?.trim() ? guia.trim().slice(0, 120) : null;
     await tx
       .update(despachosConvenio)

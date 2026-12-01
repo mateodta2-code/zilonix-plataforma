@@ -342,7 +342,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                       <EnviarAConvenio
                         pedidoIdExterno={d.pedidoIdExterno}
                         puedeModificar={puedeModificar}
-                        convenios={conveniosActivos.map((c) => ({ id: c.id, etiqueta: `${c.bodegaNombre} (${c.duenaNombre})` }))}
+                        convenios={conveniosActivos.map((c) => ({ id: c.id, etiqueta: c.modo === "proveedor" ? `${c.terceroNombre ?? c.duenaNombre} · proveedor (${c.duenaNombre})` : `${c.bodegaNombre} (${c.duenaNombre})` }))}
                         estado={
                           convenioPorPedido.get(d.pedidoIdExterno)
                             ? {

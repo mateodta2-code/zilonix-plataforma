@@ -526,6 +526,13 @@
       "when": 1796157891037,
       "tag": "0074_abandoned_hellfire_club",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796162009865,
+      "tag": "0075_previous_genesis",
+      "breakpoints": true
     }
   ]
 }
