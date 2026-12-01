@@ -47,6 +47,9 @@ describe("Portada (/) — tarea fix-login-directo-panel", () => {
     expect(html).toContain("Tu propia IA");
     expect(html).toContain("Equipo y roles");
     expect(html).toContain("Garantía de 14 días");
+    // Mapa en vivo con ventas de ejemplo, marcado como tal.
+    expect(html).toContain("Mapa de Colombia");
+    expect(html).toContain("Datos de ejemplo");
     // Precios pendientes: ningún plan con precio en la portada.
     expect(html).toContain("Precios muy pronto");
     expect(html).toContain("Pregunta por WhatsApp");
