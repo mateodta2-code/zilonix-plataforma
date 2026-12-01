@@ -5,7 +5,7 @@ vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
 vi.mock("@/lib/permisos", () => ({ requierePermiso: vi.fn() }));
 vi.mock("@/app/panel/en-vivo/actions", () => ({ leerConstelacionAction: vi.fn() }));
 
-import { burbujasQueSubieron, clasificarEnvio, conteosVacios, type NodoCuenta } from "./constelacion";
+import { burbujasQueSubieron, clasificarEnvio, conteosVacios, type NodoCuenta } from "./constelacion-reglas";
 import { disposicion, posicionesBurbujas, RADIO_ORBITA } from "@/components/en-vivo/Constelacion";
 
 // Vista «Constelación» de En vivo (1-dic-2026): reglas puras.

@@ -12,7 +12,7 @@ import {
   type DatosConstelacion,
   type EstadoConstelacion,
   type NodoCuenta,
-} from "@/lib/en-vivo/constelacion";
+} from "@/lib/en-vivo/constelacion-reglas";
 import styles from "./Constelacion.module.css";
 
 // Inicio «En vivo» → vista «Constelación» (1-dic-2026): cada cuenta de

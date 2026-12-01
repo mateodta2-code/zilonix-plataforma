@@ -22,101 +22,21 @@ import { ventasMlSql } from "@/lib/ventas/ventas-del-dia";
 //
 // Nada del comprador: cuenta, número de pedido de ML, tipo y hora.
 
-export const ESTADOS_CONSTELACION = ["ventas", "preparando", "listo", "en_camino", "novedad", "entregado"] as const;
-export type EstadoConstelacion = (typeof ESTADOS_CONSTELACION)[number];
+import {
+  clasificarEnvio,
+  conteosVacios,
+  ESTADOS_CONSTELACION,
+  MAX_CUENTAS_CONSTELACION,
+  type DatosConstelacion,
+  type NodoCuenta,
+  type TipoMovimiento,
+} from "./constelacion-reglas";
 
-export const ETIQUETA_ESTADO: Record<EstadoConstelacion, string> = {
-  ventas: "Ventas hoy",
-  preparando: "Por preparar",
-  listo: "Listo para despachar",
-  en_camino: "En camino",
-  novedad: "Novedad",
-  entregado: "Entregado hoy",
-};
+export * from "./constelacion-reglas";
 
-// Texto corto para las burbujas del dibujo (el largo va en las tarjetas).
-export const ETIQUETA_CORTA: Record<EstadoConstelacion, string> = {
-  ventas: "Ventas",
-  preparando: "Preparar",
-  listo: "Listos",
-  en_camino: "En camino",
-  novedad: "Novedad",
-  entregado: "Entregados",
-};
-
-export type TipoMovimiento = "venta" | "despachado" | "en_camino" | "entregado";
-export const ETIQUETA_MOVIMIENTO: Record<TipoMovimiento, string> = {
-  venta: "Venta",
-  despachado: "Despachado por tu equipo",
-  en_camino: "En camino",
-  entregado: "Entregado",
-};
-
-export type Conteos = Record<EstadoConstelacion, number>;
-export type NodoCuenta = { id: string; nombre: string; movimientos: number; conteos: Conteos };
-export type Movimiento = { id: string; tipo: TipoMovimiento; ts: string; cuentaId: string; pedido: string };
-export type DatosConstelacion = {
-  generadoTs: string;
-  totalMovimientos: number;
-  totales: Conteos;
-  cuentas: NodoCuenta[];
-  // Cuentas conectadas que no se dibujan (pasan de MAX_CUENTAS_CONSTELACION).
-  cuentasFuera: number;
-  movimientos: Movimiento[];
-};
-
-// Más de 4 cuentas no caben sin que las órbitas choquen: se dibujan las 4
-// con más movimiento y la pantalla avisa cuántas quedaron fuera.
-export const MAX_CUENTAS_CONSTELACION = 4;
 const MAX_MOVIMIENTOS = 14;
 const DIAS_ENVIOS_ACTIVOS = 30;
 const DIA_MS = 24 * 60 * 60 * 1000;
-
-// Substatus de ML (lib/ml/despachos.ts, tabla oficial /shipment_statuses).
-const SUBESTADOS_POR_PREPARAR = new Set(["", "ready_to_print", "invoice_pending"]);
-const SUBESTADOS_YA_SALIO = new Set(["picked_up", "dropped_off", "out_for_delivery", "at_the_door"]);
-const SUBESTADOS_NOVEDAD = new Set(["delayed", "contact_with_carrier_required"]);
-
-export function conteosVacios(): Conteos {
-  return { ventas: 0, preparando: 0, listo: 0, en_camino: 0, novedad: 0, entregado: 0 };
-}
-
-// En qué burbuja va un envío según su status/substatus de ML. null = no se
-// dibuja (cancelado, entregado otro día, desconocido).
-export function clasificarEnvio(status: string | null, substatus: string | null, entregadoHoy: boolean): EstadoConstelacion | null {
-  const sub = substatus ?? "";
-  switch (status) {
-    case "pending":
-    case "handling":
-      return "preparando";
-    case "ready_to_ship":
-      if (SUBESTADOS_YA_SALIO.has(sub)) return "en_camino";
-      return SUBESTADOS_POR_PREPARAR.has(sub) ? "preparando" : "listo";
-    case "shipped":
-      return SUBESTADOS_NOVEDAD.has(sub) ? "novedad" : "en_camino";
-    case "not_delivered":
-      return "novedad";
-    case "delivered":
-      return entregadoHoy ? "entregado" : null;
-    default:
-      return null;
-  }
-}
-
-// Qué burbujas subieron entre un refresco y el siguiente (para las
-// partículas). Solo cuentas y estados que ya existían antes: la primera
-// carga no dispara nada.
-export function burbujasQueSubieron(antes: NodoCuenta[] | null, ahora: NodoCuenta[]): { cuentaId: string; estado: EstadoConstelacion }[] {
-  if (!antes) return [];
-  const previo = new Map(antes.map((c) => [c.id, c.conteos]));
-  const subidas: { cuentaId: string; estado: EstadoConstelacion }[] = [];
-  for (const cuenta of ahora) {
-    const p = previo.get(cuenta.id);
-    if (!p) continue;
-    for (const estado of ESTADOS_CONSTELACION) if (cuenta.conteos[estado] > p[estado]) subidas.push({ cuentaId: cuenta.id, estado });
-  }
-  return subidas;
-}
 
 type FilaEnvio = { cuenta_id: string; status: string | null; substatus: string | null; hoy: boolean; cantidad: number };
 type FilaVentas = { cuenta_id: string; cantidad: number };
