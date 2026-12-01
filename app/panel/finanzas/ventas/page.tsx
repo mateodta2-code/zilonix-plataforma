@@ -4,6 +4,7 @@ import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { DetalleDiaCuentaProducto } from "@/components/finanzas/DetalleDiaCuentaProducto";
 import { RANGO_MAXIMO_DIAS_FINANZAS } from "@/lib/finanzas/ventas-pantalla";
+import { PanelAplicarCostosMaestra } from "@/components/finanzas/PanelAplicarCostosMaestra";
 import { PanelRecalculoCostos } from "@/components/finanzas/PanelRecalculoCostos";
 import { UtilidadFalabella } from "@/components/finanzas/UtilidadFalabella";
 import { Pestanas } from "@/components/marco/Pestanas";
@@ -86,7 +87,14 @@ export default async function VentasUtilidadPage({ searchParams }: { searchParam
             searchParams={searchParams}
             ruta={ruta}
             extra={extra}
-            acciones={puedeRecalcular ? <PanelRecalculoCostos /> : undefined}
+            acciones={
+              puedeRecalcular ? (
+                <>
+                  <PanelAplicarCostosMaestra />
+                  <PanelRecalculoCostos />
+                </>
+              ) : undefined
+            }
             rangoMaximoDias={RANGO_MAXIMO_DIAS_FINANZAS}
             mostrarFueraDeUtilidad
           />

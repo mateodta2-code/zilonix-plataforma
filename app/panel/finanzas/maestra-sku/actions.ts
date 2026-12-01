@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { AliasFalabellaRepetidoError, guardarCostoSku, leerCostoSku, normalizarSkuCodigo, SkuCodigoInvalidoError } from "@/lib/costos-sku";
 import { conMensaje, usuarioYEmpresaActiva } from "@/lib/finanzas/contexto-accion";
+import { congelarVentasPendientesPorSku, textoResumenAplicarCostos } from "@/lib/finanzas/aplicar-costos-maestra";
 import { MontoInvalidoError } from "@/lib/finanzas/montos";
 import { leerMonto } from "@/lib/importar-archivo";
 import { requierePermiso } from "@/lib/permisos";
@@ -23,6 +24,25 @@ const CAMPOS_MONTO = [
   ["precioMinimoComboX3", "Precio mínimo x3"],
   ["precioVenta", "Precio de venta"],
 ] as const;
+
+// Issue #128 (JCR, dic-2026) — las ventas sin congelar de ese SKU (y sus
+// combos X2/X3) toman el costo apenas se guarda la fila. Un fallo acá no
+// deshace la fila, que ya quedó guardada.
+async function aplicarCostosDeFila(empresaId: string, usuarioId: string, sku: string): Promise<string> {
+  try {
+    const resumen = await congelarVentasPendientesPorSku({ empresaId, usuarioId, skus: [sku], origen: "fila_manual" });
+    const total = resumen.congeladas + resumen.sinCodigo + resumen.sinCostoEnMaestra + resumen.otrasReglas;
+    const partes: string[] = [];
+    if (total > 0) partes.push(`Ventas: ${textoResumenAplicarCostos(resumen)}`);
+    if (resumen.congeladasConCostoDistinto > 0) {
+      partes.push(`${resumen.congeladasConCostoDistinto} venta(s) ya congeladas tienen otro costo: revísalas en Finanzas → Ventas → Recalcular costo.`);
+    }
+    return partes.join(" ");
+  } catch (error) {
+    console.error("[maestra-sku] no se pudieron aplicar los costos a las ventas pendientes:", error instanceof Error ? error.message : "error desconocido");
+    return "No se pudo aplicar el costo a las ventas pendientes: usa «Aplicar costos de la maestra» en Finanzas → Ventas.";
+  }
+}
 
 export async function guardarFilaMaestraAction(formData: FormData) {
   const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
@@ -51,7 +71,7 @@ export async function guardarFilaMaestraAction(formData: FormData) {
     const skuFalabella = String(formData.get("skuFalabella") ?? "").slice(0, 120);
 
     await guardarCostoSku({ empresaId, usuarioId, skuCodigo: sku, datos: { ...datos, nombreProducto, terceroId, skuFalabella }, fuente: "manual" });
-    destino = conMensaje("/panel/finanzas/maestra-sku", "ok", `SKU ${sku} guardado.`);
+    destino = conMensaje("/panel/finanzas/maestra-sku", "ok", `SKU ${sku} guardado. ${await aplicarCostosDeFila(empresaId, usuarioId, sku)}`.trim());
   } catch (error) {
     if (
       error instanceof MontoInvalidoError ||
