@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // pedidos_falabella se prueba aparte contra Postgres real.
 const llamarFalabella = vi.fn();
 const valoresGuardados: Record<string, unknown>[] = [];
-// Filas que el tx falso devuelve al leer lo ya guardado (estado previo).
+// Filas que el tx falso devuelve al leer lo ya guardado (items previos).
 let filasPrevias: { id: string; items: unknown; estado?: string }[] = [];
 const dbComoEmpresa = vi.fn(async (_empresaId: string, fn: (tx: unknown) => Promise<unknown>) => {
   const tx = {
@@ -37,6 +37,7 @@ function respuestas(orden: Record<string, unknown>, item: Record<string, unknown
     // Falabella cuando hay un único resultado).
     if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: orden } };
     if (action === "GetOrderItems") return { OrderItems: { OrderItem: item } };
+    if (action === "GetProducts") return { Products: "" };
     throw new Error(`acción inesperada ${action}`);
   });
 }
@@ -64,6 +65,48 @@ describe("importarPedidos", () => {
     filasPrevias = [];
     llamarFalabella.mockReset();
     dbComoEmpresa.mockClear();
+  });
+
+  // Issue #805: GetOrderItems no trae foto; se pide MainImage con una sola
+  // GetProducts por lote de SKU y se guarda dentro del item (sin migración).
+  it("guarda MainImage de GetProducts como ImagenUrl en cada item, con una sola llamada por lote", async () => {
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: [itemBase, { ...itemBase, OrderItemId: "2", Sku: "SKU-2" }] } };
+      if (action === "GetProducts") return { Products: { Product: [{ SellerSku: "SKU-1", MainImage: "https://img.ejemplo/a.jpg" }, { SellerSku: "SKU-2", MainImage: "http://img.ejemplo/b.jpg" }] } };
+      throw new Error(`acción inesperada ${action}`);
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    const productos = llamarFalabella.mock.calls.filter(([a]) => a.action === "GetProducts");
+    expect(productos).toHaveLength(1);
+    expect(JSON.parse(productos[0][0].parametros.SkuSellerList)).toEqual(["SKU-1", "SKU-2"]);
+    const items = valoresGuardados[0].items as { Sku: string; ImagenUrl?: string }[];
+    expect(items.find((i) => i.Sku === "SKU-1")?.ImagenUrl).toBe("https://img.ejemplo/a.jpg");
+    expect(items.find((i) => i.Sku === "SKU-2")?.ImagenUrl).toBeUndefined();
+  });
+
+  it("si GetProducts falla, el pedido se importa igual sin foto", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: itemBase } };
+      throw new Error("falló");
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados).toHaveLength(1);
+    expect((valoresGuardados[0].items as { ImagenUrl?: string }[])[0].ImagenUrl).toBeUndefined();
+  });
+
+  it("resincronizar con GetProducts en error conserva la ImagenUrl ya guardada", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    filasPrevias = [{ id: "777001", items: [{ Sku: "SKU-1", ImagenUrl: "https://img.ejemplo/a.jpg" }] }];
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: itemBase } };
+      throw new Error("falló");
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect((valoresGuardados[0].items as { ImagenUrl?: string }[])[0].ImagenUrl).toBe("https://img.ejemplo/a.jpg");
   });
 
   // Issue #422: el «Nº de orden» del Reporte de transacciones es el
