@@ -57,7 +57,11 @@ describe("convenios entre empresas (RLS + lib)", () => {
   });
 
   it("una bodega privada no aparece ni se puede pedir; la pública sí, solo para otras empresas", async () => {
-    expect(await listarBodegasPublicas(empresaB)).toHaveLength(0);
+    // Otras suites corren en paralelo contra la misma base y publican sus
+    // propias bodegas: nunca se cuentan las públicas, solo se miran las de A.
+    const antes = (await listarBodegasPublicas(empresaB)).map((b) => b.bodegaId);
+    expect(antes).not.toContain(bodegaA);
+    expect(antes).not.toContain(bodegaPrivadaA);
     await expect(solicitarConvenio(empresaB, usuarioB, bodegaA)).rejects.toBeInstanceOf(ConvenioError);
     await cambiarVisibilidadBodega(empresaA, usuarioA, bodegaA, "publica", "Medellín");
     const vistas = await listarBodegasPublicas(empresaB);
@@ -135,7 +139,7 @@ describe("convenios entre empresas (RLS + lib)", () => {
     expect((await listarConvenios(empresaB)).comoVendedora[0].estado).toBe("pendiente");
     // Volver a privada oculta la bodega del catálogo.
     await cambiarVisibilidadBodega(empresaA, usuarioA, bodegaA, "privada");
-    expect(await listarBodegasPublicas(empresaC)).toHaveLength(0);
+    expect((await listarBodegasPublicas(empresaC)).map((b) => b.bodegaId)).not.toContain(bodegaA);
     await expect(dbComoEmpresa(empresaA, (tx) => tx.select({ v: bodegas.visibilidad }).from(bodegas).where(eq(bodegas.id, bodegaA)))).resolves.toEqual([{ v: "privada" }]);
   });
 });

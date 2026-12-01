@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
 import { conveniosBodega, despachoConvenioItems, despachosConvenio, pedidos, stockBodega, terceros } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
@@ -46,8 +46,10 @@ describe("convenio de proveedor (RLS + lib)", () => {
     usuarioB = uno.usuarioBId;
     bodegaA = (await crearBodega(empresaA, usuarioA, { nombre: `Infinity ${sufijo}`, tipo: "propia" })).id;
     bodegaA2 = (await crearBodega(empresaA, usuarioA, { nombre: `Infinity 2 ${sufijo}`, tipo: "propia" })).id;
+    // Solo bodegaA es pública desde el inicio; bodegaA2 se publica solo en la
+    // prueba que la necesita. Otras suites corren en paralelo contra la misma
+    // base: ninguna aserción cuenta bodegas públicas.
     await cambiarVisibilidadBodega(empresaA, usuarioA, bodegaA, "publica");
-    await cambiarVisibilidadBodega(empresaA, usuarioA, bodegaA2, "publica");
     terceroB = await nuevoTercero(empresaB, `Infinity ${sufijo}`, "proveedor_producto");
     terceroInactivoB = await nuevoTercero(empresaB, `Viejo ${sufijo}`, "proveedor_producto", false);
     terceroEmpaqueB = await nuevoTercero(empresaB, `Cajas ${sufijo}`, "empaque");
@@ -55,6 +57,11 @@ describe("convenio de proveedor (RLS + lib)", () => {
     const venta = await crearVentaDePrueba(empresaB, { lineas: 1 });
     const [p] = await dbComoEmpresa(empresaB, (tx) => tx.select({ n: pedidos.pedidoIdExterno }).from(pedidos).where(eq(pedidos.id, venta.pedidoId)));
     numeroPedido = p.n;
+  });
+
+  // No dejar bodegas públicas que otras suites vean en su catálogo.
+  afterAll(async () => {
+    for (const b of [bodegaA, bodegaA2]) if (b) await cambiarVisibilidadBodega(empresaA, usuarioA, b, "privada");
   });
 
   it("no se pide con un tercero de otra empresa, inactivo o que no sea proveedor de producto", async () => {
@@ -75,7 +82,12 @@ describe("convenio de proveedor (RLS + lib)", () => {
     // Pedirlo como bodega encima de uno vigente de proveedor no lo cambia de modo.
     await expect(solicitarConvenio(empresaB, usuarioB, bodegaA)).rejects.toBeInstanceOf(ConvenioError);
     // El mismo tercero no puede tener otro convenio vigente en otra bodega.
+    await cambiarVisibilidadBodega(empresaA, usuarioA, bodegaA2, "publica");
     await expect(solicitarConvenio(empresaB, usuarioB, bodegaA2, terceroB)).rejects.toBeInstanceOf(ConvenioError);
+  });
+
+  it("la dueña ve el nombre guardado, pero nunca lee los terceros de B", async () => {
+    expect(await dbComoEmpresa(empresaA, (tx) => tx.select().from(terceros).where(eq(terceros.id, terceroB)))).toHaveLength(0);
   });
 
   it("B no puede aprobarse sola ni cambiar modo o tercero; A tampoco cambia modo ni tercero", async () => {
@@ -118,6 +130,12 @@ describe("convenio de proveedor (RLS + lib)", () => {
     expect(d).toMatchObject({ estado: "despachado", guia: "GUIA-P1", despachadoPor: usuarioA });
     expect(await dbComoEmpresa(empresaA, (tx) => tx.select().from(stockBodega).where(eq(stockBodega.empresaId, empresaA)))).toHaveLength(0);
     await expect(marcarDespachadoConvenio(empresaA, usuarioA, despachoId, null)).rejects.toBeInstanceOf(ConvenioError);
+  });
+
+  it("un convenio pausado sigue bloqueando otro vigente del mismo tercero", async () => {
+    await decidirConvenio(empresaA, usuarioA, convenioId, "pausado");
+    await expect(solicitarConvenio(empresaB, usuarioB, bodegaA2, terceroB)).rejects.toBeInstanceOf(ConvenioError);
+    expect((await listarConvenios(empresaB)).comoVendedora.map((c) => c.id)).toEqual([convenioId]);
   });
 
   it("reabrir un revocado o un rechazado conserva el modo y el tercero", async () => {
