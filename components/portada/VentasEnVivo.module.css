@@ -1,0 +1,119 @@
+.rejilla {
+  display: grid;
+  gap: 36px;
+  align-items: center;
+}
+
+@media (min-width: 860px) {
+  .rejilla {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.titulo {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.texto {
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--texto-suave);
+}
+
+.lista {
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 15px;
+  color: var(--texto-suave);
+}
+
+.check {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--acento-fuerte);
+}
+
+/* Mismo fondo que el bloque «En vivo» del panel, para que el mapa se vea
+   igual en tema claro y oscuro. */
+.tarjeta {
+  background: var(--superficie-2-zona-oscura);
+  color: var(--texto-zona-oscura);
+}
+
+.encabezado {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.enVivo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.punto {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kpi-exito-texto);
+  animation: latido 1.6s ease-in-out infinite;
+}
+
+@keyframes latido {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.ejemplo {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--borde-zona-oscura);
+  font-size: 11px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.monto {
+  margin: 12px 0 0;
+  font-size: 34px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pedidos {
+  margin: 2px 0 12px;
+  font-size: 14px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .punto {
+    animation: none;
+  }
+}
