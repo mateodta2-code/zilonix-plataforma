@@ -1,0 +1,1 @@
+- **fix-constelacion-nombre-centrado** — **Constelación: el nombre de la cuenta va centrado bajo el hexágono** (pedido del usuario; antes iba corrido hacia el núcleo). Va más pegado para no rozar la burbuja «Preparar», y lleva un contorno del color del fondo para que se lea aunque pase el arco giratorio. Las cuentas de abajo lo siguen llevando encima. Sin migración.
