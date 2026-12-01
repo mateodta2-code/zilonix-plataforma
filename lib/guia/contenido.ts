@@ -158,7 +158,7 @@ export const GUIA: GrupoGuia[] = [
         otrasRutas: ["/panel/sku", "/panel/bodegas"],
         paraQue: "Llevar tu catálogo y tu stock: qué tienes, dónde está y cuánto se publica en Mercado Libre.",
         pasos: [
-          "Crear producto (SKU), el primero del menú: es el único módulo de SKU. Crea cada producto con SKU aleatorio o manual, costo, precio, stock inicial y producto base; súbelos en masa con la carga masiva, o usa «Importar CSV» si solo tienes SKU, bodega y cantidad. Ahí mismo defines kits y, en «Publicaciones sin SKU», enlazas cada publicación de Mercado Libre con su SKU.",
+          "Crear producto (SKU), el primero del menú: es el único módulo de SKU. Crea cada producto con SKU aleatorio o manual, costo, precio, stock inicial y producto base; súbelos en masa con la carga masiva, o usa «Importar CSV» si solo tienes SKU, bodega y cantidad. Ahí mismo defines kits y, en «Publicaciones sin vincular», enlazas cada publicación de Mercado Libre con su SKU.",
           "Bodegas: registra dónde guardas la mercancía (si todavía no tienes ninguna, Inventario te muestra el enlace «Ir a Bodegas»). La principal es la primera que se usa para reservar pedidos.",
           "Inventario: ve el stock por bodega y haz ajustes o traslados. «Para ML» es lo que se publica.",
           "Registro de compras: cada producto que compras es una fila con fecha, cantidad, total, forma de pago, plataforma, SKU, liquidado, orden y link de la plataforma, y entrega estimada. En «+ Agregar compra» elige un SKU que ya existe o crea el producto: el SKU se sugiere solo (FUL + letras + números) y lo puedes cambiar. Busca por producto, SKU, plataforma, OC u orden.",
@@ -167,7 +167,7 @@ export const GUIA: GrupoGuia[] = [
           "Trazabilidad de inventario: el historial de cada movimiento, con quién lo hizo. No se edita ni se borra.",
           "Devoluciones, Inventario Full y Proyección de inventarios: en construcción.",
         ],
-        consejos: ["Revisa «Publicaciones sin SKU»: una venta sin SKU no descuenta stock ni entra a la utilidad."],
+        consejos: ["Revisa «Publicaciones sin vincular»: una venta sin SKU no descuenta stock ni entra a la utilidad."],
       },
     ],
   },

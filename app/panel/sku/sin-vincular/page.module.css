@@ -158,3 +158,41 @@
     margin-left: 0;
   }
 }
+
+/* Issue #128 — motivo de cada fila, enlace a la maestra y aviso
+   compacto de inventario. Solo tokens existentes de globals.css:
+   legible en claro y oscuro. */
+.motivo {
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.enlaceMaestra {
+  display: inline-block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  text-decoration: none;
+  transition: var(--transicion-color);
+}
+
+.enlaceMaestra:hover {
+  text-decoration: underline;
+  color: var(--azul-metal-3);
+}
+
+.enlaceMaestra:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.avisoInventario {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  background: var(--acento-suave);
+  border: 1px solid var(--acento);
+  border-radius: var(--radio-boton);
+  font-size: 13px;
+  color: var(--texto);
+}

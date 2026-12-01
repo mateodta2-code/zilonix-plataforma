@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "../db/empresa-context";
-import { auditoria, costosSku, cuentasFalabella, pedidoItems, pedidosFalabella, publicaciones, publicacionesFalabella, skus } from "../db/schema";
+import { auditoria, costosSku, cuentasFalabella, pedidoItems, pedidosFalabella, publicaciones, publicacionesFalabella, publicacionesVariaciones, skus } from "../db/schema";
 import { crearDosEmpresas } from "../db/test-utils/aislamiento";
 import { crearCuentaMlDePrueba, crearVentaDePrueba, lineaDePrueba } from "../db/test-utils/venta";
 import {
@@ -104,6 +104,39 @@ describe("eliminarCostoSku", () => {
       /tiene publicaciones en Mercado Libre/
     );
     expect(await leerCostoSku(empresaAId, "PUB-1")).not.toBeNull();
+  });
+
+  it("bloquea por el SKU de ML (sku_ml o variación) y protege la base de un combo publicado (issue #128)", async () => {
+    const { empresaAId, usuarioAId, empresaBId, usuarioBId } = await empresaConSku("DROP-1");
+    await guardarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "VAR-1", datos: { costo: "10" } });
+    await guardarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "BASE-9", datos: { costo: "10" } });
+    const cuentaMlId = await crearCuentaMlDePrueba(empresaAId);
+    await dbComoEmpresa(empresaAId, async (tx) => {
+      const pub = (skuMl: string | null) => ({
+        empresaId: empresaAId,
+        cuentaMlId,
+        publicacionIdExterno: `MCO${randomUUID().slice(0, 8)}`,
+        titulo: "Drop",
+        precio: "1000",
+        stock: 1,
+        skuMl,
+      });
+      const [, conVariacion] = await tx
+        .insert(publicaciones)
+        .values([pub("DROP-1"), pub(null), pub("BASE-9X2")])
+        .returning({ id: publicaciones.id });
+      await tx.insert(publicacionesVariaciones).values({ empresaId: empresaAId, publicacionId: conVariacion.id, variationIdExterno: "1", sku: "VAR-1" });
+    });
+
+    const intentar = (sku: string) => eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: sku, codigoConfirmacion: sku });
+    await expect(intentar("DROP-1")).rejects.toThrow(/tiene publicaciones en Mercado Libre/);
+    await expect(intentar("VAR-1")).rejects.toThrow(/tiene publicaciones en Mercado Libre/);
+    await expect(intentar("BASE-9")).rejects.toThrow(/es la base del combo BASE-9X2/);
+    expect(await leerCostoSku(empresaAId, "DROP-1")).not.toBeNull();
+
+    // La publicación de A no bloquea el mismo SKU en B.
+    await guardarCostoSku({ empresaId: empresaBId, usuarioId: usuarioBId, skuCodigo: "DROP-1", datos: { costo: "1" } });
+    expect(await eliminarCostoSku({ empresaId: empresaBId, usuarioId: usuarioBId, skuCodigo: "DROP-1", codigoConfirmacion: "DROP-1" })).toEqual({ sku: "DROP-1" });
   });
 
   it("bloquea si el SKU está en el catálogo de inventario, aunque no tenga publicación", async () => {
