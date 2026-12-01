@@ -1,30 +1,59 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Boton } from "@/components/marco/Boton";
-import { ConfirmacionDoble } from "@/components/marco/ConfirmacionDoble";
+import { ModalInventario } from "@/components/inventario/ModalInventario";
 import { archivarProductoAction, desarchivarProductoAction, eliminarProductoAction } from "./crear/actions";
 import styles from "./AccionesSku.module.css";
 
 type Props = {
   skuId: string;
   codigo: string;
+  nombre: string;
   archivado: boolean;
   vista: "vigentes" | "archivados";
   puedeModificar: boolean;
   puedeAnular: boolean;
-  // Texto de por qué no se puede (null = sí se puede). Lo calcula el
-  // servidor (evaluarSku); al ejecutar se vuelve a comprobar allá.
-  bloqueoArchivar: string | null;
-  bloqueoEliminar: string | null;
+  stockTotal: number;
+  // Textos ya traducidos (textoMotivoArchivar / textoMotivoEliminar) que
+  // arma el servidor con evaluarSku; al ejecutar se vuelve a comprobar allá.
+  motivosArchivar: string[];
+  motivosEliminar: string[];
+  // textoAvisoArchivar(stockTotal), calculado en el servidor.
+  avisoStock: string | null;
 };
 
-// Refs #280 — Archivar (reversible, confirmación simple), Desarchivar y
-// Eliminar (ConfirmacionDoble: escribir el código exacto). Nada llega al
-// servidor hasta confirmar.
-export function AccionesSku({ skuId, codigo, archivado, vista, puedeModificar, puedeAnular, bloqueoArchivar, bloqueoEliminar }: Props) {
-  const [panel, setPanel] = useState<"ninguno" | "archivar" | "motivosArchivar" | "motivosEliminar">("ninguno");
+// Refs #280 — Archivar y Eliminar en la misma ventana emergente que
+// «Historial ingresos» de /panel/inventario (ModalInventario). Eliminar
+// tiene dos pasos (explica, luego escribir el código exacto) y nada
+// llega al servidor hasta el paso 2. Desarchivar es inmediato.
+export function AccionesSku(props: Props) {
+  const { skuId, codigo, nombre, archivado, vista, puedeModificar, puedeAnular, motivosArchivar, motivosEliminar, avisoStock } = props;
+  const [abierto, setAbierto] = useState<null | "archivar" | "eliminar">(null);
+  const [paso, setPaso] = useState<1 | 2>(1);
+  const [escrito, setEscrito] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const disparador = useRef<HTMLButtonElement | null>(null);
+  const campo = useRef<HTMLInputElement>(null);
+
+  function abrir(cual: "archivar" | "eliminar", boton: HTMLButtonElement | null) {
+    disparador.current = boton;
+    setPaso(1);
+    setEscrito("");
+    setAbierto(cual);
+  }
+
+  function cerrar() {
+    setAbierto(null);
+    setPaso(1);
+    setEscrito("");
+    // El foco vuelve al botón que abrió la ventana.
+    requestAnimationFrame(() => disparador.current?.focus());
+  }
+
+  useEffect(() => {
+    if (abierto === "eliminar" && paso === 2) campo.current?.focus();
+  }, [abierto, paso]);
 
   async function enviar(accion: (formData: FormData) => Promise<void>, extra: Record<string, string> = {}) {
     const datos = new FormData();
@@ -39,86 +68,126 @@ export function AccionesSku({ skuId, codigo, archivado, vista, puedeModificar, p
     }
   }
 
-  const puedeArchivarAhora = puedeModificar && !archivado && !bloqueoArchivar;
+  const sePuedeArchivar = puedeModificar && !archivado && motivosArchivar.length === 0;
+  const subtitulo = `${nombre} · ${codigo}`;
 
   return (
-    <div className={styles.contenedor}>
-      <div className={styles.botones}>
-        {puedeModificar && archivado && (
-          <Boton type="button" variante="secundario" chico disabled={enviando} onClick={() => enviar(desarchivarProductoAction)}>
-            Desarchivar
-          </Boton>
-        )}
-        {puedeModificar && !archivado && (
-          <Boton
-            type="button"
-            variante="fantasma"
-            chico
-            disabled={enviando}
-            onClick={() => setPanel(bloqueoArchivar ? "motivosArchivar" : "archivar")}
-            aria-expanded={panel === "archivar" || panel === "motivosArchivar"}
-          >
-            Archivar
-          </Boton>
-        )}
-        {puedeAnular &&
-          (bloqueoEliminar ? (
-            <Boton type="button" variante="peligro" chico onClick={() => setPanel("motivosEliminar")} aria-expanded={panel === "motivosEliminar"}>
-              Eliminar
-            </Boton>
+    <div className={styles.botones}>
+      {puedeModificar && archivado && (
+        <Boton type="button" variante="secundario" chico disabled={enviando} onClick={() => enviar(desarchivarProductoAction)}>
+          Desarchivar
+        </Boton>
+      )}
+      {puedeModificar && !archivado && (
+        <Boton type="button" variante="fantasma" chico disabled={enviando} onClick={(e) => abrir("archivar", e.currentTarget)}>
+          Archivar
+        </Boton>
+      )}
+      {puedeAnular && (
+        <Boton type="button" variante="peligro" chico disabled={enviando} onClick={(e) => abrir("eliminar", e.currentTarget)}>
+          Eliminar
+        </Boton>
+      )}
+
+      {abierto === "archivar" && (
+        <ModalInventario key="archivar" titulo="Archivar producto" subtitulo={subtitulo} onCerrar={cerrar} angosta>
+          {motivosArchivar.length > 0 ? (
+            <>
+              <p className={styles.texto}>No se puede archivar porque:</p>
+              <ul className={styles.lista}>
+                {motivosArchivar.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+              <div className={styles.acciones}>
+                <Boton type="button" variante="secundario" onClick={cerrar}>
+                  Entendido
+                </Boton>
+              </div>
+            </>
           ) : (
-            <ConfirmacionDoble
-              textoDisparador="Eliminar"
-              titulo={`¿Eliminar el producto ${codigo}?`}
-              descripcion="Esta acción no se puede deshacer. Se elimina el producto de forma permanente. El historial de inventario (Trazabilidad) no se borra nunca: si este SKU tuviera movimientos, ventas u otras referencias, no se puede eliminar y hay que archivarlo."
-              nombreEsperado={codigo}
-              textoConfirmar="Eliminar definitivamente"
-              deshabilitado={enviando}
-              onConfirmar={() => enviar(eliminarProductoAction, { codigoConfirmacion: codigo })}
-            />
-          ))}
-      </div>
-
-      {panel === "archivar" && (
-        <div className={styles.panel} role="group" aria-label={`Archivar ${codigo}`}>
-          <p className={styles.texto}>
-            ¿Archivar {codigo}? Sale de las listas y selectores; su historial se conserva y puedes desarchivarlo cuando quieras.
-          </p>
-          <div className={styles.botones}>
-            <Boton type="button" chico disabled={enviando} onClick={() => enviar(archivarProductoAction)}>
-              Sí, archivar
-            </Boton>
-            <Boton type="button" variante="fantasma" chico onClick={() => setPanel("ninguno")}>
-              Cancelar
-            </Boton>
-          </div>
-        </div>
+            <>
+              <p className={styles.texto}>Sale de las listas y selectores. Su historial se conserva y puedes desarchivarlo cuando quieras.</p>
+              {avisoStock && <p className={styles.aviso}>{avisoStock}</p>}
+              <div className={styles.acciones}>
+                <Boton type="button" variante="secundario" onClick={cerrar} disabled={enviando}>
+                  Cancelar
+                </Boton>
+                <Boton type="button" onClick={() => enviar(archivarProductoAction)} disabled={enviando}>
+                  {enviando ? "Archivando…" : "Sí, archivar"}
+                </Boton>
+              </div>
+            </>
+          )}
+        </ModalInventario>
       )}
 
-      {panel === "motivosArchivar" && bloqueoArchivar && (
-        <div className={styles.panel} role="status">
-          <p className={styles.texto}>{bloqueoArchivar}</p>
-          <Boton type="button" variante="fantasma" chico onClick={() => setPanel("ninguno")}>
-            Entendido
-          </Boton>
-        </div>
-      )}
-
-      {panel === "motivosEliminar" && bloqueoEliminar && (
-        <div className={styles.panel} role="status">
-          <p className={styles.texto}>{bloqueoEliminar}</p>
-          {!puedeArchivarAhora && !archivado && bloqueoArchivar && <p className={styles.texto}>{bloqueoArchivar}</p>}
-          <div className={styles.botones}>
-            {puedeArchivarAhora && (
-              <Boton type="button" chico disabled={enviando} onClick={() => enviar(archivarProductoAction)}>
-                Archivar en su lugar
-              </Boton>
-            )}
-            <Boton type="button" variante="fantasma" chico onClick={() => setPanel("ninguno")}>
-              Cerrar
-            </Boton>
-          </div>
-        </div>
+      {abierto === "eliminar" && (
+        <ModalInventario key="eliminar" titulo="Eliminar producto" subtitulo={subtitulo} onCerrar={cerrar} angosta>
+          {motivosEliminar.length > 0 ? (
+            <>
+              <p className={styles.texto}>No se puede eliminar porque:</p>
+              <ul className={styles.lista}>
+                {motivosEliminar.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+              <p className={styles.texto}>Puedes archivarlo: sale de las listas y su historial se conserva.</p>
+              {puedeModificar && !archivado && motivosArchivar.length > 0 && <p className={styles.nota}>Tampoco se puede archivar: {motivosArchivar[0]}.</p>}
+              <div className={styles.acciones}>
+                <Boton type="button" variante="secundario" onClick={cerrar}>
+                  Cerrar
+                </Boton>
+                {sePuedeArchivar && (
+                  // No archiva directo: pasa a la ventana Archivar para que
+                  // se vea el aviso de stock.
+                  <Boton type="button" onClick={() => setAbierto("archivar")}>
+                    Archivar en su lugar
+                  </Boton>
+                )}
+              </div>
+            </>
+          ) : paso === 1 ? (
+            <>
+              <p className={styles.texto}>Esta acción no se puede deshacer. El producto se elimina de forma permanente.</p>
+              <div className={styles.acciones}>
+                <Boton type="button" variante="secundario" onClick={cerrar}>
+                  Cancelar
+                </Boton>
+                <Boton type="button" onClick={() => setPaso(2)}>
+                  Continuar
+                </Boton>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className={styles.texto}>
+                Escribe <strong>{codigo}</strong> para confirmar
+                <input
+                  ref={campo}
+                  className={`zx-control ${styles.campo}`}
+                  value={escrito}
+                  onChange={(e) => setEscrito(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <div className={styles.acciones}>
+                <Boton type="button" variante="secundario" onClick={cerrar} disabled={enviando}>
+                  Cancelar
+                </Boton>
+                <Boton
+                  type="button"
+                  variante="peligro"
+                  disabled={escrito !== codigo || enviando}
+                  onClick={() => enviar(eliminarProductoAction, { codigoConfirmacion: escrito })}
+                >
+                  {enviando ? "Eliminando…" : "Eliminar definitivamente"}
+                </Boton>
+              </div>
+            </>
+          )}
+        </ModalInventario>
       )}
     </div>
   );

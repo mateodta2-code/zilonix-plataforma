@@ -6,10 +6,10 @@ import { kardexMovimientos, skus } from "./schema";
 import { crearDosEmpresas, type ContextoDosEmpresas } from "./test-utils/aislamiento";
 import { crearBodega } from "../lib/inventario/bodegas";
 import { aplicarMovimientos } from "../lib/inventario/movimientos";
-import { listarKardex, listarSkusConStock } from "../lib/inventario/stock";
+import { listarKardex, listarSkusConStock, stockPorBodegaDeSkus } from "../lib/inventario/stock";
 import { listarInventarioPorBodega } from "../lib/inventario/vista-inventario";
 import { crearProducto, listarSkusCreados } from "../lib/inventario/crear-producto";
-import { archivarProducto, desarchivarProducto, eliminarProducto, evaluarSku, SkuNoArchivableError } from "../lib/inventario/archivar-sku";
+import { archivarProducto, contarSkusPorEstado, desarchivarProducto, eliminarProducto, evaluarSku, SkuNoArchivableError } from "../lib/inventario/archivar-sku";
 
 // Refs #280 — Archivar / Eliminar SKU contra Postgres real con app_user:
 // aislamiento entre empresas, eliminar solo sin historial (el kardex es
@@ -57,7 +57,7 @@ describe("archivar y eliminar SKU (Refs #280)", () => {
     expect(await skuDe(c.empresaAId, skuId)).toBeNull();
   });
 
-  it("A NO puede eliminar un SKU que tuvo entrada de stock; al dejarlo en 0 sí lo archiva y sale de las listas, pero no del kardex", async () => {
+  it("A NO puede eliminar un SKU con historial; SÍ lo archiva con stock, el stock se conserva y vuelve al desarchivar", async () => {
     const { skuId } = await crearProducto(c.empresaAId, c.usuarioAId, {
       codigo: "HIS-1",
       nombre: "Con historial",
@@ -68,28 +68,26 @@ describe("archivar y eliminar SKU (Refs #280)", () => {
     const evaluacion = await evaluarSku(c.empresaAId, skuId);
     expect(evaluacion?.stockTotal).toBe(3);
     expect(evaluacion?.motivosEliminar).toEqual(expect.arrayContaining(["stock", "kardex"]));
-    expect(evaluacion?.motivosArchivar).toEqual(["stock"]);
+    expect(evaluacion?.motivosArchivar).toEqual([]);
     await expect(eliminarProducto(c.empresaAId, c.usuarioAId, skuId, "HIS-1")).rejects.toBeInstanceOf(SkuNoArchivableError);
-    await expect(archivarProducto(c.empresaAId, c.usuarioAId, skuId)).rejects.toBeInstanceOf(SkuNoArchivableError);
 
+    await archivarProducto(c.empresaAId, c.usuarioAId, skuId);
+    expect((await skuDe(c.empresaAId, skuId))?.archivadoEn).not.toBeNull();
+    expect((await listarSkusCreados(c.empresaAId, { q: "HIS-1" })).filas).toHaveLength(0);
+    expect((await listarSkusCreados(c.empresaAId, { q: "HIS-1", archivados: true })).filas.map((f) => f.id)).toEqual([skuId]);
+    expect((await listarSkusConStock(c.empresaAId)).map((s) => s.id)).not.toContain(skuId);
+    expect((await listarInventarioPorBodega(c.empresaAId, { busqueda: "HIS-1" })).filas.map((f) => f.skuId)).not.toContain(skuId);
+    expect((await stockPorBodegaDeSkus(c.empresaAId, [skuId])).get(skuId)?.totalDisponible).toBe(3);
+
+    // Un pedido o despacho que llega para un SKU archivado se aplica igual.
     await aplicarMovimientos(c.empresaAId, {
       claveIdempotencia: `prueba:${randomUUID()}`,
       origen: "manual",
       actor: { tipo: "persona", usuarioId: c.usuarioAId },
-      nota: "Baja a 0 para archivar",
-      lineas: [{ tipo: "salida", bodegaId: bodegaA, skuId, cantidad: 3 }],
+      nota: "Salida con el SKU archivado",
+      lineas: [{ tipo: "salida", bodegaId: bodegaA, skuId, cantidad: 1 }],
     });
-    // Saldo 0 pero con fila de saldo y kardex: sigue sin poder eliminarse.
-    await expect(eliminarProducto(c.empresaAId, c.usuarioAId, skuId, "HIS-1")).rejects.toBeInstanceOf(SkuNoArchivableError);
-    await archivarProducto(c.empresaAId, c.usuarioAId, skuId);
-    expect(await skuDe(c.empresaAId, skuId)).not.toBeNull();
-
-    const vigentes = await listarSkusCreados(c.empresaAId, { q: "HIS-1" });
-    expect(vigentes.filas).toHaveLength(0);
-    const enArchivo = await listarSkusCreados(c.empresaAId, { q: "HIS-1", archivados: true });
-    expect(enArchivo.filas.map((f) => f.id)).toEqual([skuId]);
-    expect((await listarSkusConStock(c.empresaAId)).map((s) => s.id)).not.toContain(skuId);
-    expect((await listarInventarioPorBodega(c.empresaAId, { busqueda: "HIS-1" })).filas.map((f) => f.skuId)).not.toContain(skuId);
+    expect((await stockPorBodegaDeSkus(c.empresaAId, [skuId])).get(skuId)?.totalDisponible).toBe(2);
 
     const kardex = await dbComoEmpresa(c.empresaAId, (tx) =>
       tx.select().from(kardexMovimientos).where(and(eq(kardexMovimientos.empresaId, c.empresaAId), eq(kardexMovimientos.skuId, skuId)))
@@ -100,5 +98,16 @@ describe("archivar y eliminar SKU (Refs #280)", () => {
 
     await desarchivarProducto(c.empresaAId, c.usuarioAId, skuId);
     expect((await listarSkusCreados(c.empresaAId, { q: "HIS-1" })).filas).toHaveLength(1);
+    expect((await stockPorBodegaDeSkus(c.empresaAId, [skuId])).get(skuId)?.totalDisponible).toBe(2);
+  });
+
+  it("contarSkusPorEstado: A ve sus conteos y B no cuenta los de A", async () => {
+    const antes = await contarSkusPorEstado(c.empresaAId);
+    const { skuId } = await crearProducto(c.empresaAId, c.usuarioAId, { codigo: "CNT-1", nombre: "Para contar", operacionId: randomUUID() });
+    await archivarProducto(c.empresaAId, c.usuarioAId, skuId);
+    expect(await contarSkusPorEstado(c.empresaAId)).toEqual({ vigentes: antes.vigentes, archivados: antes.archivados + 1 });
+    const deB = await contarSkusPorEstado(c.empresaBId);
+    const listaB = await dbComoEmpresa(c.empresaBId, (tx) => tx.select({ id: skus.id }).from(skus).where(eq(skus.empresaId, c.empresaBId)));
+    expect(deB.vigentes + deB.archivados).toBe(listaB.length);
   });
 });
