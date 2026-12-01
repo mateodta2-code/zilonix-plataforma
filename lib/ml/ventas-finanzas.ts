@@ -61,6 +61,9 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
   const resultado = new Map<string, PublicacionVentaMl>();
   for (let i = 0; i < validos.length; i += TAMANO_LOTE_ITEMS) {
     const lote = validos.slice(i, i + TAMANO_LOTE_ITEMS);
+    // `variations` viaja en el MISMO multiget (issue #128): el SKU de la
+    // variación vendida sale de acá, sin una llamada más por ítem.
+    //
     // Sin foto no es un error: la venta se guarda igual con imagen vacía
     // (y con el SKU de la orden; el de la publicación solo es respaldo).
     //
@@ -73,7 +76,12 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     // publicación»; el 429 (corta la cuenta) y el 401 (conexión vencida,
     // falla todo lo demás) se siguen propagando.
     try {
-      const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes`, esperar);
+      const base = `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes,variations`;
+      // include_attributes=all: sin él, variations[] no trae el atributo
+      // SELLER_SKU de cada variación. Si ML rechaza el lote con 400, se
+      // repite sin ese parámetro (se pierde solo el SKU de la variación).
+      let resp = await leerConReintento<unknown>("/items", token, `${base}&include_attributes=all`, esperar);
+      if (!resp.ok && resp.status === 400) resp = await leerConReintento<unknown>("/items", token, base, esperar);
       if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
