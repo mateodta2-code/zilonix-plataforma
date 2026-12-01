@@ -12,6 +12,7 @@ import { Campo } from "@/components/marco/Campo";
 import { Chip } from "@/components/marco/Chip";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
+import { SinFotoProducto } from "@/components/marco/SinFotoProducto";
 import { FotoConZoom } from "@/components/marco/FotoConZoom";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
@@ -70,9 +71,10 @@ function TarjetaPedido({ pedido }: { pedido: PedidoListado }) {
                       srcAmpliada={pedido.marketplace === "ml" ? urlFotoGrandeMl(producto.imagenUrl) : producto.imagenUrl}
                       alt={producto.nombre}
                       claseMiniatura={styles.imagen}
+                      claseSinFoto={styles.imagenVacia}
                     />
                   ) : (
-                    <div className={styles.imagenVacia} aria-hidden="true" />
+                    <SinFotoProducto nombre={producto.nombre} className={styles.imagenVacia} />
                   )}
                   <div className={styles.datosProducto}>
                     <span className={styles.nombreProducto}>{producto.nombre}</span>

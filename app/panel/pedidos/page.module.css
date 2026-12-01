@@ -139,8 +139,7 @@
   align-items: flex-start;
 }
 
-.imagen,
-.imagenVacia {
+.imagen {
   width: 88px;
   height: 88px;
   flex: 0 0 auto;
@@ -148,6 +147,12 @@
   object-fit: cover;
   background: var(--superficie-2);
   display: block;
+}
+
+/* Solo el tamaño: el aspecto lo da SinFotoProducto (respaldo de marca). */
+.imagenVacia {
+  width: 88px;
+  height: 88px;
 }
 
 .datosProducto {

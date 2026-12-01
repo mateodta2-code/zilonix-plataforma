@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formaEntregaDeLogistica, montoDeJson, publicacionesDesdeItemsMl, ventaDesdeMl, type OrdenMl } from "./venta-ml";
+import { formaEntregaDeLogistica, montoDeJson, publicacionesDesdeItemsMl, imagenDesdeItemMl, imagenMlSegura, ventaDesdeMl, type OrdenMl } from "./venta-ml";
 
 // Issue #130 (Z-FIN-08) — lectura de la respuesta de ML, sin base ni red.
 
@@ -81,6 +81,15 @@ describe("ventaDesdeMl (issue #130)", () => {
     expect(mapa.get("MCO2")).toEqual({ imagenUrl: "http://a/2.jpg", sellerSku: null });
     expect(mapa.get("MCO3")).toEqual({ imagenUrl: null, sellerSku: null });
     expect(mapa.has("MCO4")).toBe(false);
+  });
+
+  it("http de mlstatic se sube a https; otro host no se reescribe (issue #805)", () => {
+    expect(imagenMlSegura("http://http2.mlstatic.com/D_1.jpg")).toBe("https://http2.mlstatic.com/D_1.jpg");
+    expect(imagenMlSegura("http://otro.com/a.jpg")).toBe("http://otro.com/a.jpg");
+    expect(imagenDesdeItemMl({ id: "MCO1", secure_thumbnail: "https://a/1.jpg" })).toBe("https://a/1.jpg");
+    expect(imagenDesdeItemMl({ id: "MCO1", thumbnail: "http://x.mlstatic.com/1.jpg" })).toBe("https://x.mlstatic.com/1.jpg");
+    expect(imagenDesdeItemMl([])).toBeNull();
+    expect(imagenDesdeItemMl({ id: "MCO1" })).toBeNull();
   });
 });
 

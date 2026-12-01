@@ -15,8 +15,10 @@
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { guardarVentaFinanzas, type ResultadoGuardarVenta } from "@/lib/finanzas/guardar-venta";
+import { rellenarImagenesPedidos } from "@/lib/trabajos/rellenarImagenesPedidos";
 import { sincronizarInventarioPedido } from "@/lib/inventario/pedidos-ml";
 import {
+  imagenDesdeItemMl,
   publicacionesDesdeItemsMl,
   ventaDesdeMl,
   type CostosEnvioMl,
@@ -78,6 +80,21 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
       console.warn(`[ventas-finanzas] no se pudieron leer las publicaciones ${lote.join(",")}; la venta se guarda sin foto:`, error.message);
+    }
+  }
+  // Reintento puntual (issue #805): solo las líneas que quedaron sin foto
+  // (multiget con 403/5xx o fila con code !== 200) se piden una por una con
+  // GET /items/{id}. Antes la venta quedaba con imagen vacía para siempre.
+  // Un 429 se propaga igual que en el multiget.
+  for (const id of validos) {
+    if (resultado.get(id)?.imagenUrl) continue;
+    try {
+      const resp = await leerConReintento<unknown>(`/items/${id}`, token, "?attributes=id,secure_thumbnail,thumbnail", esperar);
+      const imagen = resp.ok ? imagenDesdeItemMl(resp.data) : null;
+      if (imagen) resultado.set(id, { imagenUrl: imagen, sellerSku: resultado.get(id)?.sellerSku ?? null });
+    } catch (error) {
+      if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
+      console.warn(`[ventas-finanzas] la publicación ${id} sigue sin foto tras el reintento:`, error.message);
     }
   }
   return resultado;
@@ -292,6 +309,17 @@ export async function sincronizarVentasCuenta(
   } catch (error) {
     if (!(error instanceof LimiteMercadoLibreError)) throw error;
     resultado.cortadaPorLimite = true;
+  }
+  // Issue #805: la sincronización periódica completa las fotos que quedaron
+  // vacías (sin tocar workflows). Best-effort: un fallo aquí nunca tumba la
+  // sincronización de ventas, y si ya se cortó por límite 429 se deja para
+  // la próxima corrida.
+  if (!resultado.cortadaPorLimite) {
+    try {
+      await rellenarImagenesPedidos(empresaId, cuentaMlId, { esperar });
+    } catch (error) {
+      console.error(`[ventas-finanzas] no se pudieron rellenar las fotos de la cuenta ${cuentaMlId}:`, error instanceof Error ? error.message : "error desconocido");
+    }
   }
   if (liberaciones.size > 0) {
     const resumen = [...liberaciones].map(([estado, n]) => `${estado} ${n}`).join(", ");

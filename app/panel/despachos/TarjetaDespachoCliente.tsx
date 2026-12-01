@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { Boton } from "@/components/marco/Boton";
 import { Chip, type EstadoChip } from "@/components/marco/Chip";
+import { SinFotoProducto } from "@/components/marco/SinFotoProducto";
 import { FotoConZoom } from "@/components/marco/FotoConZoom";
 import { urlFotoGrandeMl } from "@/lib/ml/imagen-ml";
 import { linkPublicacion } from "@/lib/ml/permalink";
@@ -176,9 +177,9 @@ export function TarjetaDespachoCliente(props: TarjetaDespachoProps) {
               return (
                 <div key={item.itemIdExterno} className={styles.filaItem}>
                   {item.imagenUrl ? (
-                    <FotoConZoom src={item.imagenUrl} srcAmpliada={urlFotoGrandeMl(item.imagenUrl)} alt={item.titulo} claseMiniatura={styles.imagenItem} />
+                    <FotoConZoom src={item.imagenUrl} srcAmpliada={urlFotoGrandeMl(item.imagenUrl)} alt={item.titulo} claseMiniatura={styles.imagenItem} claseSinFoto={styles.imagenItemVacia} />
                   ) : (
-                    <div className={styles.imagenItemVacia} aria-hidden="true" />
+                    <SinFotoProducto nombre={item.titulo} className={styles.imagenItemVacia} />
                   )}
                   <div className={styles.datosItem}>
                     {href ? (
