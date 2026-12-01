@@ -10,6 +10,7 @@ import {
   parsearFiltroArchivados,
   resumenMotivosArchivar,
   resumenMotivosEliminar,
+  textoAvisoArchivar,
   textoMotivoArchivar,
   textoMotivoEliminar,
   type UsosSku,
@@ -29,10 +30,16 @@ describe("archivar y eliminar SKU", () => {
     expect(r.motivosArchivar).toEqual([]);
   });
 
-  it("con stock (cualquier saldo) no se elimina ni se archiva", () => {
+  it("con stock no se elimina, pero sí se archiva", () => {
     const r = calcularMotivos({ ...SIN_USO, stockTotal: 3 });
     expect(r.motivosEliminar).toEqual(["stock"]);
-    expect(r.motivosArchivar).toEqual(["stock"]);
+    expect(r.motivosArchivar).toEqual([]);
+  });
+
+  it("aviso de stock al archivar: nada sin stock, singular y plural", () => {
+    expect(textoAvisoArchivar(0)).toBeNull();
+    expect(textoAvisoArchivar(1)).toBe("Tiene 1 unidad en stock. Se conservan y vuelven al desarchivar. Mientras esté archivado no aparece en listas ni selectores.");
+    expect(textoAvisoArchivar(5)).toBe("Tiene 5 unidades en stock. Se conservan y vuelven al desarchivar. Mientras esté archivado no aparece en listas ni selectores.");
   });
 
   it("componente de un kit: nunca se elimina; se archiva solo si todos sus kits están archivados", () => {
@@ -47,13 +54,13 @@ describe("archivar y eliminar SKU", () => {
   it("textos de los motivos para la pantalla", () => {
     expect(textoMotivoEliminar("kardex")).toBe("tiene movimientos en Trazabilidad");
     expect(textoMotivoEliminar("compras")).toBe("aparece en una orden de compra, recepción o devolución");
-    expect(textoMotivoArchivar("stock")).toBe("Tiene stock: ajústalo a 0 en Inventario antes de archivarlo");
+    expect(textoMotivoArchivar("componente_kit_vigente")).toBe("Es componente de un kit vigente: primero quítalo del kit o archiva el kit");
     expect(resumenMotivosEliminar(["ventas"])).toBe("No se puede eliminar: tiene ventas. Puedes archivarlo: sale de las listas y su historial se conserva.");
     expect(resumenMotivosEliminar(["stock", "kardex", "ventas"])).toBe(
       "No se puede eliminar: tiene stock en bodega, tiene movimientos en Trazabilidad y tiene ventas. Puedes archivarlo: sale de las listas y su historial se conserva."
     );
     expect(resumenMotivosEliminar([])).toBe("");
-    expect(resumenMotivosArchivar(["stock"])).toBe("Tiene stock: ajústalo a 0 en Inventario antes de archivarlo.");
+    expect(resumenMotivosArchivar(["componente_kit_vigente"])).toBe("Es componente de un kit vigente: primero quítalo del kit o archiva el kit.");
   });
 
   it("filtro ?archivados: solo «1» abre la vista de archivados", () => {

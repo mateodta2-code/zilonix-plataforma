@@ -212,7 +212,7 @@ export async function archivarProductoAction(formData: FormData) {
     conAviso(
       RUTA,
       "ok",
-      resultado.yaEstaba ? `${resultado.codigo} ya estaba archivado.` : `${resultado.codigo} archivado. Lo ves en «Ver archivados»; su historial se conserva.`
+      resultado.yaEstaba ? `${resultado.codigo} ya estaba archivado.` : `${resultado.codigo} archivado. Lo ves en la pestaña «Archivados»; su stock y su historial se conservan.`
     )
   );
 }
