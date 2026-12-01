@@ -498,6 +498,20 @@
       "when": 1796059409758,
       "tag": "0070_slow_red_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1796153872435,
+      "tag": "0071_graceful_miss_america",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796153879248,
+      "tag": "0072_magical_blindfold",
+      "breakpoints": true
     }
   ]
 }

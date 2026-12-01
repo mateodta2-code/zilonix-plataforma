@@ -889,6 +889,39 @@ export const pedidosFalabella = pgTable(
     porCuentaNumeroOrden: index("pedidos_falabella_cuenta_numero_orden_idx").on(t.cuentaFalabellaId, t.numeroOrden),
     // Revisión del PR #415: la pantalla cuenta y filtra pedidos por cuenta.
     porCuenta: index("pedidos_falabella_cuenta_idx").on(t.cuentaFalabellaId),
+    // Constelación (1-dic-2026) — destino de la FK compuesta de
+    // pedidos_falabella_eventos: un evento de la empresa A nunca cuelga de
+    // un pedido de B. Constraint y no índice (mismo criterio que pedidos).
+    empresaIdUnica: unique("pedidos_falabella_empresa_id_unica").on(t.empresaId, t.id),
+  })
+);
+
+// Inicio «En vivo» → Constelación (1-dic-2026). Falabella solo entrega el
+// estado ACTUAL de cada orden (GetOrders): para saber qué se entregó hoy y
+// armar la lista de movimientos, importarPedidos (lib/falabella/pedidos.ts)
+// anota aquí cada cambio de estado que detecta al sincronizar. ts = cuándo
+// lo vio Zilonix (la sincronización corre cada pocas horas), no cuándo
+// cambió en Falabella. Solo estados y hora: nada del comprador.
+export const pedidosFalabellaEventos = pgTable(
+  "pedidos_falabella_eventos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    // FK compuesta (empresa_id, pedido_falabella_id) → pedidos_falabella, abajo.
+    pedidoFalabellaId: uuid("pedido_falabella_id").notNull(),
+    estado: text("estado").notNull(),
+    // Nulo cuando la orden llegó ya en un estado distinto de pendiente.
+    estadoAnterior: text("estado_anterior"),
+    ts: timestamp("ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    delPedido: foreignKey({
+      name: "pedidos_falabella_eventos_pedido_misma_empresa_fk",
+      columns: [t.empresaId, t.pedidoFalabellaId],
+      foreignColumns: [pedidosFalabella.empresaId, pedidosFalabella.id],
+    }).onDelete("cascade"),
+    // La constelación lee los eventos de hoy de la empresa.
+    porEmpresaTs: index("pedidos_falabella_eventos_empresa_ts_idx").on(t.empresaId, t.ts),
   })
 );
 
