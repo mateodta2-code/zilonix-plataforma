@@ -9,6 +9,7 @@ import {
   ETIQUETA_CORTA,
   ETIQUETA_ESTADO,
   ETIQUETA_MOVIMIENTO,
+  NOMBRE_MARKETPLACE,
   type DatosConstelacion,
   type EstadoConstelacion,
   type NodoCuenta,
@@ -16,7 +17,7 @@ import {
 import styles from "./Constelacion.module.css";
 
 // Inicio «En vivo» → vista «Constelación» (1-dic-2026): cada cuenta de
-// Mercado Libre es un hexágono y a su alrededor orbitan los estados de sus
+// Mercado Libre o Falabella es un hexágono y a su alrededor orbitan los estados de sus
 // envíos. Cuando un estado sube entre un refresco y el siguiente, viaja una
 // partícula del hexágono a esa burbuja. Diseño propio de Zilonix (idea
 // tomada de un tablero de operación que trajo el usuario; no se copia su
@@ -29,6 +30,8 @@ const ANCHO = 1000;
 const ALTO = 660;
 const CENTRO = { x: ANCHO / 2, y: ALTO / 2 };
 const RADIO_NODO = 50;
+// ZIX en el núcleo: un círculo con su busto (public/marca/zix-busto.webp).
+const RADIO_ZIX = 64;
 export const RADIO_ORBITA = 105;
 const RADIO_BURBUJA = 17;
 // Tope de partículas por refresco: en un TV viejo, cientos a la vez pesan.
@@ -91,6 +94,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
   const [datos, setDatos] = useState<DatosConstelacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [particulas, setParticulas] = useState<Particula[]>([]);
+  const [zixSalta, setZixSalta] = useState(false);
   const [nuevos, setNuevos] = useState<Set<string>>(new Set());
   const anteriores = useRef<NodoCuenta[] | null>(null);
   const movimientosVistos = useRef<Set<string> | null>(null);
@@ -115,6 +119,8 @@ export function Constelacion({ prueba }: { prueba: number }) {
       });
       if (lista.length === 0) return;
       setParticulas(lista);
+      setZixSalta(true);
+      window.setTimeout(() => setZixSalta(false), 1600);
       window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + 2) * 1000);
     },
     []
@@ -181,15 +187,13 @@ export function Constelacion({ prueba }: { prueba: number }) {
       <div className={styles.cuerpo}>
         <div className={styles.lienzo}>
           {datos.cuentas.length === 0 ? (
-            <p className={styles.vacio}>Conecta una cuenta de Mercado Libre para ver su constelación.</p>
+            <p className={styles.vacio}>Conecta una cuenta de Mercado Libre o Falabella para ver su constelación.</p>
           ) : (
-            <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre">
+            <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre y Falabella">
               <defs>
-                <radialGradient id="zx-nucleo" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" className={styles.nucleoParada} stopOpacity="1" />
-                  <stop offset="70%" className={styles.nucleoParada} stopOpacity="0.85" />
-                  <stop offset="100%" className={styles.nucleoParada} stopOpacity="0" />
-                </radialGradient>
+                <clipPath id="zx-zix-circulo">
+                  <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX} />
+                </clipPath>
               </defs>
 
               {ESTRELLAS.map((e, i) => (
@@ -205,21 +209,34 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 </g>
               ))}
 
-              {/* Núcleo: Zilonix y los movimientos de hoy. */}
-              <circle cx={nucleo.x} cy={nucleo.y} r={74} className={styles.halo} />
-              <circle cx={nucleo.x} cy={nucleo.y} r={58} fill="url(#zx-nucleo)" />
-              <text x={nucleo.x} y={nucleo.y + 6} className={styles.nucleoMarca}>
-                Zilonix
-              </text>
-              <text x={nucleo.x} y={nucleo.y + 96} className={styles.nucleoTotal}>
+              {/* Núcleo: ZIX, la mascota de Zilonix (2-dic-2026). Flota todo el
+                  tiempo y da un salto cuando salen partículas. */}
+              <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 16} className={styles.halo} />
+              <g className={`${styles.zix} ${zixSalta ? styles.zixSalta : ""}`}>
+                <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 3} className={styles.zixAro} />
+                <image
+                  href="/marca/zix-busto.webp"
+                  x={nucleo.x - RADIO_ZIX}
+                  y={nucleo.y - RADIO_ZIX}
+                  width={RADIO_ZIX * 2}
+                  height={RADIO_ZIX * 2}
+                  clipPath="url(#zx-zix-circulo)"
+                  preserveAspectRatio="xMidYMid slice"
+                />
+                <title>ZIX, el asistente de Zilonix Seller</title>
+              </g>
+              <text x={nucleo.x} y={nucleo.y + RADIO_ZIX + 34} className={styles.nucleoTotal}>
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
 
               {geometria.map(({ cuenta, centro, burbujas }) => (
                 <g key={cuenta.id}>
                   <circle cx={centro.x} cy={centro.y} r={RADIO_NODO + 10} className={styles.arcoGiratorio} />
-                  <polygon points={hexagono(centro, RADIO_NODO)} className={styles.nodo} />
-                  <text x={centro.x} y={centro.y - 4} className={styles.nodoIniciales}>
+                  <polygon points={hexagono(centro, RADIO_NODO)} className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""}`} />
+                  <text x={centro.x} y={centro.y - 24} className={styles.nodoMarketplace}>
+                    {NOMBRE_MARKETPLACE[cuenta.marketplace]}
+                  </text>
+                  <text x={centro.x} y={centro.y - 2} className={styles.nodoIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
                   <text x={centro.x} y={centro.y + 20} className={styles.nodoNumero}>
@@ -228,7 +245,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
                   <text x={centro.x} y={centro.y + RADIO_NODO + 22} className={styles.nodoNombre}>
                     {cuenta.nombre.slice(0, 28)}
                   </text>
-                  <title>{`${cuenta.nombre}: ${cuenta.movimientos} movimientos hoy`}</title>
+                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy`}</title>
 
                   {burbujas.map((b, i) => {
                     const estado = ESTADOS_CONSTELACION[i];
@@ -283,7 +300,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
                   <span className={styles.movimientoTipo}>{ETIQUETA_MOVIMIENTO[m.tipo]}</span>
                   <span className={styles.movimientoPedido}>#{m.pedido}</span>
                   <span className={styles.movimientoMeta}>
-                    {nombreCuenta.get(m.cuentaId) ?? "Mercado Libre"} · {hora(m.ts)}
+                    {nombreCuenta.get(m.cuentaId) ?? "Otra cuenta"} · {hora(m.ts)}
                   </span>
                 </li>
               ))}
@@ -292,7 +309,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
         </aside>
       </div>
       <p className={styles.nota}>
-        Solo Mercado Libre por ahora. Burbujas: envíos de pedidos de los últimos 30 días en su estado actual; «Ventas hoy» y «Entregado hoy» cuentan solo hoy.
+        Burbujas: envíos de pedidos de los últimos 30 días en su estado actual; «Ventas hoy» y «Entregado hoy» cuentan solo hoy. Falabella se actualiza cada vez que corre su sincronización, por eso sus movimientos llegan en tandas.
       </p>
     </div>
   );

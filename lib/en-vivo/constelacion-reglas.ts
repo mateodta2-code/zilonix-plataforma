@@ -25,16 +25,21 @@ export const ETIQUETA_CORTA: Record<EstadoConstelacion, string> = {
   entregado: "Entregados",
 };
 
-export type TipoMovimiento = "venta" | "despachado" | "en_camino" | "entregado";
+export type TipoMovimiento = "venta" | "despachado" | "listo" | "en_camino" | "entregado" | "novedad";
 export const ETIQUETA_MOVIMIENTO: Record<TipoMovimiento, string> = {
   venta: "Venta",
   despachado: "Despachado por tu equipo",
+  listo: "Listo para despachar",
   en_camino: "En camino",
   entregado: "Entregado",
+  novedad: "Novedad",
 };
 
+export type Marketplace = "ml" | "falabella";
+export const NOMBRE_MARKETPLACE: Record<Marketplace, string> = { ml: "Mercado Libre", falabella: "Falabella" };
+
 export type Conteos = Record<EstadoConstelacion, number>;
-export type NodoCuenta = { id: string; nombre: string; movimientos: number; conteos: Conteos };
+export type NodoCuenta = { id: string; nombre: string; marketplace: Marketplace; movimientos: number; conteos: Conteos };
 export type Movimiento = { id: string; tipo: TipoMovimiento; ts: string; cuentaId: string; pedido: string };
 export type DatosConstelacion = {
   generadoTs: string;
@@ -76,6 +81,43 @@ export function clasificarEnvio(status: string | null, substatus: string | null,
       return "novedad";
     case "delivered":
       return entregadoHoy ? "entregado" : null;
+    default:
+      return null;
+  }
+}
+
+// Falabella (1-dic-2026): estados de GetOrders v2 (Statuses.Status) tal
+// como los guarda lib/falabella/pedidos.ts. «failed» no es venta
+// (lib/ventas/ventas-del-dia.ts) y «canceled» tampoco: no se dibujan. Un
+// estado nuevo que no esté aquí no se dibuja (nunca se adivina).
+export function clasificarFalabella(estado: string | null, entregadoHoy: boolean): EstadoConstelacion | null {
+  switch (estado) {
+    case "pending":
+      return "preparando";
+    case "ready_to_ship":
+      return "listo";
+    case "shipped":
+      return "en_camino";
+    case "delivered":
+      return entregadoHoy ? "entregado" : null;
+    case "returned":
+      return "novedad";
+    default:
+      return null;
+  }
+}
+
+// Movimiento de la lista para un evento de Falabella (cambio de estado).
+export function movimientoFalabella(estado: string): TipoMovimiento | null {
+  switch (estado) {
+    case "ready_to_ship":
+      return "listo";
+    case "shipped":
+      return "en_camino";
+    case "delivered":
+      return "entregado";
+    case "returned":
+      return "novedad";
     default:
       return null;
   }

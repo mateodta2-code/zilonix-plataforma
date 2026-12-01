@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
+import { cuentasFalabella, pedidosFalabella, pedidosFalabellaEventos } from "@/db/schema";
 import { llamarFalabella } from "@/lib/falabella/cliente";
 import { consultarImagenesProductos } from "@/lib/falabella/producto";
 import { obtenerCredenciales } from "@/lib/falabella/cuentas";
@@ -62,6 +62,17 @@ function estadoDeOrden(orden: OrdenFalabella): string {
   const statuses = orden.Statuses?.Status;
   if (!statuses) return "desconocido";
   return Array.isArray(statuses) ? statuses[0] : statuses;
+}
+
+// Constelación de En vivo (1-dic-2026): qué evento anotar al sincronizar una
+// orden. previo = estado guardado (undefined si la orden es nueva). Una
+// orden nueva solo deja evento si ya llegó más allá de pendiente; una
+// existente, si su estado cambió. «desconocido» (sin Statuses) nunca.
+export function eventoDeCambio(previo: string | null | undefined, actual: string): { estado: string; estadoAnterior: string | null } | null {
+  if (actual === "desconocido") return null;
+  if (previo === undefined) return actual === "pending" ? null : { estado: actual, estadoAnterior: null };
+  if (previo === actual) return null;
+  return { estado: actual, estadoAnterior: previo };
 }
 
 // Error al guardar un pedido puntual: lleva el OrderId para el log (nunca
@@ -199,10 +210,13 @@ export async function importarPedidos(
     const previas = filas.length === 0
       ? []
       : await tx
-          .select({ id: pedidosFalabella.pedidoIdExterno, items: pedidosFalabella.items })
+          .select({ id: pedidosFalabella.pedidoIdExterno, items: pedidosFalabella.items, estado: pedidosFalabella.estado })
           .from(pedidosFalabella)
           .where(and(eq(pedidosFalabella.empresaId, empresaId), inArray(pedidosFalabella.pedidoIdExterno, filas.map((f) => f.orderId))));
     const imagenPrevia = new Map<string, Map<string, string>>();
+    // Constelación (1-dic-2026): estado guardado antes de esta sincronización.
+    const estadoPrevio = new Map(previas.map((p) => [p.id, p.estado]));
+    const eventos: (typeof pedidosFalabellaEventos.$inferInsert)[] = [];
     for (const previa of previas) {
       const porSku = new Map<string, string>();
       if (Array.isArray(previa.items)) {
@@ -256,14 +270,17 @@ export async function importarPedidos(
             },
           })
           // xmax = 0 solo en la fila recién insertada.
-          .returning({ nueva: sql<boolean>`(xmax = 0)` });
+          .returning({ nueva: sql<boolean>`(xmax = 0)`, id: pedidosFalabella.id });
         if (fila?.nueva === true) nuevas.push({ orderId, numeroOrden, fecha, total, moneda });
+        const evento = eventoDeCambio(estadoPrevio.has(orderId) ? (estadoPrevio.get(orderId) ?? null) : undefined, estado);
+        if (fila && evento) eventos.push({ empresaId, pedidoFalabellaId: fila.id, ...evento });
       } catch (error) {
         // Issue #422: sin el OrderId, el log solo decía "invalid input
         // syntax" y no había cómo saber qué pedido revisar.
         throw new PedidoFalabellaError(orderId, error);
       }
     }
+    if (eventos.length > 0) await tx.insert(pedidosFalabellaEventos).values(eventos);
   });
   // Fuera de la transacción: notificar nunca puede tumbar la importación.
   // Import diferido: solo carga el módulo de push (y su conexión) si hay

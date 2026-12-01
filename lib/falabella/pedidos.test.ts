@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const llamarFalabella = vi.fn();
 const valoresGuardados: Record<string, unknown>[] = [];
 // Filas que el tx falso devuelve al leer lo ya guardado (items previos).
-let filasPrevias: { id: string; items: unknown }[] = [];
+let filasPrevias: { id: string; items: unknown; estado?: string }[] = [];
 const dbComoEmpresa = vi.fn(async (_empresaId: string, fn: (tx: unknown) => Promise<unknown>) => {
   const tx = {
     select: () => ({ from: () => ({ where: async () => filasPrevias }) }),
@@ -15,7 +15,7 @@ const dbComoEmpresa = vi.fn(async (_empresaId: string, fn: (tx: unknown) => Prom
       values: (valores: Record<string, unknown>) => {
         valoresGuardados.push(valores);
         // .returning() (28-nov): importarPedidos pregunta si la fila es nueva (xmax = 0).
-        return { onConflictDoUpdate: () => ({ returning: async () => [{ nueva: false }] }) };
+        return { onConflictDoUpdate: () => ({ returning: async () => [{ nueva: false, id: "pf-1" }] }) };
       },
     }),
   };
@@ -28,7 +28,7 @@ vi.mock("@/lib/falabella/cuentas", () => ({
 }));
 vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: (...args: Parameters<typeof dbComoEmpresa>) => dbComoEmpresa(...args) }));
 
-const { importarPedidos } = await import("./pedidos");
+const { importarPedidos, eventoDeCambio } = await import("./pedidos");
 const { MontoFalabellaInvalidoError } = await import("./montos");
 
 function respuestas(orden: Record<string, unknown>, item: Record<string, unknown>) {
@@ -111,6 +111,30 @@ describe("importarPedidos", () => {
 
   // Issue #422: el «Nº de orden» del Reporte de transacciones es el
   // OrderNumber de GetOrders (3260783999), no el OrderId (8002135931).
+  // Constelación de En vivo (1-dic-2026): historial de estados.
+  it("si la orden cambió de estado, anota el evento con el estado anterior", async () => {
+    filasPrevias = [{ id: "777001", items: [], estado: "pending" }];
+    respuestas({ ...ordenBase, Statuses: { Status: "shipped" } }, itemBase);
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    const eventos = valoresGuardados.find((v) => Array.isArray(v)) as unknown as Record<string, unknown>[] | undefined;
+    expect(eventos).toEqual([{ empresaId: "empresa-1", pedidoFalabellaId: "pf-1", estado: "shipped", estadoAnterior: "pending" }]);
+  });
+
+  it("si el estado no cambió, no anota nada", async () => {
+    filasPrevias = [{ id: "777001", items: [], estado: "pending" }];
+    respuestas(ordenBase, itemBase);
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados.some((v) => Array.isArray(v))).toBe(false);
+  });
+
+  it("eventoDeCambio: orden nueva solo si ya pasó de pendiente; nunca «desconocido»", () => {
+    expect(eventoDeCambio(undefined, "pending")).toBeNull();
+    expect(eventoDeCambio(undefined, "ready_to_ship")).toEqual({ estado: "ready_to_ship", estadoAnterior: null });
+    expect(eventoDeCambio("ready_to_ship", "ready_to_ship")).toBeNull();
+    expect(eventoDeCambio("shipped", "delivered")).toEqual({ estado: "delivered", estadoAnterior: "shipped" });
+    expect(eventoDeCambio("shipped", "desconocido")).toBeNull();
+  });
+
   it("guarda el OrderNumber de la orden en numeroOrden", async () => {
     respuestas({ ...ordenBase, OrderId: "8002135931", OrderNumber: 3260783999 }, itemBase);
     await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));

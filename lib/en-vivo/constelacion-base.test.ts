@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { despachosMl, pedidoEventos } from "@/db/schema";
+import { cuentasFalabella, despachosMl, pedidoEventos, pedidosFalabella, pedidosFalabellaEventos } from "@/db/schema";
 import { crearDosEmpresas } from "@/db/test-utils/aislamiento";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { guardarVentaFinanzas } from "@/lib/finanzas/guardar-venta";
@@ -47,6 +47,7 @@ describe("leerConstelacion (Postgres real)", () => {
   let empresaB: string;
   let usuarioA: string;
   let cuentaA: string;
+  let cuentaFalabellaA: string;
 
   beforeAll(async () => {
     ({ empresaAId: empresaA, empresaBId: empresaB, usuarioAId: usuarioA } = await crearDosEmpresas());
@@ -65,26 +66,52 @@ describe("leerConstelacion (Postgres real)", () => {
       await tx.insert(pedidoEventos).values({ empresaId: empresaA, pedidoId: v2.pedidoId, paso: "entrega", ts: new Date(AHORA.getTime() - 10 * 60 * 1000), actorTipo: "sistema" });
     });
 
+    // A, Falabella: dos órdenes de hoy, una en camino (evento de hoy) y otra
+    // entregada hoy.
+    await dbComoEmpresa(empresaA, async (tx) => {
+      const [cuenta] = await tx
+        .insert(cuentasFalabella)
+        .values({ empresaId: empresaA, userId: `vendedor-${randomUUID()}@ejemplo.com`, apiKeyCifrada: { version: 1, iv: "x", authTag: "y", datos: "z" }, sellerId: "S-A", nickname: "Falabella A" })
+        .returning({ id: cuentasFalabella.id });
+      cuentaFalabellaA = cuenta.id;
+      const base = { empresaId: empresaA, cuentaFalabellaId: cuenta.id, fecha: HACE_UNA_HORA, total: "80000.00", moneda: "COP", items: [] };
+      const [enCamino, entregada] = await tx
+        .insert(pedidosFalabella)
+        .values([
+          { ...base, pedidoIdExterno: `fa-${randomUUID()}`, numeroOrden: "3260000001", estado: "shipped" },
+          { ...base, pedidoIdExterno: `fa-${randomUUID()}`, numeroOrden: "3260000002", estado: "delivered" },
+        ])
+        .returning({ id: pedidosFalabella.id });
+      await tx.insert(pedidosFalabellaEventos).values([
+        { empresaId: empresaA, pedidoFalabellaId: enCamino.id, estado: "shipped", estadoAnterior: "ready_to_ship", ts: new Date(AHORA.getTime() - 20 * 60 * 1000) },
+        { empresaId: empresaA, pedidoFalabellaId: entregada.id, estado: "delivered", estadoAnterior: "shipped", ts: new Date(AHORA.getTime() - 5 * 60 * 1000) },
+      ]);
+    });
+
     // B: ventas que nunca deben aparecer en A.
     await guardarVentaFinanzas(empresaB, cuentaB, venta());
     await guardarVentaFinanzas(empresaB, cuentaB, venta());
     await guardarVentaFinanzas(empresaB, cuentaB, venta());
   });
 
-  it("cuenta por estado y lista los movimientos de hoy, solo de la empresa", async () => {
+  it("cuenta por estado y lista los movimientos de hoy, ML y Falabella, solo de la empresa", async () => {
     const datos = await leerConstelacion(empresaA, usuarioA, AHORA);
-    expect(datos.cuentas).toHaveLength(1);
-    const [cuenta] = datos.cuentas;
-    expect(cuenta.id).toBe(cuentaA);
-    expect(cuenta.conteos).toMatchObject({ ventas: 2, preparando: 1, entregado: 1, en_camino: 0, novedad: 0 });
-    expect(datos.totales.ventas).toBe(2);
-    // 2 ventas + 1 entrega.
-    expect(cuenta.movimientos).toBe(3);
-    expect(datos.totalMovimientos).toBe(3);
-    expect(datos.movimientos.map((m) => m.tipo).sort()).toEqual(["entregado", "venta", "venta"]);
-    // La entrega es lo más reciente.
-    expect(datos.movimientos[0].tipo).toBe("entregado");
-    expect(datos.movimientos.every((m) => m.cuentaId === cuentaA)).toBe(true);
+    expect(datos.cuentas).toHaveLength(2);
+    const ml = datos.cuentas.find((c) => c.id === cuentaA);
+    const fa = datos.cuentas.find((c) => c.id === cuentaFalabellaA);
+    expect(ml).toMatchObject({ marketplace: "ml", movimientos: 3 });
+    expect(ml?.conteos).toMatchObject({ ventas: 2, preparando: 1, entregado: 1, en_camino: 0, novedad: 0 });
+    // Falabella: 2 ventas + en camino + entregada.
+    expect(fa).toMatchObject({ marketplace: "falabella", nombre: "Falabella A", movimientos: 4 });
+    expect(fa?.conteos).toMatchObject({ ventas: 2, en_camino: 1, entregado: 1, preparando: 0 });
+    // La de más movimientos va primero.
+    expect(datos.cuentas[0].id).toBe(cuentaFalabellaA);
+    expect(datos.totales.ventas).toBe(4);
+    expect(datos.totalMovimientos).toBe(7);
+    expect(datos.movimientos.map((m) => m.tipo).sort()).toEqual(["en_camino", "entregado", "entregado", "venta", "venta", "venta", "venta"]);
+    // Lo más reciente: la entrega de Falabella (hace 5 min); el número es el que ve el comprador.
+    expect(datos.movimientos[0]).toMatchObject({ tipo: "entregado", cuentaId: cuentaFalabellaA, pedido: "3260000002" });
+    expect(datos.movimientos.every((m) => m.cuentaId === cuentaA || m.cuentaId === cuentaFalabellaA)).toBe(true);
   });
 
   it("un día sin movimientos: todo en cero, sin fallar", async () => {
