@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, skus } from "@/db/schema";
+import { conveniosBodega, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
+import { requierePermiso } from "@/lib/permisos";
+import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
 import { esUuid } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx } from "@/lib/inventario/movimientos";
 import { ConvenioError } from "./bodegas";
@@ -20,6 +22,7 @@ export type DespachoConvenio = {
   empresaDuenaId: string;
   empresaVendedoraId: string;
   vendedoraNombre: string;
+  pedidoId: string;
   numeroPedido: string;
   tipoEnvio: string | null;
   estado: "pendiente" | "despachado";
@@ -31,9 +34,10 @@ export type DespachoConvenio = {
 
 // VENDEDORA: copia su pedido (SKU, cantidad, título y precio de venta; nunca
 // datos del comprador) al convenio activo elegido. Un pedido se envía una vez.
-// En un convenio de PROVEEDOR (Refs #830) el precio NO se copia (queda null):
-// el proveedor no debe ver el margen del comercio. El de bodega sí lo copia
-// (decisión de Mateo, 28-nov). Aún no se filtra por costos_sku.tercero_id:
+// El precio se copia en los dos modos, bodega y PROVEEDOR (Refs #830): el
+// #832 lo dejaba en null para el proveedor, pero el proveedor lo usa para
+// controlar a qué precio se vende su mercancía (decisión de Sharel, 1-dic).
+// Aún no se filtra por costos_sku.tercero_id:
 // el pedido se manda entero (el filtro por proveedor llega en otro PR).
 export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string, pedidoIdExterno: string, convenioId: string): Promise<{ despachoId: string }> {
   const numero = pedidoIdExterno.trim();
@@ -88,7 +92,7 @@ export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string
         sku: l.sku,
         titulo: detalle.get(l.sku)?.titulo ?? null,
         cantidad: l.cantidad,
-        precioUnitario: convenio.modo === "proveedor" ? null : (detalle.get(l.sku)?.precio ?? null),
+        precioUnitario: detalle.get(l.sku)?.precio ?? null,
       }))
     );
     await registrarAuditoria(tx, {
@@ -124,6 +128,7 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
     empresaDuenaId: c.empresaDuenaId,
     empresaVendedoraId: c.empresaVendedoraId,
     vendedoraNombre: c.vendedoraNombre,
+    pedidoId: c.pedidoId,
     numeroPedido: c.numeroPedido,
     tipoEnvio: c.tipoEnvio,
     estado: c.estado as "pendiente" | "despachado",
@@ -147,6 +152,76 @@ export async function listarDespachosConvenioComoDuena(empresaId: string, filtro
       .limit(limite);
     return armarDespachos(tx, cabeceras);
   });
+}
+
+// DUEÑA: lo que la tarjeta de Despachos muestra y el despacho no copia
+// (foto, cuenta de ML, fecha de la venta, logística y plazo). Vive en la
+// empresa vendedora, así que se lee con dbComoEmpresa(vendedora) — RLS de
+// ESA empresa — y solo para los pedido_id de despachos que la dueña ya leyó
+// bajo su propia RLS (empresa_duena_id = la dueña): nunca un id que mande la
+// petición. Nunca se leen datos del comprador (decisión de Mateo, 28-nov).
+export type ContextoVentaConvenio = {
+  cuentaNickname: string | null;
+  fechaPedido: Date | null;
+  logisticType: string | null;
+  status: string | null;
+  slaExpectedDate: Date | null;
+  // Por SKU en mayúscula (igual que despacho_convenio_items.sku).
+  items: Map<string, { itemIdExterno: string; imagenUrl: string | null }>;
+};
+
+export async function listarDespachosConvenioComoDuenaConContexto(
+  usuarioId: string,
+  empresaId: string,
+  filtro: { estado?: "pendiente" | "despachado" } = {}
+): Promise<{ despacho: DespachoConvenio; contexto: ContextoVentaConvenio | null }[]> {
+  await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
+  const despachos = await listarDespachosConvenioComoDuena(empresaId, filtro);
+  const pedidosPorVendedora = new Map<string, string[]>();
+  for (const d of despachos) {
+    if (d.empresaDuenaId !== empresaId) continue;
+    const lista = pedidosPorVendedora.get(d.empresaVendedoraId) ?? [];
+    lista.push(d.pedidoId);
+    pedidosPorVendedora.set(d.empresaVendedoraId, lista);
+  }
+  const contextos = new Map<string, ContextoVentaConvenio>();
+  for (const [vendedoraId, pedidoIds] of pedidosPorVendedora) {
+    await dbComoEmpresa(vendedoraId, async (tx) => {
+      const cabeceras = await tx
+        .select({ pedidoId: pedidos.id, fecha: pedidos.fecha, nickname: cuentasMl.nickname })
+        .from(pedidos)
+        .innerJoin(cuentasMl, and(eq(cuentasMl.id, pedidos.cuentaMlId), eq(cuentasMl.empresaId, vendedoraId)))
+        .where(and(eq(pedidos.empresaId, vendedoraId), inArray(pedidos.id, pedidoIds)));
+      const envios = await tx
+        .select({ pedidoId: despachosMl.pedidoId, logisticType: despachosMl.logisticType, status: despachosMl.status, sla: despachosMl.slaExpectedDate })
+        .from(despachosMl)
+        .where(and(eq(despachosMl.empresaId, vendedoraId), inArray(despachosMl.pedidoId, pedidoIds)));
+      const items = await tx
+        .select({ pedidoId: pedidoItems.pedidoId, sku: pedidoItems.skuCodigo, itemIdExterno: pedidoItems.itemIdExterno, imagenUrl: pedidoItems.imagenUrl })
+        .from(pedidoItems)
+        .where(and(eq(pedidoItems.empresaId, vendedoraId), inArray(pedidoItems.pedidoId, pedidoIds)));
+      const fotosSku = await fotosPorCodigoSku(tx, vendedoraId, items.filter((i) => !i.imagenUrl).map((i) => i.sku));
+      for (const pedidoId of pedidoIds) {
+        const cab = cabeceras.find((c) => c.pedidoId === pedidoId);
+        const envio = envios.find((e) => e.pedidoId === pedidoId);
+        const porSku = new Map<string, { itemIdExterno: string; imagenUrl: string | null }>();
+        for (const i of items.filter((x) => x.pedidoId === pedidoId)) {
+          const clave = (i.sku ?? "").trim().toUpperCase();
+          if (!clave || porSku.has(clave)) continue;
+          porSku.set(clave, { itemIdExterno: i.itemIdExterno, imagenUrl: i.imagenUrl ?? fotosSku.get(claveSkuFoto(i.sku) ?? "") ?? null });
+        }
+        contextos.set(`${vendedoraId}:${pedidoId}`, {
+          cuentaNickname: cab?.nickname ?? null,
+          fechaPedido: cab?.fecha ?? null,
+          logisticType: envio?.logisticType ?? null,
+          status: envio?.status ?? null,
+          slaExpectedDate: envio?.sla ?? null,
+          items: porSku,
+        });
+      }
+    });
+  }
+  return despachos.map((d) => ({ despacho: d, contexto: contextos.get(`${d.empresaVendedoraId}:${d.pedidoId}`) ?? null }));
 }
 
 // VENDEDORA: el estado de sus pedidos enviados a un convenio (por número de pedido).

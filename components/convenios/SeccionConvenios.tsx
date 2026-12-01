@@ -109,7 +109,7 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
                   <select name="terceroId" className="zx-control" aria-label="Tipo de convenio" defaultValue={c?.modo === "proveedor" ? (c.terceroId ?? "") : ""}>
                     <option value="">Bodega: despacha de su stock (ve el precio de venta)</option>
                     {proveedores.length > 0 && (
-                      <optgroup label="Proveedor: no descuenta su stock ni ve el precio de venta">
+                      <optgroup label="Proveedor: no descuenta su stock">
                         {proveedores.map((t) => (
                           <option key={t.id} value={t.id}>
                             Proveedor · {t.nombre}

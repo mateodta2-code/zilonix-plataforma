@@ -6,7 +6,7 @@ import { crearDosEmpresas } from "./test-utils/aislamiento";
 import { crearVentaDePrueba } from "./test-utils/venta";
 import { crearBodega } from "../lib/inventario/bodegas";
 import { cambiarVisibilidadBodega, ConvenioError, decidirConvenio, listarConvenios, solicitarConvenio } from "../lib/convenios/bodegas";
-import { enviarPedidoAConvenio, listarDespachosConvenioComoDuena, marcarDespachadoConvenio } from "../lib/convenios/despachos";
+import { enviarPedidoAConvenio, listarDespachosConvenioComoDuena, listarDespachosConvenioComoDuenaConContexto, marcarDespachadoConvenio } from "../lib/convenios/despachos";
 
 // Convenio de PROVEEDOR (Refs #830) — contra Postgres real. A es el
 // proveedor (dueña de la bodega, p. ej. Infinity), B el comercio (vendedora,
@@ -112,15 +112,26 @@ describe("convenio de proveedor (RLS + lib)", () => {
     ).rejects.toThrow();
   });
 
-  it("A aprueba; al enviar, las líneas van sin precio de venta", async () => {
+  // Refs #830: el proveedor usa el precio de venta para controlar precios,
+  // así que en modo proveedor el pedido llega CON precio (el #832 lo anulaba).
+  it("A aprueba; en modo proveedor el pedido llega con su precio de venta", async () => {
     await decidirConvenio(empresaA, usuarioA, convenioId, "activo");
     ({ despachoId } = await enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId));
     const lineasA = (await listarDespachosConvenioComoDuena(empresaA)).find((d) => d.id === despachoId)?.lineas;
-    expect(lineasA).toEqual([expect.objectContaining({ sku: "REF-1", cantidad: 1, precioUnitario: null })]);
+    expect(lineasA).toEqual([expect.objectContaining({ sku: "REF-1", cantidad: 1, precioUnitario: "50000.00" })]);
     const itemsB = await dbComoEmpresa(empresaB, (tx) => tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId)));
-    expect(itemsB.map((i) => i.precioUnitario)).toEqual([null]);
+    expect(itemsB.map((i) => i.precioUnitario)).toEqual(["50000.00"]);
     expect(await dbComoEmpresa(empresaC, (tx) => tx.select().from(despachosConvenio))).toHaveLength(0);
     expect(await dbComoEmpresa(empresaC, (tx) => tx.select().from(despachoConvenioItems))).toHaveLength(0);
+  });
+
+  it("la tarjeta de A trae cuenta y fecha de la venta de B; C no ve el despacho", async () => {
+    const filas = await listarDespachosConvenioComoDuenaConContexto(usuarioA, empresaA);
+    const fila = filas.find((f) => f.despacho.id === despachoId);
+    expect(fila?.contexto).toMatchObject({ cuentaNickname: "VENDEDOR_PRUEBA" });
+    expect(fila?.contexto?.fechaPedido).toBeInstanceOf(Date);
+    expect(fila?.contexto?.items.has("REF-1")).toBe(true);
+    expect(await listarDespachosConvenioComoDuena(empresaC)).toHaveLength(0);
   });
 
   it("al marcar despachado no se exige el SKU ni se mueve el stock de A", async () => {
