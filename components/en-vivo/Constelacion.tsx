@@ -30,11 +30,18 @@ const ANCHO = 1000;
 const ALTO = 660;
 const CENTRO = { x: ANCHO / 2, y: ALTO / 2 };
 const RADIO_NODO = 50;
-// ZIX en el núcleo (2-dic-2026): un círculo con un bucle de video de 5 s
-// (public/marca/zix-loop.webm/.mp4, 42-50 KB, sacado del comercial de ZIX)
-// y su cuadro fijo (zix-poster.webp) mientras carga o con «reducir
-// movimiento».
-const RADIO_ZIX = 64;
+// ZIX en el núcleo (2-dic-2026): de cuerpo completo y sin círculo, parado
+// sobre una plataforma holográfica. public/marca/zix-cuerpo.webp (283×480,
+// ~42 KB, fondo transparente) sale de la lámina de la mascota con el fondo
+// quitado. El «3D» es CSS: flota, se balancea con perspectiva, un brillo le
+// recorre el cuerpo y su sombra crece y se encoge.
+const ZIX_PROPORCION = 283 / 480;
+// Más chico con 3 o 4 cuentas: así no tapa el nombre de la cuenta de arriba.
+function altoZix(cuentas: number): number {
+  return cuentas >= 3 ? 150 : 205;
+}
+// Distancia del centro del núcleo a los pies de ZIX (la plataforma).
+const PIES_ZIX = 62;
 export const RADIO_ORBITA = 105;
 const RADIO_BURBUJA = 17;
 // Tope de partículas por refresco: en un TV viejo, cientos a la vez pesan.
@@ -238,31 +245,31 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 </g>
               ))}
 
-              {/* Núcleo: ZIX, la mascota de Zilonix, en video. Se mueve solo (el
-                  bucle) y salta feliz SOLO cuando entra una venta. */}
-              <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 16} className={styles.halo} />
-              <g className={`${styles.zix} ${zixFeliz ? styles.zixSalta : ""}`}>
-                <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 3} className={styles.zixAro} />
-                <foreignObject x={nucleo.x - RADIO_ZIX} y={nucleo.y - RADIO_ZIX} width={RADIO_ZIX * 2} height={RADIO_ZIX * 2}>
-                  <div className={styles.zixMarco}>
-                    {sinMovimiento ? (
-                      <img src="/marca/zix-poster.webp" alt="" className={styles.zixMedio} />
-                    ) : (
-                      <video className={styles.zixMedio} autoPlay muted loop playsInline preload="auto" poster="/marca/zix-poster.webp" aria-hidden="true">
-                        <source src="/marca/zix-loop.webm" type="video/webm" />
-                        <source src="/marca/zix-loop.mp4" type="video/mp4" />
-                      </video>
-                    )}
+              {/* Núcleo: ZIX de cuerpo completo sobre una plataforma. Flota y se
+                  balancea solo; salta feliz SOLO cuando entra una venta. */}
+              <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={62} ry={15} className={`${styles.plataforma} ${zixFeliz ? styles.plataformaFeliz : ""}`} />
+              <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={74} ry={19} className={styles.plataformaAro} />
+              <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={34} ry={7} className={`${styles.zixSombra} ${zixFeliz ? styles.zixSombraSalta : ""}`} />
+              <foreignObject
+                x={nucleo.x - (altoZix(geometria.length) * ZIX_PROPORCION) / 2 - 20}
+                y={nucleo.y + PIES_ZIX - altoZix(geometria.length) - 40}
+                width={altoZix(geometria.length) * ZIX_PROPORCION + 40}
+                height={altoZix(geometria.length) + 44}
+                className={styles.zixLienzo}
+              >
+                <div className={styles.zixEscena}>
+                  <div className={`${styles.zixCuerpo} ${sinMovimiento ? styles.zixQuieto : ""} ${zixFeliz ? styles.zixSalta : ""}`}>
+                    <img src="/marca/zix-cuerpo.webp" alt="ZIX, el asistente de Zilonix Seller" className={styles.zixImagen} draggable={false} />
+                    <div className={styles.zixBrillo} aria-hidden="true" />
                   </div>
-                </foreignObject>
-                <title>ZIX, el asistente de Zilonix Seller</title>
-              </g>
+                </div>
+              </foreignObject>
               {zixFeliz && (
-                <text key={contador.current} x={nucleo.x} y={nucleo.y - RADIO_ZIX - 18} className={styles.zixGlobo}>
+                <text key={contador.current} x={nucleo.x} y={nucleo.y + PIES_ZIX - altoZix(geometria.length) - 12} className={styles.zixGlobo}>
                   ¡Venta! 🎉
                 </text>
               )}
-              <text x={nucleo.x} y={nucleo.y + RADIO_ZIX + 34} className={styles.nucleoTotal}>
+              <text x={nucleo.x} y={nucleo.y + PIES_ZIX + 40} className={styles.nucleoTotal}>
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
 
