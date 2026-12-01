@@ -194,14 +194,6 @@
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--kpi-exito-texto) 60%, transparent));
 }
 
-.nodoMarketplace {
-  text-anchor: middle;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  fill: var(--plata-etiqueta-zona-oscura);
-}
 
 .arcoGiratorio {
   fill: none;
@@ -306,6 +298,46 @@
     stroke-dashoffset: -0.88;
     opacity: 0;
   }
+}
+
+/* Leyenda de colores por marketplace (2-dic-2026): reemplaza el texto
+   que iba dentro del hexágono. */
+.leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.leyendaMl,
+.leyendaFalabella {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.leyendaMl::before,
+.leyendaFalabella::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 2px solid var(--color-leyenda);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--color-leyenda) 70%, transparent);
+}
+
+.leyendaMl {
+  --color-leyenda: var(--acento-zona-oscura);
+}
+
+.leyendaFalabella {
+  --color-leyenda: var(--kpi-exito-texto);
 }
 
 /* Lista de movimientos */
