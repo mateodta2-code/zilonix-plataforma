@@ -34,6 +34,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago.
   cuentas_mp,
   pedidos, publicaciones, importaciones_ml, skus, kit_componentes, pedido_eventos, despachos_ml, productos_ml,
+  -- Issue #128 — variaciones de una publicación de ML con su SKU (se
+  -- reemplazan completas en cada lectura: por eso DELETE).
+  publicaciones_variaciones,
   seguimientos_ml, seguimiento_fotos, seguimiento_alertas,
   titulares, configuracion_finanzas, metas_mensuales,
   -- Inicio «En vivo» (29-nov) — meta de ventas del día.
@@ -395,6 +398,8 @@ ALTER TABLE pedidos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pedidos FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones FORCE ROW LEVEL SECURITY;
+ALTER TABLE publicaciones_variaciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE publicaciones_variaciones FORCE ROW LEVEL SECURITY;
 ALTER TABLE importaciones_ml ENABLE ROW LEVEL SECURITY;
 ALTER TABLE importaciones_ml FORCE ROW LEVEL SECURITY;
 ALTER TABLE skus ENABLE ROW LEVEL SECURITY;
@@ -803,6 +808,10 @@ CREATE POLICY aislamiento_importaciones_ml ON importaciones_ml
 
 DROP POLICY IF EXISTS aislamiento_skus ON skus;
 CREATE POLICY aislamiento_skus ON skus
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+DROP POLICY IF EXISTS aislamiento_publicaciones_variaciones ON publicaciones_variaciones;
+CREATE POLICY aislamiento_publicaciones_variaciones ON publicaciones_variaciones
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 DROP POLICY IF EXISTS aislamiento_kit_componentes ON kit_componentes;

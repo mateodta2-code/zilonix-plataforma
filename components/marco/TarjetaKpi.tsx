@@ -1,3 +1,4 @@
+import Link from "next/link";
 import styles from "./TarjetaKpi.module.css";
 
 // Sin `valor` dice "Pendiente de conectar" por default — no inventa una
@@ -23,6 +24,7 @@ export function TarjetaKpi({
   variacion,
   textoVacio = "Pendiente de conectar",
   junto,
+  href,
 }: {
   titulo: string;
   valor?: string | number;
@@ -35,11 +37,13 @@ export function TarjetaKpi({
   textoVacio?: string;
   // Algo chico al lado del título (ej. el chip de estado de un corte).
   junto?: React.ReactNode;
+  // Issue #128 — opcional: la tarjeta entera lleva a esa ruta (ej. «SKU
+  // sin vincular» → /panel/sku/sin-vincular). Sin href se ve igual que siempre.
+  href?: string;
 }) {
   const tieneValor = valor !== undefined;
-
-  return (
-    <div className={styles.tarjeta}>
+  const contenido = (
+    <>
       {junto ? (
         <div className={styles.tituloConJunto}>
           <p className={`zx-etiqueta ${styles.titulo}`}>{titulo}</p>
@@ -82,7 +86,15 @@ export function TarjetaKpi({
       ) : (
         <p className={styles.vacio}>{textoVacio}</p>
       )}
-    </div>
+    </>
+  );
+
+  return href ? (
+    <Link href={href} className={`${styles.tarjeta} ${styles.enlace}`}>
+      {contenido}
+    </Link>
+  ) : (
+    <div className={styles.tarjeta}>{contenido}</div>
   );
 }
 

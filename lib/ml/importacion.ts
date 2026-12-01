@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { importacionesMl, pedidos, publicaciones } from "@/db/schema";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
@@ -6,6 +6,8 @@ import { registrarEventoPedido } from "@/lib/ml/pedidos";
 import { sincronizarDespacho } from "@/lib/ml/despachos";
 import { guardarOrdenMl } from "@/lib/ml/ventas-finanzas";
 import type { OrdenMl } from "@/lib/finanzas/venta-ml";
+import { LimiteMercadoLibreError, MlNoAutorizadoError } from "@/lib/ml/cliente";
+import { type CodigoErrorSkuMl, type Esperar, guardarSkuPublicacion, type ItemSkuMl, leerSkusPublicacionesMl, TAMANO_LOTE_ITEMS_SKU } from "@/lib/ml/sku-publicacion";
 
 // Historial que se importa al conectar una cuenta (decisión de Mateo,
 // issue #567: 1 año). Una sola fuente: la pantalla /panel/conectar-ml
@@ -154,13 +156,27 @@ export function describirErrorImportacion(texto: string): { esAviso: boolean; me
   return { esAviso, mensaje, pista };
 }
 
-type PublicacionMl = { id: string; title: string; price: number; available_quantity: number };
+// Issue #128 — además de título, precio y stock, cada publicación trae su
+// SKU de ML (ítem y variaciones): la lectura de ítems es la de
+// lib/ml/sku-publicacion.ts (por lib/ml/cliente.ts, lotes de 20, 400 sin
+// include_attributes, 403 uno por uno, 429 con reintento).
+type PublicacionMl = { id: string; title: string; price: number; available_quantity: number; sku: Pick<ItemSkuMl, "skuMl" | "variaciones"> };
 
 type ResultadoPublicaciones = { publicaciones: PublicacionMl[]; omitidas: number; motivos: string[] };
 
-const ATRIBUTOS_ITEM = "id,title,price,available_quantity";
+const MOTIVO_ERROR_SKU: Record<CodigoErrorSkuMl, string> = {
+  mp_401: "status=401",
+  mp_403: "status=403 (sin permiso para leer la publicación)",
+  mp_429: "status=429",
+  mp_http: "status=4xx o fila sin datos",
+  mp_red: "error de red o Mercado Libre no disponible",
+};
 
-export async function traerPublicacionesReales(accessToken: string, cuentaIdExterna: string): Promise<ResultadoPublicaciones> {
+export async function traerPublicacionesReales(
+  accessToken: string,
+  cuentaIdExterna: string,
+  opciones: { esperar?: Esperar } = {}
+): Promise<ResultadoPublicaciones> {
   const ids: string[] = [];
   let offset = 0;
   while (true) {
@@ -182,43 +198,44 @@ export async function traerPublicacionesReales(accessToken: string, cuentaIdExte
     motivos.set(motivo, (motivos.get(motivo) ?? 0) + 1);
   };
 
-  // Un lote que falla no tumba la importación: se reintenta ítem por ítem.
-  const leerPorItem = async (lote: string[]) => {
-    for (const id of lote) {
-      try {
-        const res = await fetch(`https://api.mercadolibre.com/items/${id}?attributes=${ATRIBUTOS_ITEM}`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (!res.ok) {
-          let cuerpo: unknown = {};
-          try {
-            cuerpo = await res.json();
-          } catch {}
-          omitir(resumirCuerpoErrorMl(res.status, cuerpo));
-          continue;
-        }
-        const body = (await res.json()) as PublicacionMl;
-        if (body?.id) publicacionesReales.push(body);
-        else omitir("status=200 sin datos");
-      } catch {
-        omitir("error de red");
-      }
+  // Un lote que falla no tumba la importación: el helper reintenta ítem
+  // por ítem y devuelve el código corto de lo que no pudo leer. Un 429
+  // agotado o un 401 (el helper los lanza para cortar) tampoco: como antes,
+  // las que faltan quedan omitidas con ese status y la importación sigue.
+  const items = new Map<string, ItemSkuMl>();
+  const errores = new Map<string, CodigoErrorSkuMl>();
+  let cortadas: { desde: number; motivo: string } | null = null;
+  for (let i = 0; i < ids.length; i += TAMANO_LOTE_ITEMS_SKU) {
+    try {
+      const lectura = await leerSkusPublicacionesMl(accessToken, ids.slice(i, i + TAMANO_LOTE_ITEMS_SKU), { esperar: opciones.esperar });
+      for (const [id, item] of lectura.items) items.set(id, item);
+      for (const [id, codigo] of lectura.errores) errores.set(id, codigo);
+    } catch (error) {
+      if (!(error instanceof LimiteMercadoLibreError || error instanceof MlNoAutorizadoError)) throw error;
+      cortadas = { desde: i, motivo: error instanceof LimiteMercadoLibreError ? "status=429" : "status=401" };
+      break;
     }
-  };
-
-  for (let i = 0; i < ids.length; i += 20) {
-    const lote = ids.slice(i, i + 20);
-    const url = `https://api.mercadolibre.com/items?ids=${lote.join(",")}&attributes=${ATRIBUTOS_ITEM}`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!res.ok) {
-      await leerPorItem(lote);
+  }
+  for (const [indice, id] of ids.entries()) {
+    if (cortadas && indice >= cortadas.desde) {
+      omitir(cortadas.motivo);
       continue;
     }
-    const data = await res.json();
-    for (const fila of data as Array<{ code: number; body: (PublicacionMl & { message?: unknown; error?: unknown; cause?: unknown }) | null }>) {
-      if (fila.code === 200 && fila.body) publicacionesReales.push(fila.body);
-      else omitir(resumirCuerpoErrorMl(fila.code, fila.body));
+    const item = items.get(id);
+    if (item) {
+      if (item.titulo !== null && item.precio !== null && item.stock !== null) {
+        publicacionesReales.push({
+          id: item.id,
+          title: item.titulo,
+          price: item.precio,
+          available_quantity: item.stock,
+          sku: { skuMl: item.skuMl, variaciones: item.variaciones },
+        });
+      } else omitir("status=200 sin datos");
+      continue;
     }
+    const codigo = errores.get(id);
+    omitir(codigo ? MOTIVO_ERROR_SKU[codigo] : "id de publicación inválido");
   }
   return { publicaciones: publicacionesReales, omitidas, motivos: [...motivos].map(([m, n]) => `${m} (x${n})`) };
 }
@@ -303,7 +320,7 @@ export async function ejecutarImportacionInicial(empresaId: string, cuentaId: st
     );
     let publicacionesImportadas = 0;
     for (const publicacion of publicacionesReales) {
-      await dbComoEmpresa(empresaId, (tx) =>
+      const insertadas = await dbComoEmpresa(empresaId, (tx) =>
         tx
           .insert(publicaciones)
           .values({
@@ -315,7 +332,27 @@ export async function ejecutarImportacionInicial(empresaId: string, cuentaId: st
             stock: publicacion.available_quantity,
           })
           .onConflictDoNothing({ target: [publicaciones.empresaId, publicaciones.publicacionIdExterno] })
+          .returning({ id: publicaciones.id })
       );
+      // Issue #128 — el SKU de ML (sku_ml y variaciones), también si la
+      // publicación ya existía (solo entonces se busca su id). Nunca toca
+      // sku_id. Un fallo al guardar el SKU nunca aborta la importación: el
+      // botón «Actualizar SKU desde ML» lo vuelve a leer.
+      try {
+        const fila =
+          insertadas[0] ??
+          (
+            await dbComoEmpresa(empresaId, (tx) =>
+              tx
+                .select({ id: publicaciones.id })
+                .from(publicaciones)
+                .where(and(eq(publicaciones.empresaId, empresaId), eq(publicaciones.publicacionIdExterno, publicacion.id)))
+            )
+          )[0];
+        if (fila) await guardarSkuPublicacion(empresaId, fila.id, publicacion.sku);
+      } catch (error) {
+        console.error("[importacion] no se pudo guardar el SKU de una publicación:", error instanceof Error ? error.name : "error");
+      }
       publicacionesImportadas += 1;
       await dbComoEmpresa(empresaId, (tx) =>
         tx.update(importacionesMl).set({ publicacionesImportadas }).where(eq(importacionesMl.id, importacion.id))
