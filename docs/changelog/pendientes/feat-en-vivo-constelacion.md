@@ -1,0 +1,10 @@
+- **feat-en-vivo-constelacion** — **Inicio «En vivo»: nueva vista «Constelación»** (selector Mapa | Constelación en el encabezado; se recuerda en el navegador con `zx-en-vivo-vista`).
+  - **Dibujo:** cada cuenta de Mercado Libre es un hexágono (hasta 4; si hay más, aviso) unido a un núcleo «Zilonix» con los movimientos de hoy. A su alrededor orbitan 6 estados: Ventas hoy, Por preparar, Listo para despachar, En camino, Novedad y Entregado hoy.
+  - **Animación:** cuando un estado sube entre un refresco y el siguiente (cada 20 s), viaja una partícula del hexágono a esa burbuja, con un tope de 8 por refresco. Hay fondo de estrellas y arco giratorio. «✨ Probar efecto» lanza una partícula a cada estado de la primera cuenta.
+  - **Tarjetas y lista:** arriba, tarjetas de totales por estado. A la derecha, «Movimientos»: últimos hechos del día con su hora real (venta, despachado por tu equipo, en camino, entregado), con cuenta y número de pedido de ML. Nada del comprador.
+  - **Datos, sin migración:** burbujas = estado actual de `despachos_ml` (pedidos de los últimos 30 días, sin cancelados) clasificado por status/substatus de ML. Ventas = misma definición que el resto de En vivo (`ventasMlSql`). Movimientos = ventas + `despachado_ts` + `pedido_eventos` (despacho/entrega). `leerConstelacionAction` pide `ventas.consultar` y solo se llama con la vista abierta.
+  - **Alcance:** solo Mercado Libre por ahora; Falabella necesitará guardar su historial de estados (migración aparte).
+  - **Diseño propio** con tokens existentes, tema claro y oscuro; sin animación con «reducir movimiento».
+  - Guía de Inicio y Política de Cookies (preferencia de vista) actualizadas.
+  - **Pruebas:** reglas puras (`lib/en-vivo/constelacion.test.ts`) y consultas contra Postgres real con aislamiento entre empresas (`lib/en-vivo/constelacion-base.test.ts`).
+  - **Para revertir:** quitar `<Constelacion>` y el selector de `EnVivo.tsx`; el mapa no cambió.
