@@ -2,6 +2,93 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.4 — 2026-12-01
+
+Solo lo de Santiago pendiente en main: Constelación de «En vivo» con Falabella y ZIX (#822, #825, #826, #827, #829), portada (#819, #820), Términos y Cookies (#821), Modo TV (#818) y «Probar conexión» de IA (#812), con el sí de Mateo (1 dic). Migraciones 0071 y 0072 y `db/rls-setup.sql` (permisos y RLS de `pedidos_falabella_eventos`) en producción. El conservar la foto de Falabella de #817 (Refs #805) queda fuera de este release.
+
+### feat-en-vivo-constelacion
+
+- **feat-en-vivo-constelacion** — **Inicio «En vivo»: nueva vista «Constelación»** (selector Mapa | Constelación en el encabezado; se recuerda en el navegador con `zx-en-vivo-vista`).
+  - **Dibujo:** cada cuenta de Mercado Libre es un hexágono (hasta 4; si hay más, aviso) unido a un núcleo «Zilonix» con los movimientos de hoy. A su alrededor orbitan 6 estados: Ventas hoy, Por preparar, Listo para despachar, En camino, Novedad y Entregado hoy.
+  - **Animación:** cuando un estado sube entre un refresco y el siguiente (cada 20 s), viaja una partícula del hexágono a esa burbuja, con un tope de 8 por refresco. Hay fondo de estrellas y arco giratorio. «✨ Probar efecto» lanza una partícula a cada estado de la primera cuenta.
+  - **Tarjetas y lista:** arriba, tarjetas de totales por estado. A la derecha, «Movimientos»: últimos hechos del día con su hora real (venta, despachado por tu equipo, en camino, entregado), con cuenta y número de pedido de ML. Nada del comprador.
+  - **Datos, sin migración:** burbujas = estado actual de `despachos_ml` (pedidos de los últimos 30 días, sin cancelados) clasificado por status/substatus de ML. Ventas = misma definición que el resto de En vivo (`ventasMlSql`). Movimientos = ventas + `despachado_ts` + `pedido_eventos` (despacho/entrega). `leerConstelacionAction` pide `ventas.consultar` y solo se llama con la vista abierta.
+  - **Alcance:** solo Mercado Libre por ahora; Falabella necesitará guardar su historial de estados (migración aparte).
+  - **Diseño propio** con tokens existentes, tema claro y oscuro; sin animación con «reducir movimiento».
+  - Guía de Inicio y Política de Cookies (preferencia de vista) actualizadas.
+  - **Pruebas:** reglas puras (`lib/en-vivo/constelacion.test.ts`) y consultas contra Postgres real con aislamiento entre empresas (`lib/en-vivo/constelacion-base.test.ts`).
+  - **Para revertir:** quitar `<Constelacion>` y el selector de `EnVivo.tsx`; el mapa no cambió.
+
+### feat-en-vivo-constelacion-falabella
+
+- **feat-en-vivo-constelacion-falabella** — **Constelación de En vivo con Falabella** (migraciones 0071 y 0072).
+  - **Dibujo:** cada cuenta de Falabella es un hexágono, con borde verde y la etiqueta del marketplace, junto a las de Mercado Libre. Siguen siendo máximo 4 cuentas en total.
+  - **Burbujas:** estado actual de `pedidos_falabella` (órdenes de los últimos 30 días). `pending`→Por preparar, `ready_to_ship`→Listo, `shipped`→En camino, `returned`→Novedad, `delivered`→Entregado solo si fue hoy. `failed` y `canceled` no se dibujan.
+  - **Ventas:** `ventasFalabellaSql`, la misma definición que el resto de En vivo.
+  - **Historial nuevo:** tabla `pedidos_falabella_eventos` (estado, estado anterior, hora). `importarPedidos` anota cada cambio de estado que detecta al sincronizar; una orden nueva solo deja evento si ya llegó más allá de `pending`. `ts` es cuándo lo vio Zilonix, así que llega en tandas, cada vez que corre la sincronización. Solo estados y hora, nada del comprador.
+  - **Movimientos:** suman ventas de Falabella y sus cambios (Listo para despachar, En camino, Entregado, Novedad) con el número de orden que ve el comprador.
+  - **Migraciones:**
+    - **0071:** `UNIQUE (empresa_id, id)` en `pedidos_falabella`, destino de la FK compuesta. Va en su propia migración porque drizzle-kit ponía la FK antes que la restricción.
+    - **0072:** tabla nueva con FK compuesta `(empresa_id, pedido_falabella_id)` en cascada e índice `(empresa_id, ts)`.
+    - `db/rls-setup.sql`: permisos de `app_user`, RLS forzado y política de aislamiento.
+    - Solo agregan, no borran ni renombran.
+    - **Staging:** el deploy las aplica solas. **Producción:** las aplica Mateo en el release, junto con `db/rls-setup.sql`.
+  - **Pruebas:**
+    - Aislamiento de la tabla nueva y rechazo de la FK cruzada (`db/rls-falabella.test.ts`).
+    - Anotación de cambios (`lib/falabella/pedidos.test.ts`).
+    - Constelación con ML y Falabella contra Postgres real (`lib/en-vivo/constelacion-base.test.ts`).
+    - Reglas puras.
+  - Guía de Inicio actualizada.
+
+### feat-en-vivo-zix
+
+- **feat-en-vivo-zix** — **ZIX, la mascota de Zilonix, en el centro de la Constelación** (Inicio «En vivo»).
+  - **Imagen:** busto de ZIX en un círculo, en el lugar del núcleo «Zilonix», con aro azul. Es `public/marca/zix-busto.webp`, 320×320, ~24 KB, recortado de la lámina de la mascota que trajo el usuario.
+  - **Movimiento:** flota sin parar (sube y baja con un leve giro). Cuando salen partículas, da dos saltos y el aro se pone verde. Solo usa `transform`, así que no pesa en un TV, y queda quieto con «reducir movimiento».
+  - Debajo sigue el total de movimientos de hoy. Guía de Inicio actualizada. Sin migración.
+
+### fix-constelacion-etiquetas
+
+- **fix-constelacion-etiquetas** — **Constelación: textos más limpios.** «MERCADO LIBRE» o «FALABELLA» dentro del hexágono se veía apretado y se quitó: adentro quedan solo las iniciales y el número. El marketplace se distingue por el color del borde (azul ML, verde Falabella), con una leyenda pequeña debajo del dibujo que muestra solo los marketplaces presentes. El nombre de la cuenta pasa al lado del núcleo, donde no hay burbujas, porque debajo chocaba con «Preparar». Sin migración.
+
+### fix-constelacion-nombre-centrado
+
+- **fix-constelacion-nombre-centrado** — **Constelación: el nombre de la cuenta va centrado bajo el hexágono** (pedido del usuario; antes iba corrido hacia el núcleo). Va más pegado para no rozar la burbuja «Preparar», y lleva un contorno del color del fondo para que se lea aunque pase el arco giratorio. Las cuentas de abajo lo siguen llevando encima. Sin migración.
+
+### feat-portada-actualizada
+
+- **feat-portada-actualizada** — **Portada pública (`/`) al día con lo que ya hace Zilonix; precios pendientes.**
+  - Módulos: de 9 a 14 tarjetas con lo construido: Ventas en vivo (mapa, meta, Modo TV, aviso al celular), Pedidos y Despachos con Falabella, Productos y SKU (carga masiva Excel), Inventario y bodegas (trazabilidad, averiados, convenios), Investigación (también por foto), Publicar con IA (ML y Falabella), Optimización, Promociones, Publicidad (ganancia por producto), Finanzas (inventario valorizado, por pagar), Preguntas y posventa (sugerencias de IA, devoluciones), Tu propia IA y Equipo y roles.
+  - Hero, «Cómo funciona», problema y llamado final mencionan Mercado Libre **y Falabella**.
+  - **Precios: pendientes.** La sección Planes ya no muestra Emprendedor/Pro/Elite ni montos en USD: muestra «Precios muy pronto», qué incluye el acceso y botones «Pregunta por WhatsApp» / «Crear mi cuenta». Cuando se definan los precios se vuelve a agregar la lista en `components/portada/datos.ts`.
+  - FAQ: quitada «¿En qué moneda se cobra?»; nuevas «¿Cuánto cuesta?», «¿Con qué marketplaces funciona?», «¿Necesito pagar una IA aparte?» y «¿Puedo trabajar con mi equipo?»; países: hoy Colombia.
+  - La garantía de 14 días se mantiene. Sin migración.
+
+### feat-portada-mapa-en-vivo
+
+- **feat-portada-mapa-en-vivo** — **Portada: mapa «En vivo» con ventas de ejemplo cayendo sin parar.** Sección nueva debajo del hero («Mira tus ventas caer en el mapa, en vivo») con el mismo mapa, estela y destello del panel (`components/en-vivo/MapaVentas`). Cada 2,6 s cae una venta ficticia en un departamento, el círculo crece y suben el monto y los pedidos; al pasar de $14 millones vuelve al inicio. La tarjeta dice «Datos de ejemplo»: nunca se muestran ventas reales en la página pública. Se detiene con la pestaña oculta y no anima con «reducir movimiento». Sin migración.
+
+### feat-legal-terminos-cookies
+
+- **feat-legal-terminos-cookies** — **Términos y Condiciones y Política de Cookies con texto real** (antes decían «En preparación», aunque el registro ya pedía aceptar los Términos).
+  - `/terminos` (v1.0, 1-dic-2026, `lib/legal/terminos-texto.ts`): 20 secciones bajo ley colombiana. Servicio, cuenta y equipo, conexión con Marketplaces (ML, Falabella), IA con llave propia (solo sugiere; nada se publica sin confirmación), planes y pagos **sin precios** (pendientes), garantía de 14 días, renovación y cancelación sin permanencia, 30 días para exportar, uso aceptable. La **sección 12** es el rol de Encargado y el contrato de transmisión, a la que remite la Política de privacidad. También propiedad intelectual, límite de responsabilidad (lo pagado en 12 meses) y jueces de Medellín.
+  - `/cookies` (v1.0, `lib/legal/cookies-texto.ts`): solo cookies necesarias, sacadas del código real (sesión de Clerk, `empresa_actual`, `bodega_actual`, cookies OAuth de 10 min, `ml_transferencia_pendiente`, `zx_superadmin`) y preferencias en el almacenamiento local. Sin publicidad ni analítica de terceros.
+  - `components/portada/DocumentoLegal.tsx` es la plantilla común de Privacidad, Términos y Cookies, con enlaces entre las tres. Se borró `PaginaLegal.tsx` y el CSS de `/privacidad` se movió a `DocumentoLegal.module.css`.
+  - `VERSION_TERMINOS` pasa a `2026-12-01`: las aceptaciones nuevas quedan registradas contra el texto real.
+  - **Pendiente:** revisión por un abogado antes de producción. Sin migración.
+
+### fix-inicio-tv-monto-cortado
+
+- **fix-inicio-tv-monto-cortado** — Inicio «En vivo», Modo TV: el monto de «Vendido hoy» salía cortado en un TV («$ 1.450.23…») porque su tamaño se calculaba con el ancho de la pantalla entera y, desde que el mapa ocupa la mitad derecha (#803), la columna es media pantalla. Ahora se mide contra su propia columna (unidades de contenedor `cqi`) y nunca parte la línea. Solo CSS, sin migración.
+
+### fix-ia-probar-motivo
+
+- **fix-ia-probar-motivo** — **Conectar IA: «Probar conexión» dice el motivo cuando falta cuota o el proveedor falla.** Mateo probó Gemini con `gemini-3.8-flash` y salía «No se pudo probar la conexión» sin pista; con `gemini-3.5-flash-lite` y la misma llave funcionó (la cuenta no tenía cuota para ese modelo). Antes un 429/402 o un 5xx del proveedor caían en el mensaje genérico. Ahora:
+  - 402/429 → «Tu cuenta no tiene cuota o saldo para este modelo: activa la facturación en el proveedor o elige otro modelo.»
+  - 5xx → «El proveedor está saturado o con fallas: intenta de nuevo en unos minutos.»
+  - Cada prueba fallida deja en el log `[ia] Probar conexión falló: proveedor=… modelo=… estado=…` (nunca la llave).
+  - Guía de Conectar IA: consejo nuevo sobre la cuota. Sin migración.
+
 ## v0.5.2 — 2026-11-30
 
 Solo el arreglo de «ventas de hoy» (#807, Refs #804) y quitar «Últimas ventas» de En vivo (#811), con el sí de Mateo (30 nov). Sin migraciones.
