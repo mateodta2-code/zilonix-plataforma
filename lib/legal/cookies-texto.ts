@@ -35,6 +35,7 @@ El Servicio guarda en el almacenamiento local de tu navegador algunas preferenci
 | Menú lateral contraído o expandido | Recordar cómo dejaste el menú |
 | Guía de inicio vista u oculta, avisos cerrados | No volver a mostrarte lo que ya cerraste |
 | Celebración de la meta del día ya mostrada | Que un TV encendido no repita la celebración |
+| Vista elegida en «En vivo» (mapa o constelación) | Abrir el bloque como lo dejaste |
 | Búsquedas recientes de Investigación y accionables descartados en Optimización | Retomar tu trabajo donde lo dejaste |
 Si activas los **avisos de venta nueva**, tu navegador guarda además el permiso de notificaciones y una suscripción de avisos, que se registra en tu cuenta para poder enviarte el aviso. Puedes desactivarlos desde el Servicio o desde la configuración del navegador.
 La **extensión de Chrome** de Zilonix Seller, si la instalas, usa su propio almacenamiento, descrito en la Política de privacidad.
