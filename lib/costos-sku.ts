@@ -283,9 +283,9 @@ function confirmacionCoincide(escrito: string | null | undefined, sku: string): 
   }
 }
 
-// Comparación normalizada: filas viejas de pedido_items o skus pueden
+// Comparación normalizada: skus.codigo y los SKU de Falabella pueden
 // traer espacios o minúsculas (" ful-1"), igual que en alertasMaestra.
-function enLista(columna: SQL | typeof pedidoItems.skuCodigo | typeof skus.codigo | typeof publicacionesFalabella.sku, codigos: string[]): SQL {
+function enLista(columna: SQL | typeof skus.codigo | typeof publicacionesFalabella.sku, codigos: string[]): SQL {
   return sql`upper(btrim(${columna})) in (${sql.join(
     codigos.map((c) => sql`${c}`),
     sql`, `
@@ -312,10 +312,12 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
   // Mismo parser que el costeo: solo BASEX2/BASEX3 apuntan a esta base.
   const combos = [`${sku}X2`, `${sku}X3`].filter((c) => parsearComboSku(c)?.base === sku);
 
+  // pedido_items.sku_codigo ya viene normalizado (CHECK
+  // pedido_items_sku_normalizado): comparación directa, usa el índice.
   const ventasMl = await tx
-    .selectDistinct({ sku: sql<string>`upper(btrim(${pedidoItems.skuCodigo}))` })
+    .selectDistinct({ sku: pedidoItems.skuCodigo })
     .from(pedidoItems)
-    .where(and(eq(pedidoItems.empresaId, empresaId), enLista(pedidoItems.skuCodigo, [...propios, ...combos])));
+    .where(and(eq(pedidoItems.empresaId, empresaId), inArray(pedidoItems.skuCodigo, [...propios, ...combos])));
   const publicacionMl = await tx
     .select({ id: publicaciones.id })
     .from(publicaciones)
@@ -335,7 +337,7 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
         .where(and(eq(costosSku.empresaId, empresaId), inArray(costosSku.skuCodigo, combos)))
     : [];
 
-  const codigosVentaMl = new Set(ventasMl.map((v) => v.sku));
+  const codigosVentaMl = new Set(ventasMl.map((v) => v.sku ?? ""));
   return {
     ventas: propios.some((c) => codigosVentaMl.has(c)),
     publicacionMl: publicacionMl.length > 0,

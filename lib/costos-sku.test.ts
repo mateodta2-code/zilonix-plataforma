@@ -74,14 +74,14 @@ describe("eliminarCostoSku", () => {
 
   it("bloquea si tiene ventas, y la venta no cambia", async () => {
     const { empresaAId, usuarioAId } = await empresaConSku("VEND-1");
-    await ventaConSku(empresaAId, " vend-1");
+    await ventaConSku(empresaAId, "VEND-1");
 
     await expect(eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "VEND-1", codigoConfirmacion: "VEND-1" })).rejects.toThrow(
       "No se puede eliminar: tiene ventas. Las ventas ya registradas no cambian."
     );
     expect(await leerCostoSku(empresaAId, "VEND-1")).not.toBeNull();
     const lineas = await dbComoEmpresa(empresaAId, (tx) => tx.select().from(pedidoItems).where(eq(pedidoItems.empresaId, empresaAId)));
-    expect(lineas.map((l) => l.skuCodigo)).toEqual([" vend-1"]);
+    expect(lineas.map((l) => l.skuCodigo)).toEqual(["VEND-1"]);
   });
 
   it("bloquea si tiene publicación en Mercado Libre (por el código del catálogo)", async () => {
