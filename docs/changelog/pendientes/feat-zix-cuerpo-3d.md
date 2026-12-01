@@ -1,0 +1,8 @@
+- **feat-zix-cuerpo-3d** — **ZIX de cuerpo completo y sin círculo en la Constelación, con efecto 3D.**
+  - **Imagen:** `public/marca/zix-cuerpo.webp`, 283×480, ~42 KB, fondo transparente. Es la pose de cuerpo completo de la lámina de la mascota, con el fondo quitado con rembg (`isnet-general-use`) y el interior de la silueta vuelto opaco. Se borraron el video (`zix-loop.*`) y el póster.
+  - **Plataforma:** ZIX está de pie sobre una plataforma holográfica (elipse con brillo y aro punteado que gira) y debajo lleva su sombra.
+  - **Efecto 3D, solo CSS:** flota, se balancea con perspectiva (`rotateY` ±12°) y un brillo le recorre el cuerpo, recortado a su silueta. La sombra crece y se encoge al ritmo.
+  - **Salto:** solo cuando suben las ventas de hoy, o con «Probar efecto». Son tres saltos con squash y stretch y un giro; la sombra se achica, la plataforma se pone verde y aparece «¡Venta! 🎉».
+  - **Tamaño:** más chico con 3 o 4 cuentas, para no tapar la cuenta de arriba.
+  - **Reducir movimiento:** queda quieto.
+  - Guía de Inicio actualizada. Sin migración.

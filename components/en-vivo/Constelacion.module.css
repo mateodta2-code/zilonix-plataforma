@@ -131,43 +131,154 @@
   }
 }
 
-/* ZIX, la mascota (2-dic-2026): el video ya lo mueve; el salto feliz es
-   solo con ventas nuevas. Solo transform (barato para el TV). */
-.zix {
-  transform-box: fill-box;
-  transform-origin: center bottom;
+/* ZIX de cuerpo completo (2-dic-2026), efecto 3D con CSS: flota, se
+   balancea con perspectiva (rotateY), un brillo le recorre el cuerpo y la
+   sombra acompaña. Salta (squash y stretch) solo con ventas nuevas. Solo
+   transform/opacity: barato para el TV. */
+.zixLienzo {
+  overflow: visible;
+}
+
+.zixEscena {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  perspective: 700px;
+}
+
+.zixCuerpo {
+  position: relative;
+  height: calc(100% - 44px);
+  margin-bottom: 4px;
+  transform-origin: 50% 100%;
+  transform-style: preserve-3d;
+  animation: zixFlota 4s ease-in-out infinite;
+}
+
+.zixImagen {
+  display: block;
+  height: 100%;
+  width: auto;
+  user-select: none;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 55%, transparent));
+}
+
+/* Brillo que cruza el cuerpo, recortado a la silueta de ZIX. */
+.zixBrillo {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%) no-repeat;
+  background-size: 250% 100%;
+  -webkit-mask: url("/marca/zix-cuerpo.webp") center / contain no-repeat;
+  mask: url("/marca/zix-cuerpo.webp") center / contain no-repeat;
+  mix-blend-mode: soft-light;
+  animation: zixBrillo 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes zixFlota {
+  0%,
+  100% {
+    transform: translateY(0) rotateY(-12deg) rotateZ(-1deg);
+  }
+  50% {
+    transform: translateY(-8px) rotateY(12deg) rotateZ(1deg);
+  }
+}
+
+@keyframes zixBrillo {
+  0%,
+  55% {
+    background-position: 130% 0;
+  }
+  100% {
+    background-position: -40% 0;
+  }
 }
 
 .zixSalta {
-  animation: salta 0.55s cubic-bezier(0.3, 1.6, 0.5, 1) 3;
+  animation: zixSalta 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 3;
 }
 
-@keyframes salta {
+@keyframes zixSalta {
   0%,
   100% {
-    transform: translateY(0) scale(1, 1);
+    transform: translateY(0) scale(1, 1) rotateY(0);
   }
-  15% {
-    transform: translateY(0) scale(1.06, 0.94);
+  12% {
+    transform: translateY(0) scale(1.08, 0.9) rotateY(0);
   }
   50% {
-    transform: translateY(-22px) scale(0.97, 1.05);
+    transform: translateY(-34px) scale(0.95, 1.07) rotateY(20deg);
+  }
+  80% {
+    transform: translateY(0) scale(1.04, 0.95) rotateY(0);
   }
 }
 
-.zixMarco {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--superficie-2-zona-oscura);
+.zixQuieto {
+  animation: none;
 }
 
-.zixMedio {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.zixSombra {
+  fill: #000;
+  opacity: 0.45;
+  filter: blur(3px);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: zixSombra 4s ease-in-out infinite;
+}
+
+@keyframes zixSombra {
+  50% {
+    transform: scale(0.85);
+    opacity: 0.3;
+  }
+}
+
+.zixSombraSalta {
+  animation: zixSombraSalta 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 3;
+}
+
+@keyframes zixSombraSalta {
+  50% {
+    transform: scale(0.55);
+    opacity: 0.18;
+  }
+}
+
+/* Plataforma holográfica bajo los pies. */
+.plataforma {
+  fill: color-mix(in srgb, var(--acento-zona-oscura) 22%, transparent);
+  stroke: var(--acento-fuerte-zona-oscura);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 80%, transparent));
+  transition: fill 0.3s, stroke 0.3s;
+}
+
+.plataformaFeliz {
+  fill: color-mix(in srgb, var(--kpi-exito-texto) 28%, transparent);
+  stroke: var(--kpi-exito-texto);
+  filter: drop-shadow(0 0 16px var(--kpi-exito-texto));
+}
+
+.plataformaAro {
+  fill: none;
+  stroke: var(--acento-zona-oscura);
+  stroke-width: 1;
+  stroke-dasharray: 6 8;
+  opacity: 0.7;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: aroPlataforma 8s linear infinite;
+}
+
+@keyframes aroPlataforma {
+  to {
+    stroke-dashoffset: -140;
+  }
 }
 
 .zixGlobo {
@@ -198,17 +309,7 @@
   }
 }
 
-.zixAro {
-  fill: var(--superficie-2-zona-oscura);
-  stroke: var(--acento-fuerte-zona-oscura);
-  stroke-width: 2.5;
-  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 80%, transparent));
-}
 
-.zixSalta .zixAro {
-  stroke: var(--kpi-exito-texto);
-  filter: drop-shadow(0 0 16px var(--kpi-exito-texto));
-}
 
 .nucleoTotal {
   text-anchor: middle;
@@ -491,7 +592,12 @@
 @media (prefers-reduced-motion: reduce) {
   .estrella,
   .halo,
+  .zixCuerpo,
+  .zixBrillo,
   .zixSalta,
+  .zixSombra,
+  .zixSombraSalta,
+  .plataformaAro,
   .zixGlobo,
   .arcoGiratorio,
   .burbujaLlega polygon {
