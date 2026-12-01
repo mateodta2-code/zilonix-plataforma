@@ -16,24 +16,14 @@ import {
 } from "@/lib/inventario/trazabilidad";
 import { Boton, BotonLink, clasesBoton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
-import { Chip, type EstadoChip } from "@/components/marco/Chip";
+import { Chip } from "@/components/marco/Chip";
+import { ETIQUETA_ORIGEN, ETIQUETA_TIPO } from "@/lib/inventario/exportar-kardex";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import styles from "../inventario.module.css";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
-
-const ETIQUETA_TIPO: Record<string, { texto: string; estado: EstadoChip }> = {
-  entrada: { texto: "Entrada", estado: "exito" },
-  salida: { texto: "Salida", estado: "peligro" },
-  ajuste: { texto: "Ajuste", estado: "aviso" },
-  traslado: { texto: "Traslado", estado: "neutro" },
-  reserva: { texto: "Reserva", estado: "aviso" },
-  liberacion: { texto: "Liberación", estado: "neutro" },
-  confirmacion: { texto: "Confirmación", estado: "peligro" },
-};
-const ETIQUETA_ORIGEN: Record<string, string> = { manual: "Manual", recepcion: "Recepción", pedido_ml: "Pedido ML", traslado: "Traslado", devolucion: "Devolución" };
 
 function conSigno(n: number): string {
   return n > 0 ? `+${n}` : String(n);
