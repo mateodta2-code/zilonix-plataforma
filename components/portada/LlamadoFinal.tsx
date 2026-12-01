@@ -7,7 +7,7 @@ export default function LlamadoFinal() {
     <section className={propio.seccion}>
       <div className={styles.contenedorAngosto} style={{ textAlign: "center" }}>
         <h2 className={styles.titulo}>Empieza a vender con control, no con Excel</h2>
-        <p className={propio.texto}>Crea tu cuenta y conecta tu primera tienda de Mercado Libre en minutos.</p>
+        <p className={propio.texto}>Crea tu cuenta y conecta tus tiendas de Mercado Libre y Falabella en minutos.</p>
         <Link href="/empezar" className={`${styles.botonPrimario} ${propio.boton}`}>
           Empezar
         </Link>
