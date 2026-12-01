@@ -61,8 +61,9 @@ export async function listarSkus(empresaId: string) {
 // de Inicio, /panel/sku/sin-vincular y alertasMaestra. Una publicación
 // está vinculada si:
 // - tiene sku_id (enlazada al inventario propio, como siempre), O
-// - no tiene variaciones y su sku_ml (el SKU que tiene en Mercado Libre)
-//   existe en la maestra (costos_sku) de la misma empresa, O
+// - su sku_ml (el SKU del ítem en Mercado Libre) existe en la maestra
+//   (costos_sku) de la misma empresa, tenga o no variaciones — aunque las
+//   variaciones no traigan SKU propio (decisión de Sharel, 1-dic-2026), O
 // - tiene variaciones y TODAS traen SKU y cada uno existe en la maestra.
 // «Existe» incluye el combo X2/X3 de parsearComboSku (BASEX2 cuenta si
 // está BASEX2 o BASE). No exige costo cargado (eso es la alerta «sin
@@ -88,7 +89,7 @@ function tieneVariacionesSql(): SQL {
 // es un exists o un "is not null" explícito, así el NOT de abajo es seguro.
 export function vinculadaPorMaestraSql(empresaId: string): SQL {
   return sql`(
-    (not ${tieneVariacionesSql()} and ${publicaciones.skuMl} is not null and ${skuEnMaestraSql(empresaId, sql`${publicaciones.skuMl}`)})
+    (${publicaciones.skuMl} is not null and ${skuEnMaestraSql(empresaId, sql`${publicaciones.skuMl}`)})
     or (${tieneVariacionesSql()} and not exists (
       select 1 from publicaciones_variaciones pv
       where pv.empresa_id = ${publicaciones.empresaId} and pv.publicacion_id = ${publicaciones.id}
@@ -136,6 +137,9 @@ export function motivoSinVincular(d: DatosMotivoSinVincular): string {
     return d.skuMl ? `SKU ${d.skuMl} no está en la maestra` : "Sin SKU en Mercado Libre";
   }
   if (d.variacionesSinSku > 0) {
+    const sinSku = d.variacionesSinSku === 1 ? "1 variación sin SKU en ML" : `${d.variacionesSinSku} variaciones sin SKU en ML`;
+    // Con variaciones, el SKU del ítem también vincula: si existe, tampoco está en la maestra.
+    if (d.skuMl) return `SKU ${d.skuMl} no está en la maestra y ${sinSku}`;
     return d.variacionesSinSku === 1 ? "1 variación sin SKU en ML" : `${d.variacionesSinSku} variaciones sin SKU en ML`;
   }
   if (d.variacionFueraId && d.variacionFueraSku) {

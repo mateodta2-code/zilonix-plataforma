@@ -3,8 +3,10 @@
 // y publicaciones_variaciones. Mismo patrón que rellenarImagenesPedidos:
 //
 // - Por cuenta ML y por empresa (dbComoEmpresa, empresa_id explícito).
-// - Tope por corrida; primero las nunca leídas y luego las más viejas, así
-//   corridas sucesivas recorren todo el catálogo.
+// - Tope por corrida. Orden: primero las nunca intentadas (sin fecha y sin
+//   error), después las que tienen error o se leyeron hace más tiempo,
+//   desempate por id. Así una publicación con error permanente no ocupa
+//   siempre el tope y corridas sucesivas recorren todo el catálogo.
 // - Lotes de 20 por GET /items?ids=… (lib/ml/sku-publicacion.ts), cada
 //   lote se guarda antes de pedir el siguiente: un corte no pierde lo hecho.
 // - Idempotente: volver a leer reemplaza con el mismo dato.
@@ -21,13 +23,22 @@ import {
   type Esperar,
   guardarErrorSkuPublicacion,
   guardarSkuPublicacion,
+  contarSkuSinLeer,
   leerSkusPublicacionesMl,
   TAMANO_LOTE_ITEMS_SKU,
 } from "@/lib/ml/sku-publicacion";
 
 export const TOPE_PUBLICACIONES_POR_CORRIDA = 500;
 
-export type ResultadoActualizarSku = { revisadas: number; actualizadas: number; conError: number; cortada: "429" | "401" | null };
+export type ResultadoActualizarSku = {
+  revisadas: number;
+  actualizadas: number;
+  conError: number;
+  cortada: "429" | "401" | null;
+  // Publicaciones de cuentas activas que siguen sin SKU leído (solo lo
+  // llena actualizarSkuPublicacionesEmpresa; 0 en la de una cuenta).
+  pendientes: number;
+};
 
 export async function actualizarSkuPublicacionesMl(
   empresaId: string,
@@ -35,14 +46,18 @@ export async function actualizarSkuPublicacionesMl(
   opciones: { tope?: number; esperar?: Esperar; token?: string } = {}
 ): Promise<ResultadoActualizarSku> {
   const tope = opciones.tope ?? TOPE_PUBLICACIONES_POR_CORRIDA;
-  const resultado: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null };
+  const resultado: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0 };
 
   const filas = await dbComoEmpresa(empresaId, (tx) =>
     tx
       .select({ id: publicaciones.id, externo: publicaciones.publicacionIdExterno })
       .from(publicaciones)
       .where(and(eq(publicaciones.empresaId, empresaId), eq(publicaciones.cuentaMlId, cuentaMlId)))
-      .orderBy(sql`${publicaciones.skuMlSincronizadoTs} asc nulls first`, asc(publicaciones.id))
+      .orderBy(
+        sql`case when ${publicaciones.skuMlSincronizadoTs} is null and ${publicaciones.ultimoErrorSkuMl} is null then 0 else 1 end`,
+        sql`${publicaciones.skuMlSincronizadoTs} asc nulls first`,
+        asc(publicaciones.id)
+      )
       .limit(tope)
   );
   if (filas.length === 0) return resultado;
@@ -91,7 +106,7 @@ export async function actualizarSkuPublicacionesEmpresa(empresaId: string, opcio
       .from(cuentasMl)
       .where(and(eq(cuentasMl.empresaId, empresaId), isNull(cuentasMl.desconectadaTs)))
   );
-  const total: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null };
+  const total: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0 };
   for (const cuenta of cuentas) {
     let r: ResultadoActualizarSku;
     try {
@@ -108,5 +123,6 @@ export async function actualizarSkuPublicacionesEmpresa(empresaId: string, opcio
     if (r.cortada) total.cortada = r.cortada;
     if (r.cortada === "429") break;
   }
+  total.pendientes = await contarSkuSinLeer(empresaId);
   return total;
 }

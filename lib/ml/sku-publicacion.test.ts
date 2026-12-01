@@ -126,10 +126,14 @@ describe("leerSkusPublicacionesMl (issue #128)", () => {
 });
 
 describe("mensajeActualizarSku", () => {
-  it("ok, corte por 401/429 y lecturas fallidas", () => {
-    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 3, conError: 0, cortada: null }).clave).toBe("ok");
-    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 1, conError: 2, cortada: "401" }).texto).toContain("reconectarse");
-    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 1, conError: 2, cortada: "429" }).texto).toContain("esperar");
-    expect(mensajeActualizarSku({ revisadas: 0, actualizadas: 0, conError: 0, cortada: null }).texto).toContain("No hay publicaciones");
+  it("ok, quedan N, corte por 401/429 y lecturas fallidas", () => {
+    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 3, conError: 0, cortada: null, pendientes: 0 })).toEqual({ clave: "ok", texto: "SKU leído en 3 de 3." });
+    expect(mensajeActualizarSku({ revisadas: 500, actualizadas: 498, conError: 2, cortada: null, pendientes: 1200 }).texto).toBe(
+      "SKU leído en 498 de 500. Quedan 1200: vuelve a pulsar para seguir."
+    );
+    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 1, conError: 2, cortada: "401", pendientes: 2 }).texto).toContain("reconectarse");
+    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 1, conError: 2, cortada: "429", pendientes: 2 }).clave).toBe("error");
+    expect(mensajeActualizarSku({ revisadas: 3, actualizadas: 1, conError: 2, cortada: null, pendientes: 0 }).texto).toContain("2 no se pudieron leer");
+    expect(mensajeActualizarSku({ revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0 }).texto).toContain("No hay publicaciones");
   });
 });

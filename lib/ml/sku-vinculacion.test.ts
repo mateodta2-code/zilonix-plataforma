@@ -83,8 +83,11 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
     await crearPublicacion(a, cuentaA, "variaciones ok", { variaciones: ["ROJO", "AZUL"] });
     await crearPublicacion(a, cuentaA, "variacion sin sku", { variaciones: ["ROJO", null] });
     await crearPublicacion(a, cuentaA, "variacion fuera", { skuMl: null, variaciones: ["ROJO", "VERDE"] });
-    // sku_ml en la maestra pero una variación fuera: manda la de variaciones.
-    await crearPublicacion(a, cuentaA, "padre ok variacion fuera", { skuMl: "BASE", variaciones: ["BASE", "VERDE"] });
+    // Decisión de Sharel (1-dic): el SKU del ítem en la maestra vincula
+    // aunque las variaciones no traigan SKU propio (también por combo).
+    await crearPublicacion(a, cuentaA, "padre en maestra, variaciones sin sku", { skuMl: "BASE", variaciones: [null, null] });
+    await crearPublicacion(a, cuentaA, "padre combo X3, variaciones sin sku", { skuMl: "BASEX3", variaciones: [null] });
+    await crearPublicacion(a, cuentaA, "padre fuera, variaciones sin sku", { skuMl: "OTRO", variaciones: [null] });
 
     // Empresa B: misma forma, sin maestra. Nada de A cuenta para B.
     const cuentaB = await cuenta(c.empresaBId);
@@ -93,8 +96,9 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
 
   it("vinculadas: sku_id, sku_ml en la maestra, combo X2 por la base y variaciones todas en la maestra", async () => {
     const sinVincular = new Set((await listarPublicacionesSinSku(c.empresaAId)).map((p) => p.id));
-    for (const nombre of ["con sku_id", "sku_ml en maestra", "combo X2", "variaciones ok"]) expect(sinVincular.has(ids[nombre]), nombre).toBe(false);
-    for (const nombre of ["combo X4 no es combo", "sin sku_ml", "fuera de maestra", "variacion sin sku", "variacion fuera", "padre ok variacion fuera"]) {
+    for (const nombre of ["con sku_id", "sku_ml en maestra", "combo X2", "variaciones ok", "padre en maestra, variaciones sin sku", "padre combo X3, variaciones sin sku"])
+      expect(sinVincular.has(ids[nombre]), nombre).toBe(false);
+    for (const nombre of ["combo X4 no es combo", "sin sku_ml", "fuera de maestra", "variacion sin sku", "variacion fuera", "padre fuera, variaciones sin sku"]) {
       expect(sinVincular.has(ids[nombre]), nombre).toBe(true);
     }
   });
@@ -119,6 +123,7 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
     expect(motivo("fuera de maestra")).toBe("SKU NO-ESTA no está en la maestra");
     expect(motivo("variacion sin sku")).toBe("1 variación sin SKU en ML");
     expect(motivo("variacion fuera")).toBe("Variación 1001: SKU VERDE no está en la maestra");
+    expect(motivo("padre fuera, variaciones sin sku")).toBe("SKU OTRO no está en la maestra y 1 variación sin SKU en ML");
   });
 
   it("empresa B no ve las de A ni usa la maestra de A", async () => {
@@ -128,8 +133,8 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
   });
 
   it("el aviso «en la maestra pero no enlazadas al inventario» no entra al KPI", async () => {
-    // A tiene un SKU vigente: sku_ml en maestra, combo X2 y variaciones ok.
-    expect(await contarEnMaestraSinInventario(c.empresaAId)).toBe(3);
+    // A tiene un SKU vigente: sku_ml en maestra, combo X2, variaciones ok y los dos padres en maestra.
+    expect(await contarEnMaestraSinInventario(c.empresaAId)).toBe(5);
     // B no tiene inventario: el aviso no aplica.
     expect(await contarEnMaestraSinInventario(c.empresaBId)).toBe(0);
     expect(await contarPublicacionesSinSku(c.empresaAId)).toBe(6);

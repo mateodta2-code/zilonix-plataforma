@@ -162,7 +162,7 @@
 
 /* Issue #128 — tarjeta con href: misma tarjeta, sin subrayado, con foco visible. */
 .enlace {
-  display: block;
+  /* Sin display propio: hereda el flex/gap de .tarjeta (mismo peso, va después). */
   color: inherit;
   text-decoration: none;
 }

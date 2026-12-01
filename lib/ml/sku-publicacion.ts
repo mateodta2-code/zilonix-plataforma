@@ -14,9 +14,9 @@
 //   sincronización de stock (lib/trabajos/sincronizarStockMl.ts), y eso
 //   lo decide una persona en /panel/sku/sin-vincular.
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { publicaciones, publicacionesVariaciones } from "@/db/schema";
+import { cuentasMl, publicaciones, publicacionesVariaciones } from "@/db/schema";
 import {
   LimiteMercadoLibreError,
   MlNoAutorizadoError,
@@ -126,7 +126,10 @@ async function leerConReintento<T>(ruta: string, token: string, query: string, e
 // variaciones solo llega así).
 async function leerItem(id: string, token: string, esperar: Esperar): Promise<{ item: ItemSkuMl } | { error: CodigoErrorSkuMl }> {
   try {
-    const resp = await leerConReintento<unknown>(`/items/${id}`, token, `?attributes=${ATRIBUTOS}&include_attributes=all`, esperar);
+    let resp = await leerConReintento<unknown>(`/items/${id}`, token, `?attributes=${ATRIBUTOS}&include_attributes=all`, esperar);
+    // Mismo criterio que el lote: si ML rechaza include_attributes, se
+    // repite sin él (se pierde solo el SELLER_SKU de las variaciones).
+    if (!resp.ok && resp.status === 400) resp = await leerConReintento<unknown>(`/items/${id}`, token, `?attributes=${ATRIBUTOS}`, esperar);
     if (!resp.ok) return { error: "mp_http" };
     const item = itemSkuDesdeCuerpoMl(resp.data);
     return item ? { item } : { error: "mp_http" };
@@ -232,15 +235,34 @@ export async function guardarErrorSkuPublicacion(empresaId: string, publicacionI
   );
 }
 
+// Publicaciones de cuentas ML activas cuyo SKU todavía no se leyó con
+// éxito (sku_ml_sincronizado_ts null). Lo que falta para el botón «Seguir
+// leyendo (quedan N)» de /panel/sku/sin-vincular.
+export async function contarSkuSinLeer(empresaId: string): Promise<number> {
+  const [{ total }] = await dbComoEmpresa(empresaId, (tx) =>
+    tx
+      .select({ total: sql<number>`count(*)`.mapWith(Number) })
+      .from(publicaciones)
+      .innerJoin(cuentasMl, and(eq(cuentasMl.id, publicaciones.cuentaMlId), eq(cuentasMl.empresaId, publicaciones.empresaId)))
+      .where(and(eq(publicaciones.empresaId, empresaId), isNull(publicaciones.skuMlSincronizadoTs), isNull(cuentasMl.desconectadaTs)))
+  );
+  return total;
+}
+
 // Texto para el aviso de /panel/sku/sin-vincular. Función pura.
-export function mensajeActualizarSku(r: { revisadas: number; actualizadas: number; conError: number; cortada: "429" | "401" | null }): {
-  clave: "ok" | "error";
-  texto: string;
-} {
+export function mensajeActualizarSku(r: {
+  revisadas: number;
+  actualizadas: number;
+  conError: number;
+  cortada: "429" | "401" | null;
+  pendientes: number;
+}): { clave: "ok" | "error"; texto: string } {
   if (r.revisadas === 0) return { clave: "ok", texto: "No hay publicaciones de Mercado Libre para revisar." };
-  const base = `SKU leído desde Mercado Libre en ${r.actualizadas} de ${r.revisadas} publicaciones.`;
-  if (r.cortada === "401") return { clave: "error", texto: `${base} Una cuenta de Mercado Libre necesita reconectarse (Conectar ML).` };
-  if (r.cortada === "429") return { clave: "error", texto: `${base} Mercado Libre pidió esperar: vuelve a intentarlo en unos minutos para seguir.` };
-  if (r.conError > 0) return { clave: "error", texto: `${base} ${r.conError} no se pudieron leer; vuelve a intentarlo más tarde.` };
-  return { clave: "ok", texto: base };
+  const partes = [`SKU leído en ${r.actualizadas} de ${r.revisadas}.`];
+  if (r.cortada === "401") partes.push("Una cuenta de Mercado Libre necesita reconectarse (Conectar ML).");
+  if (r.cortada === "429") partes.push("Mercado Libre pidió esperar unos minutos.");
+  if (r.pendientes > 0) partes.push(`Quedan ${r.pendientes}: vuelve a pulsar para seguir.`);
+  const conProblema = r.cortada !== null || (r.conError > 0 && r.pendientes === 0);
+  if (r.conError > 0 && r.pendientes === 0) partes.push(`${r.conError} no se pudieron leer; vuelve a intentarlo más tarde.`);
+  return { clave: conProblema ? "error" : "ok", texto: partes.join(" ") };
 }

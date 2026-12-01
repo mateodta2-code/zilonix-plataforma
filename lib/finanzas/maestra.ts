@@ -141,8 +141,8 @@ export async function alertasMaestra(empresaId: string): Promise<AlertasMaestra>
     }),
     dbComoEmpresa(empresaId, async (tx) => {
       // Issue #128 — además del SKU de inventario (sku_id → skus.codigo),
-      // el SKU que la publicación tiene en ML (sku_ml, si no tiene
-      // variaciones) y el de cada variación: así se ve a un comercio de
+      // el SKU que la publicación tiene en ML (sku_ml) y el de cada
+      // variación: así se ve a un comercio de
       // dropshipping, que no usa sku_id. Mismo «existe en la maestra»
       // (con combo X2/X3) que la regla de vinculación.
       const filas = (await tx.execute(sql`
@@ -156,7 +156,6 @@ export async function alertasMaestra(empresaId: string): Promise<AlertasMaestra>
           select ${publicaciones.skuMl}, ${publicaciones.id}
           from ${publicaciones}
           where ${publicaciones.empresaId} = ${empresaId} and ${publicaciones.skuMl} is not null
-            and not exists (select 1 from publicaciones_variaciones pv where pv.empresa_id = ${publicaciones.empresaId} and pv.publicacion_id = ${publicaciones.id})
           union all
           select pv.sku, pv.publicacion_id
           from publicaciones_variaciones pv

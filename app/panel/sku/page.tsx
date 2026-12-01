@@ -143,12 +143,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         <div className={estilosSku.avisoSinVincular}>
           {enMaestraSinInventario === 1
             ? "1 publicación está en la maestra pero no enlazada al inventario."
-            : `${enMaestraSinInventario} publicaciones están en la maestra pero no enlazadas al inventario.`}{" "}
-          {puedeModificar && (
-            <Link href="/panel/sku/sin-vincular" className={estilosSku.enlaceAviso}>
-              Revisar
-            </Link>
-          )}
+            : `${enMaestraSinInventario} publicaciones están en la maestra pero no enlazadas al inventario.`}
         </div>
       )}
 
@@ -158,7 +153,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
             Importar CSV
           </BotonLink>
           <BotonLink href="/panel/sku/sin-vincular" variante="secundario" chico>
-            Publicaciones sin SKU
+            Publicaciones sin vincular
           </BotonLink>
         </div>
       )}

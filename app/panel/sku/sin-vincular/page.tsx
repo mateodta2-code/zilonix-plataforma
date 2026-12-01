@@ -9,6 +9,7 @@ import { normalizarParametro, normalizarTextoBusqueda } from "@/lib/filtros-list
 import { contarEnMaestraSinInventario, listarPublicacionesSinSkuFiltradas, listarSkus } from "@/lib/ml/sku";
 import { actualizarSkuDesdeMlAction, vincularAction } from "./actions";
 import { AvisosUrl } from "@/components/inventario/Avisos";
+import { contarSkuSinLeer } from "@/lib/ml/sku-publicacion";
 import { Boton, BotonLink, clasesBoton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
@@ -67,10 +68,11 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
     q: normalizarParametro(searchParams.q),
     orden: normalizarParametro(searchParams.orden),
   };
-  const [resultado, skus, enMaestraSinInventario] = await Promise.all([
+  const [resultado, skus, enMaestraSinInventario, skuSinLeer] = await Promise.all([
     listarPublicacionesSinSkuFiltradas(empresa.id, { busqueda: filtros.q, orden: filtros.orden, pagina: normalizarParametro(searchParams.pagina) }),
     listarSkus(empresa.id),
     contarEnMaestraSinInventario(empresa.id),
+    contarSkuSinLeer(empresa.id),
   ]);
 
   const hayFiltrosActivos = Boolean(normalizarTextoBusqueda(filtros.q) || filtros.orden);
@@ -80,12 +82,12 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
   return (
     <>
       <EncabezadoPagina
-        titulo="Publicaciones sin SKU"
+        titulo="Publicaciones sin vincular"
         descripcion="Una publicación queda vinculada si está enlazada a tu inventario o si su SKU de Mercado Libre está en la tabla maestra."
         accion={
           <form action={actualizarSkuDesdeMlAction}>
             <Boton type="submit" variante="secundario">
-              Actualizar SKU desde ML
+              {skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"}
             </Boton>
           </form>
         }
