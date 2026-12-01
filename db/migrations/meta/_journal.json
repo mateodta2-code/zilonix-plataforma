@@ -477,6 +477,55 @@
       "when": 1795936445497,
       "tag": "0067_wild_captain_britain",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795975109970,
+      "tag": "0068_groovy_sinister_six",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796001090045,
+      "tag": "0069_burly_karnak",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1796059409758,
+      "tag": "0070_slow_red_skull",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1796153872435,
+      "tag": "0071_graceful_miss_america",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796153879248,
+      "tag": "0072_magical_blindfold",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796157886572,
+      "tag": "0073_sloppy_dreadnoughts",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796157891037,
+      "tag": "0074_abandoned_hellfire_club",
+      "breakpoints": true
     }
   ]
 }

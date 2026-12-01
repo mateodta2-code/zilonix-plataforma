@@ -6,13 +6,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // pedidos_falabella se prueba aparte contra Postgres real.
 const llamarFalabella = vi.fn();
 const valoresGuardados: Record<string, unknown>[] = [];
+// Filas que el tx falso devuelve al leer lo ya guardado (items previos).
+let filasPrevias: { id: string; items: unknown; estado?: string }[] = [];
 const dbComoEmpresa = vi.fn(async (_empresaId: string, fn: (tx: unknown) => Promise<unknown>) => {
   const tx = {
+    select: () => ({ from: () => ({ where: async () => filasPrevias }) }),
     insert: () => ({
       values: (valores: Record<string, unknown>) => {
         valoresGuardados.push(valores);
         // .returning() (28-nov): importarPedidos pregunta si la fila es nueva (xmax = 0).
-        return { onConflictDoUpdate: () => ({ returning: async () => [{ nueva: false }] }) };
+        return { onConflictDoUpdate: () => ({ returning: async () => [{ nueva: false, id: "pf-1" }] }) };
       },
     }),
   };
@@ -25,7 +28,7 @@ vi.mock("@/lib/falabella/cuentas", () => ({
 }));
 vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: (...args: Parameters<typeof dbComoEmpresa>) => dbComoEmpresa(...args) }));
 
-const { importarPedidos } = await import("./pedidos");
+const { importarPedidos, eventoDeCambio } = await import("./pedidos");
 const { MontoFalabellaInvalidoError } = await import("./montos");
 
 function respuestas(orden: Record<string, unknown>, item: Record<string, unknown>) {
@@ -34,6 +37,7 @@ function respuestas(orden: Record<string, unknown>, item: Record<string, unknown
     // Falabella cuando hay un único resultado).
     if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: orden } };
     if (action === "GetOrderItems") return { OrderItems: { OrderItem: item } };
+    if (action === "GetProducts") return { Products: "" };
     throw new Error(`acción inesperada ${action}`);
   });
 }
@@ -58,16 +62,103 @@ const itemBase = {
 describe("importarPedidos", () => {
   beforeEach(() => {
     valoresGuardados.length = 0;
+    filasPrevias = [];
     llamarFalabella.mockReset();
     dbComoEmpresa.mockClear();
   });
 
+  // Issue #805: GetOrderItems no trae foto; se pide MainImage con una sola
+  // GetProducts por lote de SKU y se guarda dentro del item (sin migración).
+  it("guarda MainImage de GetProducts como ImagenUrl en cada item, con una sola llamada por lote", async () => {
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: [itemBase, { ...itemBase, OrderItemId: "2", Sku: "SKU-2" }] } };
+      if (action === "GetProducts") return { Products: { Product: [{ SellerSku: "SKU-1", MainImage: "https://img.ejemplo/a.jpg" }, { SellerSku: "SKU-2", MainImage: "http://img.ejemplo/b.jpg" }] } };
+      throw new Error(`acción inesperada ${action}`);
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    const productos = llamarFalabella.mock.calls.filter(([a]) => a.action === "GetProducts");
+    expect(productos).toHaveLength(1);
+    expect(JSON.parse(productos[0][0].parametros.SkuSellerList)).toEqual(["SKU-1", "SKU-2"]);
+    const items = valoresGuardados[0].items as { Sku: string; ImagenUrl?: string }[];
+    expect(items.find((i) => i.Sku === "SKU-1")?.ImagenUrl).toBe("https://img.ejemplo/a.jpg");
+    expect(items.find((i) => i.Sku === "SKU-2")?.ImagenUrl).toBeUndefined();
+  });
+
+  it("si GetProducts falla, el pedido se importa igual sin foto", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: itemBase } };
+      throw new Error("falló");
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados).toHaveLength(1);
+    expect((valoresGuardados[0].items as { ImagenUrl?: string }[])[0].ImagenUrl).toBeUndefined();
+  });
+
+  it("resincronizar con GetProducts en error conserva la ImagenUrl ya guardada", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    filasPrevias = [{ id: "777001", items: [{ Sku: "SKU-1", ImagenUrl: "https://img.ejemplo/a.jpg" }] }];
+    llamarFalabella.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === "GetOrders") return { TotalCount: "1", Orders: { Order: ordenBase } };
+      if (action === "GetOrderItems") return { OrderItems: { OrderItem: itemBase } };
+      throw new Error("falló");
+    });
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect((valoresGuardados[0].items as { ImagenUrl?: string }[])[0].ImagenUrl).toBe("https://img.ejemplo/a.jpg");
+  });
+
   // Issue #422: el «Nº de orden» del Reporte de transacciones es el
   // OrderNumber de GetOrders (3260783999), no el OrderId (8002135931).
+  // Constelación de En vivo (1-dic-2026): historial de estados.
+  it("si la orden cambió de estado, anota el evento con el estado anterior", async () => {
+    filasPrevias = [{ id: "777001", items: [], estado: "pending" }];
+    respuestas({ ...ordenBase, Statuses: { Status: "shipped" } }, itemBase);
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    const eventos = valoresGuardados.find((v) => Array.isArray(v)) as unknown as Record<string, unknown>[] | undefined;
+    expect(eventos).toEqual([{ empresaId: "empresa-1", pedidoFalabellaId: "pf-1", estado: "shipped", estadoAnterior: "pending" }]);
+  });
+
+  it("si el estado no cambió, no anota nada", async () => {
+    filasPrevias = [{ id: "777001", items: [], estado: "pending" }];
+    respuestas(ordenBase, itemBase);
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados.some((v) => Array.isArray(v))).toBe(false);
+  });
+
+  it("eventoDeCambio: orden nueva solo si ya pasó de pendiente; nunca «desconocido»", () => {
+    expect(eventoDeCambio(undefined, "pending")).toBeNull();
+    expect(eventoDeCambio(undefined, "ready_to_ship")).toEqual({ estado: "ready_to_ship", estadoAnterior: null });
+    expect(eventoDeCambio("ready_to_ship", "ready_to_ship")).toBeNull();
+    expect(eventoDeCambio("shipped", "delivered")).toEqual({ estado: "delivered", estadoAnterior: "shipped" });
+    expect(eventoDeCambio("shipped", "desconocido")).toBeNull();
+  });
+
   it("guarda el OrderNumber de la orden en numeroOrden", async () => {
     respuestas({ ...ordenBase, OrderId: "8002135931", OrderNumber: 3260783999 }, itemBase);
     await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
     expect(valoresGuardados[0]).toMatchObject({ pedidoIdExterno: "8002135931", numeroOrden: "3260783999" });
+  });
+
+  // Mapa de Inicio (30-nov): solo City y Region de AddressShipping.
+  it("guarda ciudad y departamento de AddressShipping, nunca nombre ni dirección", async () => {
+    respuestas(
+      {
+        ...ordenBase,
+        AddressShipping: { FirstName: "Ana", LastName: "Pérez", Address1: "Calle 1 # 2-3", Phone: "3000000000", City: " MEDELLÍN ", Region: "ANTIOQUIA" },
+      },
+      itemBase
+    );
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados[0]).toMatchObject({ envioCiudad: "MEDELLÍN", envioDepartamento: "ANTIOQUIA" });
+    expect(JSON.stringify(valoresGuardados[0])).not.toMatch(/Ana|Pérez|Calle 1|3000000000/);
+  });
+
+  it("sin AddressShipping deja ciudad y departamento en null", async () => {
+    respuestas(ordenBase, itemBase);
+    await importarPedidos("empresa-1", "cuenta-1", new Date("2026-09-16T00:00:00Z"));
+    expect(valoresGuardados[0]).toMatchObject({ envioCiudad: null, envioDepartamento: null });
   });
 
   it("deja numeroOrden en null si la orden no trae OrderNumber", async () => {

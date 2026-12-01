@@ -6,8 +6,10 @@ import { obtenerMiMembresia } from "@/lib/membresias";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { normalizarParametro, normalizarTextoBusqueda } from "@/lib/filtros-listado";
-import { listarPublicacionesSinSkuFiltradas, listarSkus } from "@/lib/ml/sku";
-import { vincularAction } from "./actions";
+import { contarEnMaestraSinInventario, listarPublicacionesSinSkuFiltradas, listarSkus } from "@/lib/ml/sku";
+import { actualizarSkuDesdeMlAction, vincularAction } from "./actions";
+import { AvisosUrl } from "@/components/inventario/Avisos";
+import { contarSkuSinLeer } from "@/lib/ml/sku-publicacion";
 import { Boton, BotonLink, clasesBoton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
@@ -39,6 +41,11 @@ function hrefConPagina(filtros: FiltrosNormalizados, pagina: number): string {
 // es null, por definición de esta pantalla). El <select> de "Elegir
 // SKU…" sigue usando listarSkus() completo (sin paginar): necesita
 // TODO el catálogo para elegir, no una página de 25.
+//
+// Issue #128 — «sin vincular» ya no es solo sku_id null: una publicación
+// cuyo SKU de ML está en la maestra cuenta como vinculada (dropshipping,
+// JCR). Cada fila dice por qué sigue sin vincular y enlaza a la maestra.
+// El selector «Enlazar» al inventario solo aparece si hay SKU vigentes.
 export default async function PublicacionesSinSkuPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const usuario = await obtenerOCrearUsuarioActual();
   if (!usuario) redirect("/sign-in");
@@ -61,9 +68,11 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
     q: normalizarParametro(searchParams.q),
     orden: normalizarParametro(searchParams.orden),
   };
-  const [resultado, skus] = await Promise.all([
+  const [resultado, skus, enMaestraSinInventario, skuSinLeer] = await Promise.all([
     listarPublicacionesSinSkuFiltradas(empresa.id, { busqueda: filtros.q, orden: filtros.orden, pagina: normalizarParametro(searchParams.pagina) }),
     listarSkus(empresa.id),
+    contarEnMaestraSinInventario(empresa.id),
+    contarSkuSinLeer(empresa.id),
   ]);
 
   const hayFiltrosActivos = Boolean(normalizarTextoBusqueda(filtros.q) || filtros.orden);
@@ -72,7 +81,26 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
 
   return (
     <>
-      <EncabezadoPagina titulo="Publicaciones sin SKU" />
+      <EncabezadoPagina
+        titulo="Publicaciones sin vincular"
+        descripcion="Una publicación queda vinculada si está enlazada a tu inventario o si su SKU de Mercado Libre está en la tabla maestra."
+        accion={
+          <form action={actualizarSkuDesdeMlAction}>
+            <Boton type="submit" variante="secundario">
+              {skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"}
+            </Boton>
+          </form>
+        }
+      />
+      <AvisosUrl searchParams={searchParams} />
+
+      {enMaestraSinInventario > 0 && (
+        <p className={styles.avisoInventario}>
+          {enMaestraSinInventario === 1
+            ? "1 publicación está en la maestra pero no enlazada al inventario."
+            : `${enMaestraSinInventario} publicaciones están en la maestra pero no enlazadas al inventario.`}
+        </p>
+      )}
 
       <form method="get" className={styles.filtros}>
         <Campo etiqueta="Buscar">
@@ -114,25 +142,28 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
               </BotonLink>
             </span>
           ) : (
-            "Todas las publicaciones ya tienen un SKU enlazado."
+            "Todas las publicaciones están vinculadas."
           )}
-        </EstadoVacio>
-      ) : skus.length === 0 ? (
-        <EstadoVacio>
-          Todavía no has creado ningún SKU — <Link href="/panel/sku">créalos acá primero</Link>.
         </EstadoVacio>
       ) : (
         <>
-          <Tabla encabezados={["Publicación", "Precio", "Stock", ""]}>
+          <Tabla encabezados={["Publicación", "Motivo", "Precio", "Stock", ""]}>
             {resultado.publicaciones.map((publicacion) => (
               <FilaTabla key={publicacion.id}>
                 <CeldaTabla>
                   {publicacion.titulo}
                   <span className={styles.idExterno}> · #{publicacion.publicacionIdExterno}</span>
                 </CeldaTabla>
+                <CeldaTabla>
+                  <span className={styles.motivo}>{publicacion.motivo}</span>
+                </CeldaTabla>
                 <CeldaTabla>${publicacion.precio}</CeldaTabla>
                 <CeldaTabla>{publicacion.stock}</CeldaTabla>
                 <CeldaTabla>
+                  <Link href="/panel/finanzas/maestra-sku" className={styles.enlaceMaestra}>
+                    Agregar SKU a la maestra
+                  </Link>
+                  {skus.length > 0 && (
                   <form action={vincularAction} className={styles.form}>
                     <input type="hidden" name="publicacionId" value={publicacion.id} />
                     <select name="skuId" required className={`zx-control ${styles.select}`}>
@@ -147,6 +178,7 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
                       Enlazar
                     </Boton>
                   </form>
+                  )}
                 </CeldaTabla>
               </FilaTabla>
             ))}

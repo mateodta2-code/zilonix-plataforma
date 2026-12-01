@@ -18,11 +18,15 @@
 // - flete_ml = suma de `cost` de los senders de /shipments/{id}/costs.
 //   Flex = $0 (regla del OS: ML lo revierte después).
 // - forma de entrega = logistic_type del envío, nunca el prefijo del SKU.
-// - SKU = item.seller_sku; si viene vacío, el atributo SELLER_SKU de la
-//   publicación. seller_custom_field no se usa.
+// - SKU = item.seller_sku; si viene vacío y la línea trae variation_id,
+//   el de esa variación de la publicación (su atributo SELLER_SKU o
+//   seller_custom_field, lib/ml/sku-variacion.ts; issue #128, JCR: con variaciones el SKU vive en la
+//   variación y la venta quedaba sin SKU); si no, el atributo SELLER_SKU
+//   de la publicación. seller_custom_field no se usa.
 // - Montos: los números del JSON pasan a texto decimal sin aritmética
 //   de float (lib/numeros/normalizar-decimal.ts).
 
+import { skusPorVariacionMl } from "@/lib/ml/sku-variacion";
 import { aEscala, textoDeNumeroJson } from "@/lib/numeros/normalizar-decimal";
 import { aCentavos, desdeCentavos, type FormaEntrega } from "./utilidad-venta";
 
@@ -47,7 +51,7 @@ export type OrdenMl = {
     marketplace_fee?: number | null;
   }[];
   order_items?: {
-    item?: { id?: string; title?: string | null; seller_sku?: string | null };
+    item?: { id?: string; title?: string | null; seller_sku?: string | null; variation_id?: number | string | null };
     quantity?: number;
     unit_price?: number;
     // Comisión de ML por unidad (detalle de la orden).
@@ -57,13 +61,17 @@ export type OrdenMl = {
 
 export type EnvioMl = {
   logistic_type?: string | null;
+  // Documentado por ML como { city: { id, name }, state: { id, name } };
+  // se lee con cuidado (unknown) porque no está confirmado con datos reales.
+  receiver_address?: unknown;
   status_history?: { date_shipped?: string | null; date_delivered?: string | null } | null;
 };
 
 export type CostosEnvioMl = { senders?: { cost?: number | null }[] | null };
 
 // Lo que se sabe de cada publicación por /items?ids=.
-export type PublicacionVentaMl = { imagenUrl: string | null; sellerSku: string | null };
+// skuPorVariacion: variation_id → SKU de esa variación (solo las que traen uno).
+export type PublicacionVentaMl = { imagenUrl: string | null; sellerSku: string | null; skuPorVariacion?: ReadonlyMap<string, string> };
 
 export type LineaVentaMl = {
   itemIdExterno: string;
@@ -93,6 +101,8 @@ export type VentaMl = {
   packIdExterno: string | null;
   fechaDespacho: Date | null;
   fechaEntrega: Date | null;
+  envioCiudad?: string | null;
+  envioDepartamento?: string | null;
   lineas: LineaVentaMl[];
 };
 
@@ -151,6 +161,21 @@ function textoONull(valor: unknown): string | null {
   return texto === "" ? null : texto;
 }
 
+// Nombre de un campo de receiver_address que puede venir como objeto
+// { name } o como texto. Recortado a 80 caracteres: va a la base y al mapa.
+function nombreLugar(valor: unknown): string | null {
+  const crudo = valor && typeof valor === "object" ? (valor as Record<string, unknown>).name : valor;
+  if (typeof crudo !== "string") return null;
+  const texto = crudo.trim().slice(0, 80);
+  return texto === "" ? null : texto;
+}
+
+// Inicio «En vivo», mapa: solo ciudad y departamento del destino.
+export function destinoDeEnvio(direccion: unknown): { envioCiudad: string | null; envioDepartamento: string | null } {
+  const d = direccion && typeof direccion === "object" ? (direccion as Record<string, unknown>) : {};
+  return { envioCiudad: nombreLugar(d.city), envioDepartamento: nombreLugar(d.state) };
+}
+
 export function ventaDesdeMl(
   orden: OrdenMl,
   envio: EnvioMl | null,
@@ -180,7 +205,7 @@ export function ventaDesdeMl(
     const cantidad = item.quantity ?? 1;
     return {
       itemIdExterno: itemId,
-      skuCodigo: textoONull(item.item?.seller_sku) ?? publicacion?.sellerSku ?? null,
+      skuCodigo: textoONull(item.item?.seller_sku) ?? skuDeVariacionVendida(publicacion, item.item?.variation_id) ?? publicacion?.sellerSku ?? null,
       cantidad,
       precioUnitario: montoDeJson(item.unit_price) ?? "0.00",
       titulo: textoONull(item.item?.title) ?? itemId,
@@ -206,21 +231,58 @@ export function ventaDesdeMl(
     packIdExterno: textoONull(orden.pack_id),
     fechaDespacho: fechaONull(envio?.status_history?.date_shipped),
     fechaEntrega: fechaONull(envio?.status_history?.date_delivered),
+    ...destinoDeEnvio(envio?.receiver_address),
     lineas,
   };
 }
 
-// Respuesta de /items?ids=…&attributes=id,secure_thumbnail,thumbnail,attributes.
+// Mercado Libre a veces entrega la miniatura con http://. Solo se sube a
+// https cuando el host es *.mlstatic.com (nunca se reescribe un host ajeno).
+export function imagenMlSegura(valor: unknown): string | null {
+  if (typeof valor !== "string" || !valor) return null;
+  if (valor.startsWith("http://")) {
+    try {
+      const url = new URL(valor);
+      if (url.hostname === "mlstatic.com" || url.hostname.endsWith(".mlstatic.com")) {
+        url.protocol = "https:";
+        return url.toString();
+      }
+    } catch {
+      return valor;
+    }
+  }
+  return valor;
+}
+
+function imagenDeCuerpoItem(cuerpo: Record<string, unknown>): string | null {
+  return imagenMlSegura(cuerpo.secure_thumbnail) ?? imagenMlSegura(cuerpo.thumbnail);
+}
+
+// Respuesta de GET /items/{id}?attributes=id,secure_thumbnail,thumbnail
+// (reintento de una línea que el multiget dejó sin foto).
+export function imagenDesdeItemMl(respuesta: unknown): string | null {
+  if (!respuesta || typeof respuesta !== "object" || Array.isArray(respuesta)) return null;
+  return imagenDeCuerpoItem(respuesta as Record<string, unknown>);
+}
+
+function skuDeVariacionVendida(publicacion: PublicacionVentaMl | undefined, variationId: number | string | null | undefined): string | null {
+  if (variationId === null || variationId === undefined || !publicacion?.skuPorVariacion) return null;
+  return publicacion.skuPorVariacion.get(String(variationId)) ?? null;
+}
+
+// Respuesta de /items?ids=…&attributes=id,secure_thumbnail,thumbnail,attributes,variations
+// (con include_attributes=all, para el SELLER_SKU de las variaciones).
 export function publicacionesDesdeItemsMl(respuesta: unknown): Map<string, PublicacionVentaMl> {
   const resultado = new Map<string, PublicacionVentaMl>();
   if (!Array.isArray(respuesta)) return resultado;
   for (const fila of respuesta as { code?: number; body?: Record<string, unknown> }[]) {
     if (fila?.code !== 200 || !fila.body || typeof fila.body.id !== "string") continue;
     const cuerpo = fila.body;
-    const imagen = typeof cuerpo.secure_thumbnail === "string" && cuerpo.secure_thumbnail ? cuerpo.secure_thumbnail : typeof cuerpo.thumbnail === "string" && cuerpo.thumbnail ? cuerpo.thumbnail : null;
+    const imagen = imagenDeCuerpoItem(cuerpo);
     const atributos = Array.isArray(cuerpo.attributes) ? (cuerpo.attributes as { id?: unknown; value_name?: unknown }[]) : [];
     const sellerSku = textoONull(atributos.find((a) => a?.id === "SELLER_SKU")?.value_name);
-    resultado.set(cuerpo.id as string, { imagenUrl: imagen, sellerSku });
+    const skuPorVariacion = skusPorVariacionMl(cuerpo.variations);
+    resultado.set(cuerpo.id as string, { imagenUrl: imagen, sellerSku, ...(skuPorVariacion.size > 0 ? { skuPorVariacion } : {}) });
   }
   return resultado;
 }

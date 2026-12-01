@@ -12,6 +12,16 @@ import { armarAvisoVenta, esVentaReciente, type MarketplaceVenta } from "./venta
 // VAPID_SUBJECT). Sin las tres, no hace nada. Nunca lanza: una
 // notificación fallida jamás puede tumbar el guardado de una venta.
 
+// Solo el servidor del servicio (web.push.apple.com, fcm.googleapis.com…)
+// para los logs: el endpoint completo identifica al navegador y no se loguea.
+export function servicioPush(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "desconocido";
+  }
+}
+
 export function pushConfigurado(): boolean {
   return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT);
 }
@@ -59,6 +69,7 @@ export async function notificarVentaNueva(datos: {
           // quitaron el permiso). Se borra para no reintentar.
           if (estado === 404 || estado === 410) {
             await db.execute(sql`select borrar_suscripcion_push_vencida(${s.endpoint})`);
+            console.warn(`[lib/notificaciones/push] suscripción vencida borrada (${estado}, ${servicioPush(s.endpoint)})`);
           } else {
             console.warn(`[lib/notificaciones/push] no se pudo enviar un aviso: ${estado ?? (error instanceof Error ? error.name : "error")}`);
           }
@@ -83,7 +94,9 @@ export async function enviarPruebaPush(s: { endpoint: string; p256dh: string; au
     titulo: "Prueba de Zilonix",
     cuerpo: "Así te llegará cada venta nueva.",
     url: "/panel/notificaciones",
-    tag: "prueba-zilonix",
+    // Etiqueta única por prueba (29-nov): con una fija, el iPhone (que
+    // ignora renotify) reemplazaba la anterior sin sonar.
+    tag: `prueba-zilonix-${Date.now()}`,
   });
   try {
     await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, carga, { TTL: 60, urgency: "high" });
@@ -92,6 +105,7 @@ export async function enviarPruebaPush(s: { endpoint: string; p256dh: string; au
     const estado = (error as { statusCode?: number })?.statusCode;
     if (estado === 404 || estado === 410) {
       await db.execute(sql`select borrar_suscripcion_push_vencida(${s.endpoint})`);
+      console.warn(`[lib/notificaciones/push] suscripción vencida borrada en la prueba (${estado}, ${servicioPush(s.endpoint)})`);
       return "vencida";
     }
     console.warn(`[lib/notificaciones/push] prueba no enviada: ${estado ?? (error instanceof Error ? error.name : "error")}`);

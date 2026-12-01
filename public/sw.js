@@ -34,6 +34,21 @@ self.addEventListener("push", (evento) => {
   );
 });
 
+// 29-nov: si el servicio de push renueva la suscripción por su cuenta, la
+// vieja empieza a dar 410 y el celular deja de avisar en silencio. Aquí se
+// vuelve a suscribir con la misma clave; el panel guarda la nueva en el
+// servidor la próxima vez que se abra (SonidoVentas). Safari no dispara
+// este evento: allí lo cubre solo esa resincronización.
+self.addEventListener("pushsubscriptionchange", (evento) => {
+  const opciones = evento.oldSubscription && evento.oldSubscription.options;
+  if (!opciones || !opciones.applicationServerKey) return;
+  evento.waitUntil(
+    self.registration.pushManager
+      .subscribe({ userVisibleOnly: true, applicationServerKey: opciones.applicationServerKey })
+      .catch(() => undefined)
+  );
+});
+
 self.addEventListener("notificationclick", (evento) => {
   evento.notification.close();
   const url = (evento.notification.data && evento.notification.data.url) || "/panel";

@@ -41,12 +41,20 @@ describe("Portada (/) — tarea fix-login-directo-panel", () => {
     expect(redirectMock).not.toHaveBeenCalled();
     expect(html).toContain("Iniciar sesión");
     expect(html).toContain("Empezar");
-    expect(html).toContain("Elegir plan");
-    // Los 9 módulos, los 3 planes y la garantía — tarea feat-portada-pagina-venta.
-    expect(html).toContain("Multiempresa y roles");
-    expect(html).toContain("Emprendedor");
-    expect(html).toContain("$69");
+    // Módulos actualizados (1-dic-2026) y la garantía.
+    expect(html).toContain("Ventas en vivo");
+    expect(html).toContain("Falabella");
+    expect(html).toContain("Tu propia IA");
+    expect(html).toContain("Equipo y roles");
     expect(html).toContain("Garantía de 14 días");
+    // Mapa en vivo con ventas de ejemplo, marcado como tal.
+    expect(html).toContain("Mapa de Colombia");
+    expect(html).toContain("Datos de ejemplo");
+    // Precios pendientes: ningún plan con precio en la portada.
+    expect(html).toContain("Precios muy pronto");
+    expect(html).toContain("Pregunta por WhatsApp");
+    expect(html).not.toMatch(/\$\d+/);
+    expect(html).not.toContain("USD / mes");
   });
 
   it("sin sesión, con ?salida=cuenta-borrada: muestra el aviso de salida", async () => {

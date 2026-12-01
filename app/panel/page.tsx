@@ -8,6 +8,8 @@ import { leerMetaDelMes } from "@/lib/finanzas/meta-mes";
 import { leerTableroMes, tramosBogota } from "@/lib/finanzas/tablero";
 import { tienePermiso } from "@/lib/roles";
 import { InicioFinanzas } from "@/components/finanzas/InicioFinanzas";
+import { EnVivo } from "@/components/en-vivo/EnVivo";
+import { leerEnVivo } from "@/lib/en-vivo/datos";
 import { ChecklistOnboarding } from "@/components/panel/ChecklistOnboarding";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
 import { iconoDeClave } from "@/components/marco/iconos";
@@ -116,10 +118,14 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
     };
   }
 
+  // Inicio «En vivo» (29-nov): lo vendido hoy, refrescado solo, con la
+  // meta de ventas del día (la fija el Dueño). Mismo permiso que Pedidos.
+  const enVivo = vePedidosYDespachos ? await leerEnVivo(activa.id, usuario.id) : null;
+
   const operacion = (
     <div className={styles.gridKpi}>
       {vePedidosYDespachos && kpis.despachosPendientes !== null && <TarjetaKpi titulo="Despachos pendientes" valor={kpis.despachosPendientes} />}
-      {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} />}
+      {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} href="/panel/sku/sin-vincular" />}
     </div>
   );
 
@@ -138,6 +144,8 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
           solo ventas.consultar: el enlace del checklist sigue esa regla. */}
       <ChecklistOnboarding empresaId={activa.id} puedeConectarMl={puedeConectarMl} puedeVerPedidos={vePedidosYDespachos} />
 
+      {enVivo && <EnVivo inicial={enVivo} puedeFijarMeta={rolNombre === "Dueño"} />}
+
       {finanzas ? (
         <InicioFinanzas {...finanzas} operacion={operacion} />
       ) : (
@@ -151,7 +159,7 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
           {vePedidosYDespachos && kpis.despachosPendientes !== null && (
             <TarjetaKpi titulo="Despachos pendientes" valor={kpis.despachosPendientes} />
           )}
-          {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} />}
+          {veSku && kpis.skuSinVincular !== null && <TarjetaKpi titulo="SKU sin vincular" valor={kpis.skuSinVincular} href="/panel/sku/sin-vincular" />}
         </div>
       )}
 

@@ -4,7 +4,7 @@ import { BotonMenuMovil } from "./BotonMenuMovil";
 import { cambiarEmpresaActiva } from "@/app/panel/actions";
 import { Boton } from "./Boton";
 import { BotonCerrarSesion } from "./BotonCerrarSesion";
-import { IconoBuscar, iconoDeClave } from "./iconos";
+import { IconoBuscar, IconoCampana, iconoDeClave } from "./iconos";
 import { SaludoHeader } from "./SaludoHeader";
 import { SelectorTema } from "./SelectorTema";
 import styles from "./BarraSuperior.module.css";
@@ -15,12 +15,14 @@ export function BarraSuperior({
   empresasPropias,
   usuario,
   mostrarCampana,
+  mostrarNotificaciones = false,
   cerrarSesion,
 }: {
   empresaActivaId?: string;
   empresasPropias: EmpresaSelector[];
   usuario: DatosUsuario;
   mostrarCampana: boolean;
+  mostrarNotificaciones?: boolean;
   cerrarSesion?: ReactNode;
 }) {
   return (
@@ -69,6 +71,14 @@ export function BarraSuperior({
           </Link>
         )}
         <SelectorTema />
+        {/* 29-nov: Notificaciones del celular pasa de la barra lateral a
+            una campanita junto al usuario (pedido del usuario). Mismo
+            permiso que Pedidos: lo decide app/panel/layout.tsx. */}
+        {mostrarNotificaciones && (
+          <Link href="/panel/notificaciones" className={styles.botonIcono} title="Notificaciones" aria-label="Notificaciones">
+            <IconoCampana size={18} />
+          </Link>
+        )}
         <Link href="/cuenta" className={styles.usuario} title="Mi cuenta">
           {usuario.imagenUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- la

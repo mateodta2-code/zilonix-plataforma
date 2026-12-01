@@ -108,8 +108,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       // Issue #623 — tickets de soporte: cualquier miembro de la empresa,
       // sin permiso de módulo (app/panel/tickets).
       { etiqueta: "Tickets de soporte", href: "/panel/tickets", icono: "soporte" as const },
-      // 28-nov — avisos de venta nueva en el celular: mismo permiso que Pedidos.
-      ...(vePedidosYDespachos ? [{ etiqueta: "Notificaciones", href: "/panel/notificaciones", icono: "avisosMl" as const }] : []),
+      // Notificaciones (avisos de venta nueva en el celular): desde el
+      // 29-nov es la campanita junto al usuario, no un ítem del menú.
     ],
   };
 
@@ -135,6 +135,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       grupos={grupos}
       usuario={{ nombre: usuario.nombre, imagenUrl: clerkUser?.imageUrl ?? null }}
       mostrarCampana={esDueno}
+      mostrarNotificaciones={vePedidosYDespachos}
     >
       {/* Anuncios de la plataforma (25-nov): los vigentes que publicó el superadmin. */}
       <BandaAnuncios anuncios={anuncios} />

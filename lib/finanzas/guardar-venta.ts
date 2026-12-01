@@ -72,8 +72,18 @@ export async function guardarVentaFinanzas(empresaId: string, cuentaMlId: string
         total: venta.total,
         moneda: venta.moneda,
         estado: venta.estado,
+        envioCiudad: venta.envioCiudad ?? null,
+        envioDepartamento: venta.envioDepartamento ?? null,
       })
-      .onConflictDoUpdate({ target: [pedidos.empresaId, pedidos.pedidoIdExterno], set: { estado: venta.estado } })
+      .onConflictDoUpdate({
+        target: [pedidos.empresaId, pedidos.pedidoIdExterno],
+        set: {
+          estado: venta.estado,
+          // Nunca se borra un destino que ML deje de mandar.
+          envioCiudad: sql`coalesce(excluded.envio_ciudad, ${pedidos.envioCiudad})`,
+          envioDepartamento: sql`coalesce(excluded.envio_departamento, ${pedidos.envioDepartamento})`,
+        },
+      })
       // xmax = 0 solo en la fila recién insertada (no en la actualizada por
       // el ON CONFLICT): así se sabe si la venta es nueva sin otra consulta.
       .returning({ id: pedidos.id, nueva: sql<boolean>`(xmax = 0)` });
@@ -123,16 +133,22 @@ export async function guardarVentaFinanzas(empresaId: string, cuentaMlId: string
         formaEntrega: pedidosFinanzas.formaEntrega,
       });
 
-    await guardarLineas(tx, empresaId, pedidoId, venta);
+    await guardarLineas(tx, empresaId, pedidoId, venta, cabecera.congeladoTs !== null);
 
     if (cabecera.congeladoTs) {
       return { pedidoId, estadoCosteo: cabecera.estadoCosteo, congelada: true, recienCongelada: false, alertas: [], nueva };
     }
-    return { ...(await congelarSiCorresponde(tx, empresaId, pedidoId, cabecera.shipmentIdExterno, cabecera.formaEntrega)), nueva };
+    const propio = await congelarSiCorresponde(tx, empresaId, pedidoId, cabecera.shipmentIdExterno, cabecera.formaEntrega);
+    return { pedidoId, estadoCosteo: propio.estadoCosteo, congelada: propio.congelada, recienCongelada: propio.recienCongelada, alertas: propio.alertas, nueva };
   });
 }
 
-async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta: VentaMl): Promise<void> {
+// `congelada`: la venta ya tiene su foto de costo. Mientras NO lo esté,
+// el SKU de cada línea se actualiza con lo que trae ML ahora (bug real,
+// JCR dic-2026: una venta guardada sin SKU, o con el del ítem en vez del
+// de la variación, nunca encontraba su costo en la maestra). Ya
+// congelada, el SKU no se toca: el costo se congeló contra ese SKU.
+async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta: VentaMl, congelada: boolean): Promise<void> {
   if (venta.lineas.length === 0) return;
   const valores = venta.lineas.map((l) => desdeCentavos(aCentavos(l.precioUnitario) * BigInt(l.cantidad)));
   const pesos = valores.map(aCentavos);
@@ -158,6 +174,9 @@ async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta:
   const skuIdPorCodigo = new Map(enCatalogo.map((s) => [s.codigo, s.id]));
   const publicacionPorItem = new Map(enPublicaciones.map((p) => [p.externo, p.id]));
 
+  // La venta sigue sin congelar en el momento del UPDATE.
+  const sinCongelar = sql`exists (select 1 from ${pedidosFinanzas} where ${pedidosFinanzas.pedidoId} = ${pedidoId} and ${pedidosFinanzas.empresaId} = ${empresaId} and ${pedidosFinanzas.congeladoTs} is null)`;
+
   for (const [i, linea] of venta.lineas.entries()) {
     const codigo = codigos[i];
     await tx
@@ -180,9 +199,26 @@ async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta:
       })
       .onConflictDoUpdate({
         target: [pedidoItems.pedidoId, pedidoItems.linea],
-        // Solo lo que ML sigue moviendo. Título e imagen quedan como
-        // se guardaron la primera vez.
-        set: { comisionMl: comisiones[i], fleteMl: fletes[i] },
+        // Solo lo que ML sigue moviendo. El título queda como se guardó la
+        // primera vez. La imagen también, salvo que estuviera vacía (issue
+        // #805: si /items falló en el webhook, la foto quedaba null para
+        // siempre): se completa, y una foto ya guardada nunca se pisa.
+        // El SKU: solo sin congelar y solo si ML trae uno (un SKU ya
+        // guardado no se borra porque ML deje de mandarlo).
+        set: {
+          comisionMl: comisiones[i],
+          fleteMl: fletes[i],
+          imagenUrl: sql`coalesce(${pedidoItems.imagenUrl}, ${linea.imagenUrl})`,
+          ...(!congelada && codigo
+            ? {
+                // Guarda en SQL además del `congelada` leído antes: si otra
+                // transacción congeló la venta en el medio («Aplicar costos de
+                // la maestra»), el SKU congelado se queda como estaba.
+                skuCodigo: sql`case when ${sinCongelar} then ${codigo}::text else ${pedidoItems.skuCodigo} end`,
+                skuId: sql`case when ${sinCongelar} then ${skuIdPorCodigo.get(codigo) ?? null}::uuid else ${pedidoItems.skuId} end`,
+              }
+            : {}),
+        },
       });
   }
 }
@@ -204,13 +240,18 @@ async function leerMaestra(tx: Tx, empresaId: string, codigos: string[]): Promis
   return new Map(filas.map((f) => [f.sku, { costo: f.costo, empaque: f.empaque, envioAgencia: f.envioAgencia, empaqueProveedor: f.empaqueProveedor }]));
 }
 
-async function congelarSiCorresponde(
+// También la usa «Aplicar costos de la maestra»
+// (lib/finanzas/aplicar-costos-maestra.ts) sobre ventas ya guardadas y
+// sin congelar: una sola regla de congelado para las dos. Solo se llama
+// con una venta NO congelada. `pedidosCongelados` = todas las órdenes del
+// paquete que quedaron congeladas en esta pasada (la propia y hermanas).
+export async function congelarSiCorresponde(
   tx: Tx,
   empresaId: string,
   pedidoId: string,
   shipmentIdExterno: string | null,
   formaEntrega: VentaMl["formaEntrega"]
-): Promise<ResultadoGuardarVenta> {
+): Promise<ResultadoGuardarVenta & { pedidosCongelados: string[] }> {
   // Paquete = el envío. Entran las órdenes del mismo envío que tampoco
   // están congeladas; las ya congeladas solo aportan lo que ya cobraron.
   const hermanas = shipmentIdExterno
@@ -246,6 +287,7 @@ async function congelarSiCorresponde(
   const habituales = resultado.ordenes.some((o) => o.congelar) ? await leerTercerosHabituales(tx, empresaId) : null;
 
   const ahora = new Date();
+  const pedidosCongelados: string[] = [];
   for (const orden of resultado.ordenes) {
     if (!orden.congelar) {
       await tx
@@ -266,6 +308,7 @@ async function congelarSiCorresponde(
       .where(and(eq(pedidosFinanzas.pedidoId, orden.pedidoId), isNull(pedidosFinanzas.congeladoTs)))
       .returning({ id: pedidosFinanzas.id });
     if (marcadas.length === 0) continue;
+    pedidosCongelados.push(orden.pedidoId);
     for (const linea of orden.lineas) {
       await tx
         .update(pedidoItems)
@@ -281,6 +324,7 @@ async function congelarSiCorresponde(
     congelada: propia.congelar,
     recienCongelada: propia.congelar,
     alertas: resultado.alertas,
+    pedidosCongelados,
   };
 }
 

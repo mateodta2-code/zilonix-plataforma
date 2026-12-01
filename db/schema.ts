@@ -331,6 +331,26 @@ export const configuracionFinanzas = pgTable(
 // cambiarla (solo el Dueño) lo revisa la acción de #126; acá la RLS
 // solo aísla por empresa. Moneda por defecto COP: decisión de Mateo
 // ya escrita en el issue.
+// Inicio «En vivo» (29-nov) — meta de VENTAS del día (lo vendido, no la
+// utilidad): una sola cifra por empresa y moneda que vale todos los días
+// hasta que el Dueño la cambie. Sin fila = sin meta. Al cruzarla, Inicio
+// celebra. La RLS aísla; quién la cambia (solo el Dueño) lo pide la acción.
+export const metasVentasDia = pgTable(
+  "metas_ventas_dia",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    monto: numeric("monto", { precision: 14, scale: 2 }).notNull(),
+    moneda: text("moneda").notNull().default("COP"),
+    actualizadaTs: timestamp("actualizada_ts", { withTimezone: true }).notNull().defaultNow(),
+    actualizadaPor: uuid("actualizada_por").references(() => usuarios.id, { onDelete: "set null" }),
+  },
+  (t) => ({
+    empresaMonedaUnica: unique("metas_ventas_dia_empresa_moneda_unica").on(t.empresaId, t.moneda),
+    montoPositivo: check("metas_ventas_dia_monto_positivo", sql`${t.monto} > 0`),
+  })
+);
+
 export const metasMensuales = pgTable(
   "metas_mensuales",
   {
@@ -656,6 +676,12 @@ export const pedidos = pgTable(
     total: numeric("total", { precision: 14, scale: 2 }).notNull(),
     moneda: text("moneda").notNull(),
     estado: text("estado").notNull(),
+    // Inicio «En vivo», mapa (29-nov): ciudad y departamento de destino,
+    // de receiver_address de /shipments/{id} (ya se lee al guardar la
+    // venta). Solo eso del comprador: nunca nombre ni dirección. Nulo en
+    // ventas viejas o si ML no lo manda.
+    envioCiudad: text("envio_ciudad"),
+    envioDepartamento: text("envio_departamento"),
     importadoTs: timestamp("importado_ts", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -842,6 +868,11 @@ export const pedidosFalabella = pgTable(
     // por fecha y hora con el corte de noviembre. GetOrderItems no lo trae.
     // Nulo en filas viejas hasta que la próxima sincronización lo llene.
     numeroOrden: text("numero_orden"),
+    // Inicio «En vivo», mapa (30-nov): ciudad (City) y departamento
+    // (Region, «Departamento» en Colombia según la doc de GetOrders v2) de
+    // AddressShipping. Solo eso: nunca nombre, teléfono ni dirección.
+    envioCiudad: text("envio_ciudad"),
+    envioDepartamento: text("envio_departamento"),
     // Issue #422 — ajustes a mano desde Finanzas → Ventas y utilidad. Los
     // escribe SOLO la persona (nunca la sincronización ni el reporte):
     // costo_manual reemplaza el costo de la maestra para esta orden y
@@ -858,6 +889,39 @@ export const pedidosFalabella = pgTable(
     porCuentaNumeroOrden: index("pedidos_falabella_cuenta_numero_orden_idx").on(t.cuentaFalabellaId, t.numeroOrden),
     // Revisión del PR #415: la pantalla cuenta y filtra pedidos por cuenta.
     porCuenta: index("pedidos_falabella_cuenta_idx").on(t.cuentaFalabellaId),
+    // Constelación (1-dic-2026) — destino de la FK compuesta de
+    // pedidos_falabella_eventos: un evento de la empresa A nunca cuelga de
+    // un pedido de B. Constraint y no índice (mismo criterio que pedidos).
+    empresaIdUnica: unique("pedidos_falabella_empresa_id_unica").on(t.empresaId, t.id),
+  })
+);
+
+// Inicio «En vivo» → Constelación (1-dic-2026). Falabella solo entrega el
+// estado ACTUAL de cada orden (GetOrders): para saber qué se entregó hoy y
+// armar la lista de movimientos, importarPedidos (lib/falabella/pedidos.ts)
+// anota aquí cada cambio de estado que detecta al sincronizar. ts = cuándo
+// lo vio Zilonix (la sincronización corre cada pocas horas), no cuándo
+// cambió en Falabella. Solo estados y hora: nada del comprador.
+export const pedidosFalabellaEventos = pgTable(
+  "pedidos_falabella_eventos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    // FK compuesta (empresa_id, pedido_falabella_id) → pedidos_falabella, abajo.
+    pedidoFalabellaId: uuid("pedido_falabella_id").notNull(),
+    estado: text("estado").notNull(),
+    // Nulo cuando la orden llegó ya en un estado distinto de pendiente.
+    estadoAnterior: text("estado_anterior"),
+    ts: timestamp("ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    delPedido: foreignKey({
+      name: "pedidos_falabella_eventos_pedido_misma_empresa_fk",
+      columns: [t.empresaId, t.pedidoFalabellaId],
+      foreignColumns: [pedidosFalabella.empresaId, pedidosFalabella.id],
+    }).onDelete("cascade"),
+    // La constelación lee los eventos de hoy de la empresa.
+    porEmpresaTs: index("pedidos_falabella_eventos_empresa_ts_idx").on(t.empresaId, t.ts),
   })
 );
 
@@ -953,9 +1017,49 @@ export const publicaciones = pgTable(
     // momento de la venta, nunca va a leerlo en vivo desde acá.
     skuId: uuid("sku_id").references(() => skus.id, { onDelete: "set null" }),
     importadoTs: timestamp("importado_ts", { withTimezone: true }).notNull().defaultNow(),
+    // Issue #128 — SKU tal cual lo tiene la publicación en Mercado Libre
+    // (SELLER_SKU, si no seller_custom_field), normalizado. Un comercio de
+    // dropshipping (JCR) no tiene inventario propio: su publicación cuenta
+    // como vinculada si este SKU está en la maestra (costos_sku), sin
+    // tocar sku_id. Con variaciones de SKU distinto queda null (nunca se
+    // adivina uno); el detalle vive en publicaciones_variaciones.
+    skuMl: text("sku_ml"),
+    skuMlSincronizadoTs: timestamp("sku_ml_sincronizado_ts", { withTimezone: true }),
+    // Código corto del último fallo al leer el SKU (mp_401, mp_403,
+    // mp_429, mp_http, mp_red). Nunca el cuerpo de ML ni un token.
+    ultimoErrorSkuMl: text("ultimo_error_sku_ml"),
   },
   (t) => ({
     publicacionUnica: uniqueIndex("publicaciones_empresa_publicacion_externa_unica").on(t.empresaId, t.publicacionIdExterno),
+    skuMlNormalizado: check("publicaciones_sku_ml_normalizado", sql`${t.skuMl} IS NULL OR (${t.skuMl} = upper(btrim(${t.skuMl})) AND ${t.skuMl} <> '')`),
+    // Destino de la FK compuesta de publicaciones_variaciones: una
+    // variación de la empresa A nunca cuelga de una publicación de B.
+    empresaIdUnica: unique("publicaciones_empresa_id_unica").on(t.empresaId, t.id),
+  })
+);
+
+// Issue #128 — variaciones de una publicación de ML con su SKU. Se
+// reemplazan completas en cada lectura (lib/ml/sku-publicacion.ts). Con
+// variaciones, la publicación solo cuenta como vinculada si TODAS traen
+// SKU y cada uno está en la maestra (lib/ml/sku.ts).
+export const publicacionesVariaciones = pgTable(
+  "publicaciones_variaciones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    publicacionId: uuid("publicacion_id").notNull(),
+    variationIdExterno: text("variation_id_externo").notNull(),
+    sku: text("sku"),
+  },
+  (t) => ({
+    variacionUnica: unique("publicaciones_variaciones_publicacion_variacion_unica").on(t.publicacionId, t.variationIdExterno),
+    porPublicacion: index("publicaciones_variaciones_empresa_publicacion_idx").on(t.empresaId, t.publicacionId),
+    skuNormalizado: check("publicaciones_variaciones_sku_normalizado", sql`${t.sku} IS NULL OR (${t.sku} = upper(btrim(${t.sku})) AND ${t.sku} <> '')`),
+    publicacionDeLaEmpresa: foreignKey({
+      name: "publicaciones_variaciones_publicacion_misma_empresa_fk",
+      columns: [t.empresaId, t.publicacionId],
+      foreignColumns: [publicaciones.empresaId, publicaciones.id],
+    }).onDelete("cascade"),
   })
 );
 

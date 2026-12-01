@@ -1,7 +1,8 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { costosSku, terceros } from "@/db/schema";
+import { costosSku, pedidoItems, pedidosFalabella, publicaciones, publicacionesFalabella, skus, terceros } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
+import { parsearComboSku } from "@/lib/finanzas/combo-sku";
 import { esCero, validarMonto } from "@/lib/finanzas/montos";
 import { TerceroNoEncontradoError } from "@/lib/terceros";
 // Extraída a un módulo propio (rama feat-promociones-aprobacion) para
@@ -238,4 +239,235 @@ export async function costosParaUtilidad(empresaId: string, skuCodigo: string): 
   const packing = packingEfectivo(fila.empaque, fila.empaqueProveedor);
   if (fila.costo === null) return { sinCosto: true, packing };
   return { sinCosto: false, costo: fila.costo, envioAgencia: fila.envioAgencia, packing };
+}
+
+// ---------------------------------------------------------------------
+// Eliminar una fila de la maestra (rama sharel/maestra-eliminar-sku,
+// Refs #127). Borrado físico SOLO si el SKU no se usa en ningún lado;
+// si se usa, no se borra y se explica por qué. No hay "archivar" acá:
+// la fila no tiene historia propia (la auditoría y las ventas
+// congeladas guardan lo suyo). No confundir con el catálogo de
+// Inventario (`skus`, lib/inventario/archivar-sku.ts): otra tabla y
+// otra regla.
+
+type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
+
+export class CostoSkuNoEliminableError extends Error {
+  constructor(mensaje: string) {
+    super(mensaje);
+    this.name = "CostoSkuNoEliminableError";
+  }
+}
+
+export type UsosCostoSku = {
+  // pedido_items con el código o con su alias de Falabella.
+  ventas: boolean;
+  // publicaciones de ML enlazadas a un SKU del catálogo con este código,
+  // o cuyo SKU en ML (sku_ml o el de una variación) es este (issue #128:
+  // con él cuentan como vinculadas y se costean).
+  publicacionMl: boolean;
+  // El código existe VIGENTE en el catálogo de Inventario (`skus`),
+  // aunque no tenga publicación. Uno archivado (Refs #280) ya salió de
+  // listas y selectores: no bloquea por sí solo.
+  catalogoInventario: boolean;
+  publicacionFalabella: boolean;
+  ventasFalabella: boolean;
+  // Combos (BASEX2/BASEX3) que se costean con esta fila: tienen su
+  // propia fila en la maestra o ventas registradas.
+  basesDeCombo: string[];
+};
+
+// Mismo criterio que la confirmación de Inventario (codigoConfirmado):
+// vacío nunca confirma; mayúsculas y espacios de los bordes no cuentan.
+function confirmacionCoincide(escrito: string | null | undefined, sku: string): boolean {
+  const texto = String(escrito ?? "").trim();
+  if (!texto) return false;
+  try {
+    return normalizarSkuCodigo(texto) === sku;
+  } catch {
+    return false;
+  }
+}
+
+// Comparación normalizada: skus.codigo y los SKU de Falabella pueden
+// traer espacios o minúsculas (" ful-1"), igual que en alertasMaestra.
+function enLista(columna: SQL | typeof skus.codigo | typeof publicacionesFalabella.sku, codigos: string[]): SQL {
+  return sql`upper(btrim(${columna})) in (${sql.join(
+    codigos.map((c) => sql`${c}`),
+    sql`, `
+  )})`;
+}
+
+async function ventasFalabellaCon(tx: Tx, empresaId: string, codigos: string[]): Promise<Set<string>> {
+  // CASE: jsonb_array_elements falla si items no es arreglo (mismo
+  // cuidado que lib/pedidos/listado.ts).
+  const filas = (await tx.execute(sql`
+    select distinct upper(btrim(e->>'Sku')) as sku
+    from ${pedidosFalabella} p,
+      lateral jsonb_array_elements(case when jsonb_typeof(p.items) = 'array' then p.items else '[]'::jsonb end) e
+    where p.empresa_id = ${empresaId}
+      and ${enLista(sql`e->>'Sku'`, codigos)}
+  `)) as unknown as { sku: string }[];
+  return new Set(filas.map((f) => f.sku));
+}
+
+// Todos los usos, dentro de la misma transacción del DELETE y con
+// empresa_id explícito además de RLS.
+export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string, alias: string | null): Promise<UsosCostoSku> {
+  const propios = alias ? [sku, alias] : [sku];
+  // Mismo parser que el costeo: solo BASEX2/BASEX3 apuntan a esta base.
+  const combos = [`${sku}X2`, `${sku}X3`].filter((c) => parsearComboSku(c)?.base === sku);
+
+  // pedido_items.sku_codigo ya viene normalizado (CHECK
+  // pedido_items_sku_normalizado): comparación directa, usa el índice.
+  const ventasMl = await tx
+    .selectDistinct({ sku: pedidoItems.skuCodigo })
+    .from(pedidoItems)
+    .where(and(eq(pedidoItems.empresaId, empresaId), inArray(pedidoItems.skuCodigo, [...propios, ...combos])));
+  const publicacionMl = await tx
+    .select({ id: publicaciones.id })
+    .from(publicaciones)
+    .innerJoin(skus, and(eq(skus.id, publicaciones.skuId), eq(skus.empresaId, publicaciones.empresaId)))
+    .where(and(eq(publicaciones.empresaId, empresaId), enLista(skus.codigo, [sku])))
+    .limit(1);
+  // Issue #128 — el SKU que la publicación tiene en ML (padre o variación),
+  // ya normalizado por CHECK. Incluye los combos: BASE protege a una
+  // publicación BASEX2/BASEX3 que se vincula y costea por esta fila.
+  const codigosEnMl = [sku, ...combos];
+  const enPublicacionesMl = (await tx.execute(sql`
+    select ${publicaciones.skuMl} as sku from ${publicaciones}
+    where ${publicaciones.empresaId} = ${empresaId} and ${inArray(publicaciones.skuMl, codigosEnMl)}
+    union
+    select pv.sku from publicaciones_variaciones pv
+    where pv.empresa_id = ${empresaId} and pv.sku in (${sql.join(
+      codigosEnMl.map((c) => sql`${c}`),
+      sql`, `
+    )})
+  `)) as unknown as { sku: string }[];
+  const codigosPublicadosMl = new Set(enPublicacionesMl.map((f) => f.sku));
+  const enCatalogo = await tx
+    .select({ id: skus.id })
+    .from(skus)
+    .where(and(eq(skus.empresaId, empresaId), isNull(skus.archivadoEn), enLista(skus.codigo, [sku])))
+    .limit(1);
+  const publicacionFala = await tx
+    .select({ id: publicacionesFalabella.id })
+    .from(publicacionesFalabella)
+    .where(and(eq(publicacionesFalabella.empresaId, empresaId), enLista(publicacionesFalabella.sku, propios)))
+    .limit(1);
+  const ventasFala = await ventasFalabellaCon(tx, empresaId, [...propios, ...combos]);
+  const filasCombo = combos.length
+    ? await tx
+        .select({ sku: costosSku.skuCodigo })
+        .from(costosSku)
+        .where(and(eq(costosSku.empresaId, empresaId), inArray(costosSku.skuCodigo, combos)))
+    : [];
+
+  const codigosVentaMl = new Set(ventasMl.map((v) => v.sku ?? ""));
+  return {
+    ventas: propios.some((c) => codigosVentaMl.has(c)),
+    publicacionMl: publicacionMl.length > 0 || codigosPublicadosMl.has(sku),
+    catalogoInventario: enCatalogo.length > 0,
+    publicacionFalabella: publicacionFala.length > 0,
+    ventasFalabella: propios.some((c) => ventasFala.has(c)),
+    basesDeCombo: combos.filter((c) => filasCombo.some((f) => f.sku === c) || codigosVentaMl.has(c) || ventasFala.has(c) || codigosPublicadosMl.has(c)),
+  };
+}
+
+function unirConY(partes: string[]): string {
+  return partes.length <= 1 ? (partes[0] ?? "") : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+}
+
+// Los usos en una frase ("tiene ventas y es la base del combo BASEX2");
+// null = no tiene usos y se puede eliminar.
+export function resumenUsos(usos: UsosCostoSku): string | null {
+  const partes: string[] = [];
+  if (usos.ventas) partes.push("tiene ventas");
+  if (usos.publicacionMl) partes.push("tiene publicaciones en Mercado Libre");
+  if (usos.catalogoInventario) partes.push("está en el catálogo de inventario");
+  if (usos.publicacionFalabella) partes.push("tiene publicaciones en Falabella");
+  if (usos.ventasFalabella) partes.push("tiene ventas en Falabella");
+  if (usos.basesDeCombo.length) partes.push(`es la base del combo ${usos.basesDeCombo.join(" y ")}`);
+  return partes.length ? unirConY(partes) : null;
+}
+
+export function motivoNoEliminable(usos: UsosCostoSku): string | null {
+  const resumen = resumenUsos(usos);
+  return resumen ? `No se puede eliminar: ${resumen}. Las ventas ya registradas no cambian.` : null;
+}
+
+type ResultadoEliminar = { eliminado: true } | { eliminado: false; motivo: string; resumen: string };
+
+async function eliminarSiLibreTx(tx: Tx, empresaId: string, usuarioId: string, sku: string): Promise<ResultadoEliminar> {
+  const [fila] = await tx
+    .select()
+    .from(costosSku)
+    .where(and(eq(costosSku.empresaId, empresaId), eq(costosSku.skuCodigo, sku)));
+  if (!fila) return { eliminado: false, motivo: `El SKU ${sku} no está en la tabla maestra.`, resumen: "no está en la tabla maestra" };
+
+  const usos = await evaluarUsosCostoSku(tx, empresaId, sku, fila.skuFalabella);
+  const resumen = resumenUsos(usos);
+  if (resumen) return { eliminado: false, motivo: motivoNoEliminable(usos) ?? resumen, resumen };
+
+  // Solo esta fila: ventas, catálogo (`skus`) y auditoría previa no se tocan.
+  await tx.delete(costosSku).where(and(eq(costosSku.empresaId, empresaId), eq(costosSku.id, fila.id)));
+  await registrarAuditoria(tx, {
+    empresaId,
+    usuarioId,
+    actorTipo: "persona",
+    accion: "eliminar",
+    entidad: "costo_sku",
+    entidadId: fila.id,
+    detalle: `Eliminó el SKU ${sku} de la tabla maestra.`,
+    valorAnterior: `sku=${sku} producto=${fila.nombreProducto ?? ""} ${textoAuditoria(fila)}`,
+  });
+  return { eliminado: true };
+}
+
+// Borra la fila SOLO si el código escrito coincide y no tiene usos.
+export async function eliminarCostoSku(entrada: {
+  empresaId: string;
+  usuarioId: string;
+  skuCodigo: string;
+  codigoConfirmacion: string;
+}): Promise<{ sku: string }> {
+  const sku = normalizarSkuCodigo(entrada.skuCodigo);
+  if (!confirmacionCoincide(entrada.codigoConfirmacion, sku)) {
+    throw new CostoSkuNoEliminableError(`El código escrito no coincide con ${sku}: no se eliminó nada.`);
+  }
+  const resultado = await dbComoEmpresa(entrada.empresaId, (tx) => eliminarSiLibreTx(tx, entrada.empresaId, entrada.usuarioId, sku));
+  if (!resultado.eliminado) throw new CostoSkuNoEliminableError(resultado.motivo);
+  return { sku };
+}
+
+// Texto que la persona escribe para confirmar un borrado de varios.
+export const CONFIRMACION_ELIMINAR_VARIOS = "ELIMINAR";
+export const MAXIMO_ELIMINAR_VARIOS = 200;
+
+// Varios a la vez: cada SKU se evalúa por separado (nunca un DELETE
+// masivo sin mirar) y en su propia transacción, para que uno bloqueado
+// no frene a los libres.
+export async function eliminarCostosSkuVarios(entrada: {
+  empresaId: string;
+  usuarioId: string;
+  skuCodigos: string[];
+  confirmacion: string;
+}): Promise<{ eliminados: string[]; bloqueados: { sku: string; motivo: string; resumen: string }[] }> {
+  if (String(entrada.confirmacion ?? "").trim().toUpperCase() !== CONFIRMACION_ELIMINAR_VARIOS) {
+    throw new CostoSkuNoEliminableError(`Escribe ${CONFIRMACION_ELIMINAR_VARIOS} para confirmar: no se eliminó nada.`);
+  }
+  const codigos = [...new Set(entrada.skuCodigos.map((c) => normalizarSkuCodigo(c)))];
+  if (!codigos.length) throw new CostoSkuNoEliminableError("No seleccionaste ningún SKU.");
+  if (codigos.length > MAXIMO_ELIMINAR_VARIOS) {
+    throw new CostoSkuNoEliminableError(`Máximo ${MAXIMO_ELIMINAR_VARIOS} SKU por vez: no se eliminó nada.`);
+  }
+
+  const eliminados: string[] = [];
+  const bloqueados: { sku: string; motivo: string; resumen: string }[] = [];
+  for (const sku of codigos) {
+    const r = await dbComoEmpresa(entrada.empresaId, (tx) => eliminarSiLibreTx(tx, entrada.empresaId, entrada.usuarioId, sku));
+    if (r.eliminado) eliminados.push(sku);
+    else bloqueados.push({ sku, motivo: r.motivo, resumen: r.resumen });
+  }
+  return { eliminados, bloqueados };
 }

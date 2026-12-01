@@ -80,6 +80,13 @@ describe("PedidosPage — lista informativa (#422)", () => {
   });
   afterEach(() => vi.clearAllMocks());
 
+  it("sin foto pinta el respaldo de marca con aria-label, nunca un cuadro vacío (#805)", async () => {
+    const html = await pintar();
+    expect(html).toContain('aria-label="Sin foto del producto"');
+    // Iniciales del nombre del producto de Falabella sin foto («Lámpara LED» → LL).
+    expect(html).toMatch(/aria-label="Sin foto del producto"[^>]*>LL</);
+  });
+
   it("con solo ventas.consultar entra y ve tarjetas de ML y Falabella con sello, estado y valor", async () => {
     const html = await pintar();
     expect(requierePermisoMock).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), "finanzas", expect.anything());

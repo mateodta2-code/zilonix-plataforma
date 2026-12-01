@@ -134,6 +134,8 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/inventario/devoluciones/actions.ts",
   "app/panel/notificaciones/page.tsx",
   "app/panel/notificaciones/actions.ts",
+  // Inicio «En vivo» (29-nov): leer pide ventas.consultar; la meta, además, ser el Dueño.
+  "app/panel/en-vivo/actions.ts",
   "app/panel/inventario/full/page.tsx",
   "app/panel/inventario/proyeccion/page.tsx",
   "app/panel/inventario/proyeccion/actions.ts",

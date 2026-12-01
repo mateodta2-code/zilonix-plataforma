@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { kitComponentes, publicaciones, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -57,34 +57,142 @@ export async function listarSkus(empresaId: string) {
   );
 }
 
-// Tarea 2.6 — "pantalla publicaciones sin SKU" y el criterio de
-// "listo" ("ninguna publicación queda sin SKU") leen de acá. Lista
-// completa, sin paginar — la usa el KPI del panel (lib/panel-kpis.ts)
-// y el aviso de /panel/sku ("3 publicación(es) sin SKU todavía").
-// listarPublicacionesSinSkuFiltradas() (abajo) es la versión paginada
-// para la tabla de /panel/sku/sin-vincular.
+// Issue #128 — UNA sola definición de «vinculada», compartida por el KPI
+// de Inicio, /panel/sku/sin-vincular y alertasMaestra. Una publicación
+// está vinculada si:
+// - tiene sku_id (enlazada al inventario propio, como siempre), O
+// - su sku_ml (el SKU del ítem en Mercado Libre) existe en la maestra
+//   (costos_sku) de la misma empresa, tenga o no variaciones — aunque las
+//   variaciones no traigan SKU propio (decisión de Sharel, 1-dic-2026), O
+// - tiene variaciones y TODAS traen SKU y cada uno existe en la maestra.
+// «Existe» incluye el combo X2/X3 de parsearComboSku (BASEX2 cuenta si
+// está BASEX2 o BASE). No exige costo cargado (eso es la alerta «sin
+// costo»). No usa sku_falabella. Así un comercio de dropshipping (JCR),
+// sin inventario, no ve todo su catálogo como «sin vincular».
+//
+// El patrón '^(.+)X[23]$' es el mismo PATRON_COMBO de
+// lib/finanzas/combo-sku.ts (lib/ml/sku.test.ts cruza los dos).
+export function skuEnMaestraSql(empresaId: string, codigo: SQL): SQL {
+  return sql`exists (
+    select 1 from costos_sku cm
+    where cm.empresa_id = ${empresaId}
+      and (cm.sku_codigo = ${codigo}
+        or (${codigo} ~ '^.+X[23]$' and cm.sku_codigo = regexp_replace(${codigo}, '^(.+)X[23]$', '\\1')))
+  )`;
+}
+
+function tieneVariacionesSql(): SQL {
+  return sql`exists (select 1 from publicaciones_variaciones pv where pv.empresa_id = ${publicaciones.empresaId} and pv.publicacion_id = ${publicaciones.id})`;
+}
+
+// Vinculada por la maestra (sin mirar sku_id). Nunca da null: cada rama
+// es un exists o un "is not null" explícito, así el NOT de abajo es seguro.
+export function vinculadaPorMaestraSql(empresaId: string): SQL {
+  return sql`(
+    (${publicaciones.skuMl} is not null and ${skuEnMaestraSql(empresaId, sql`${publicaciones.skuMl}`)})
+    or (${tieneVariacionesSql()} and not exists (
+      select 1 from publicaciones_variaciones pv
+      where pv.empresa_id = ${publicaciones.empresaId} and pv.publicacion_id = ${publicaciones.id}
+        and (pv.sku is null or not ${skuEnMaestraSql(empresaId, sql`pv.sku`)})
+    ))
+  )`;
+}
+
+// WHERE de «sin vincular»: la negación exacta de la regla de arriba.
+export function sinVincularSql(empresaId: string): SQL {
+  return and(eq(publicaciones.empresaId, empresaId), isNull(publicaciones.skuId), sql`not ${vinculadaPorMaestraSql(empresaId)}`)!;
+}
+
+// Columnas para explicar POR QUÉ una publicación sigue sin vincular.
+function columnasMotivo(empresaId: string) {
+  const dePublicacion = sql`pv.empresa_id = ${publicaciones.empresaId} and pv.publicacion_id = ${publicaciones.id}`;
+  const fuera = sql`pv.sku is not null and not ${skuEnMaestraSql(empresaId, sql`pv.sku`)}`;
+  return {
+    skuMl: publicaciones.skuMl,
+    skuMlSincronizadoTs: publicaciones.skuMlSincronizadoTs,
+    ultimoErrorSkuMl: publicaciones.ultimoErrorSkuMl,
+    totalVariaciones: sql<number>`(select count(*) from publicaciones_variaciones pv where ${dePublicacion})`.mapWith(Number),
+    variacionesSinSku: sql<number>`(select count(*) from publicaciones_variaciones pv where ${dePublicacion} and pv.sku is null)`.mapWith(Number),
+    variacionFueraId: sql<string | null>`(select pv.variation_id_externo from publicaciones_variaciones pv where ${dePublicacion} and ${fuera} order by pv.variation_id_externo limit 1)`,
+    variacionFueraSku: sql<string | null>`(select pv.sku from publicaciones_variaciones pv where ${dePublicacion} and ${fuera} order by pv.variation_id_externo limit 1)`,
+  };
+}
+
+export type DatosMotivoSinVincular = {
+  skuMl: string | null;
+  skuMlSincronizadoTs: Date | null;
+  ultimoErrorSkuMl: string | null;
+  totalVariaciones: number;
+  variacionesSinSku: number;
+  variacionFueraId: string | null;
+  variacionFueraSku: string | null;
+};
+
+// Texto del motivo, en el orden en que se revisa la regla. Función pura.
+export function motivoSinVincular(d: DatosMotivoSinVincular): string {
+  if (!d.skuMlSincronizadoTs) {
+    return d.ultimoErrorSkuMl ? `No se pudo leer el SKU de Mercado Libre (${d.ultimoErrorSkuMl})` : "SKU sin leer de Mercado Libre todavía";
+  }
+  if (d.totalVariaciones === 0) {
+    return d.skuMl ? `SKU ${d.skuMl} no está en la maestra` : "Sin SKU en Mercado Libre";
+  }
+  if (d.variacionesSinSku > 0) {
+    const sinSku = d.variacionesSinSku === 1 ? "1 variación sin SKU en ML" : `${d.variacionesSinSku} variaciones sin SKU en ML`;
+    // Con variaciones, el SKU del ítem también vincula: si existe, tampoco está en la maestra.
+    if (d.skuMl) return `SKU ${d.skuMl} no está en la maestra y ${sinSku}`;
+    return d.variacionesSinSku === 1 ? "1 variación sin SKU en ML" : `${d.variacionesSinSku} variaciones sin SKU en ML`;
+  }
+  if (d.variacionFueraId && d.variacionFueraSku) {
+    return `Variación ${d.variacionFueraId}: SKU ${d.variacionFueraSku} no está en la maestra`;
+  }
+  return "Sin SKU en Mercado Libre";
+}
+
+// Tarea 2.6 — "pantalla publicaciones sin SKU". Lista completa, sin
+// paginar — la usa el aviso de /panel/sku ("3 publicación(es) sin SKU
+// todavía"). listarPublicacionesSinSkuFiltradas() (abajo) es la versión
+// paginada para la tabla de /panel/sku/sin-vincular. Mismo WHERE que el
+// conteo (sinVincularSql).
 export async function listarPublicacionesSinSku(empresaId: string) {
   return dbComoEmpresa(empresaId, (tx) =>
     tx
       .select({ id: publicaciones.id, titulo: publicaciones.titulo, precio: publicaciones.precio, stock: publicaciones.stock })
       .from(publicaciones)
-      .where(and(eq(publicaciones.empresaId, empresaId), isNull(publicaciones.skuId)))
+      .where(sinVincularSql(empresaId))
   );
 }
 
-// Issue "tabla completa de despachos" — count(*) con EXACTAMENTE el
-// mismo WHERE que listarPublicacionesSinSku(), para el KPI del panel
-// (lib/panel-kpis.ts): ese solo necesita el número, nunca las filas
-// completas. lib/ml/sku.test.ts prueba que da el mismo resultado que
-// listarPublicacionesSinSku(...).length con los mismos datos.
+// count(*) con EXACTAMENTE el mismo WHERE que las listas, para el KPI de
+// Inicio (lib/panel-kpis.ts) y alertasMaestra. lib/ml/sku.test.ts prueba
+// que coincide con el largo de la lista.
 export async function contarPublicacionesSinSku(empresaId: string): Promise<number> {
   const [{ total }] = await dbComoEmpresa(empresaId, (tx) =>
     tx
       .select({ total: sql<number>`count(*)`.mapWith(Number) })
       .from(publicaciones)
-      .where(and(eq(publicaciones.empresaId, empresaId), isNull(publicaciones.skuId)))
+      .where(sinVincularSql(empresaId))
   );
   return total;
+}
+
+// Issue #128 — aviso secundario (NO entra al KPI de Inicio): publicaciones
+// que ya cuentan como vinculadas por la maestra pero no están enlazadas al
+// inventario propio (sku_id null). Solo aplica si la empresa lleva
+// inventario: sin SKU vigentes devuelve 0.
+export async function contarEnMaestraSinInventario(empresaId: string): Promise<number> {
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const [vigente] = await tx
+      .select({ id: skus.id })
+      .from(skus)
+      .where(and(eq(skus.empresaId, empresaId), isNull(skus.archivadoEn)))
+      .limit(1);
+    if (!vigente) return 0;
+    const [{ total }] = await tx
+      .select({ total: sql<number>`count(*)`.mapWith(Number) })
+      .from(publicaciones)
+      .where(and(eq(publicaciones.empresaId, empresaId), isNull(publicaciones.skuId), vinculadaPorMaestraSql(empresaId)));
+    return total;
+  });
 }
 
 // Issue "tabla completa de SKU" — mismo criterio de lib/filtros-listado.ts
@@ -185,7 +293,7 @@ export type FiltroSinVincular = {
   pagina?: number | string;
 };
 
-export type PublicacionSinSku = { id: string; titulo: string; precio: string; stock: number; publicacionIdExterno: string };
+export type PublicacionSinSku = { id: string; titulo: string; precio: string; stock: number; publicacionIdExterno: string; motivo: string };
 
 export type ResultadoSinVincular = {
   publicaciones: PublicacionSinSku[];
@@ -197,7 +305,7 @@ export type ResultadoSinVincular = {
 const TAMANO_PAGINA_SIN_VINCULAR = 25;
 
 export async function listarPublicacionesSinSkuFiltradas(empresaId: string, filtro: FiltroSinVincular = {}): Promise<ResultadoSinVincular> {
-  const condiciones = [eq(publicaciones.empresaId, empresaId), isNull(publicaciones.skuId)];
+  const condiciones: SQL[] = [sinVincularSql(empresaId)];
 
   const patron = patronBusquedaLike(filtro.busqueda);
   const condicionBusqueda = patron ? or(ilike(publicaciones.titulo, patron), ilike(publicaciones.publicacionIdExterno, patron)) : undefined;
@@ -234,6 +342,7 @@ export async function listarPublicacionesSinSkuFiltradas(empresaId: string, filt
         precio: publicaciones.precio,
         stock: publicaciones.stock,
         publicacionIdExterno: publicaciones.publicacionIdExterno,
+        ...columnasMotivo(empresaId),
       })
       .from(publicaciones)
       .where(condicion)
@@ -241,7 +350,19 @@ export async function listarPublicacionesSinSkuFiltradas(empresaId: string, filt
       .limit(TAMANO_PAGINA_SIN_VINCULAR)
       .offset((pagina - 1) * TAMANO_PAGINA_SIN_VINCULAR);
 
-    return { publicaciones: filas, total, pagina, totalPaginas };
+    return {
+      publicaciones: filas.map(({ id, titulo, precio, stock, publicacionIdExterno, ...datos }) => ({
+        id,
+        titulo,
+        precio,
+        stock,
+        publicacionIdExterno,
+        motivo: motivoSinVincular(datos),
+      })),
+      total,
+      pagina,
+      totalPaginas,
+    };
   });
 }
 

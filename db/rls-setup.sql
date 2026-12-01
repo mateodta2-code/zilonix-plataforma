@@ -29,18 +29,30 @@ GRANT USAGE ON SCHEMA public TO app_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   empresas, usuarios, roles, membresias, permisos_rol, invitaciones, accesos_temporales, cuentas_ml, avisos_ml,
   cuentas_falabella, pedidos_falabella, publicaciones_falabella,
+  -- Constelación de En vivo (1-dic-2026) — historial de estados de Falabella.
+  pedidos_falabella_eventos,
   -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago.
   cuentas_mp,
   pedidos, publicaciones, importaciones_ml, skus, kit_componentes, pedido_eventos, despachos_ml, productos_ml,
+  -- Issue #128 — variaciones de una publicación de ML con su SKU (se
+  -- reemplazan completas en cada lectura: por eso DELETE).
+  publicaciones_variaciones,
   seguimientos_ml, seguimiento_fotos, seguimiento_alertas,
   titulares, configuracion_finanzas, metas_mensuales,
+  -- Inicio «En vivo» (29-nov) — meta de ventas del día.
+  metas_ventas_dia,
   publicidad_anunciantes, publicidad_campanas, publicidad_anuncios, publicidad_metricas_diarias, publicidad_costos_item, publicidad_sincronizaciones,
   publicidad_campanas_cambios
   TO app_user;
--- Issue #127 (Z-FIN-05) — sin DELETE: un tercero se desactiva y una
--- fila de la tabla maestra se corrige, ninguno se borra. Son tablas
--- nuevas, así que no hay un DELETE viejo que revocar.
-GRANT SELECT, INSERT, UPDATE ON terceros, costos_sku TO app_user;
+-- Issue #127 (Z-FIN-05) — terceros sin DELETE: un tercero se desactiva,
+-- nunca se borra.
+GRANT SELECT, INSERT, UPDATE ON terceros TO app_user;
+-- costos_sku sí tiene DELETE (rama sharel/maestra-eliminar-sku): un
+-- comercio puede quitar de la maestra un SKU que no usa. Solo lo borra
+-- lib/costos-sku.ts (eliminarCostoSku), que antes comprueba que no
+-- tenga ventas, publicaciones ni sea base de un combo; las ventas ya
+-- congeladas guardan su propio costo y no dependen de esta fila.
+GRANT SELECT, INSERT, UPDATE, DELETE ON costos_sku TO app_user;
 -- Issue #422 (fase 6, Disponible) — sin DELETE: una cuenta solo se
 -- desactiva (UPDATE de activa, nada más) y un saldo nunca se edita ni
 -- se borra; corregir es registrar otro con su fecha de corte.
@@ -280,6 +292,8 @@ ALTER TABLE configuracion_finanzas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE configuracion_finanzas FORCE ROW LEVEL SECURITY;
 ALTER TABLE metas_mensuales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE metas_mensuales FORCE ROW LEVEL SECURITY;
+ALTER TABLE metas_ventas_dia ENABLE ROW LEVEL SECURITY;
+ALTER TABLE metas_ventas_dia FORCE ROW LEVEL SECURITY;
 -- Issue #127.
 ALTER TABLE terceros ENABLE ROW LEVEL SECURITY;
 ALTER TABLE terceros FORCE ROW LEVEL SECURITY;
@@ -366,6 +380,8 @@ ALTER TABLE cuentas_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cuentas_falabella FORCE ROW LEVEL SECURITY;
 ALTER TABLE pedidos_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pedidos_falabella FORCE ROW LEVEL SECURITY;
+ALTER TABLE pedidos_falabella_eventos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pedidos_falabella_eventos FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones_falabella FORCE ROW LEVEL SECURITY;
 -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago, mismo criterio
@@ -382,6 +398,8 @@ ALTER TABLE pedidos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pedidos FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones FORCE ROW LEVEL SECURITY;
+ALTER TABLE publicaciones_variaciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE publicaciones_variaciones FORCE ROW LEVEL SECURITY;
 ALTER TABLE importaciones_ml ENABLE ROW LEVEL SECURITY;
 ALTER TABLE importaciones_ml FORCE ROW LEVEL SECURITY;
 ALTER TABLE skus ENABLE ROW LEVEL SECURITY;
@@ -525,6 +543,11 @@ CREATE POLICY aislamiento_configuracion_finanzas ON configuracion_finanzas
 
 DROP POLICY IF EXISTS aislamiento_metas_mensuales ON metas_mensuales;
 CREATE POLICY aislamiento_metas_mensuales ON metas_mensuales
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+-- Inicio «En vivo» (29-nov) — mismo patrón que metas_mensuales.
+DROP POLICY IF EXISTS aislamiento_metas_ventas_dia ON metas_ventas_dia;
+CREATE POLICY aislamiento_metas_ventas_dia ON metas_ventas_dia
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 -- Issue #127 — mismo patrón: una empresa nunca ve ni toca los
@@ -766,6 +789,11 @@ DROP POLICY IF EXISTS aislamiento_pedidos_falabella ON pedidos_falabella;
 CREATE POLICY aislamiento_pedidos_falabella ON pedidos_falabella
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
+-- Constelación de En vivo (1-dic-2026) — mismo patrón que pedidos_falabella.
+DROP POLICY IF EXISTS aislamiento_pedidos_falabella_eventos ON pedidos_falabella_eventos;
+CREATE POLICY aislamiento_pedidos_falabella_eventos ON pedidos_falabella_eventos
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
 DROP POLICY IF EXISTS aislamiento_movimientos_marketplace ON movimientos_marketplace;
 CREATE POLICY aislamiento_movimientos_marketplace ON movimientos_marketplace
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
@@ -780,6 +808,10 @@ CREATE POLICY aislamiento_importaciones_ml ON importaciones_ml
 
 DROP POLICY IF EXISTS aislamiento_skus ON skus;
 CREATE POLICY aislamiento_skus ON skus
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+DROP POLICY IF EXISTS aislamiento_publicaciones_variaciones ON publicaciones_variaciones;
+CREATE POLICY aislamiento_publicaciones_variaciones ON publicaciones_variaciones
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 DROP POLICY IF EXISTS aislamiento_kit_componentes ON kit_componentes;

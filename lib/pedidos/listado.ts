@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasFalabella, cuentasMl, despachosMl, pedidoItems, pedidos, pedidosFalabella } from "@/db/schema";
+import { claveSkuFoto, fotoMostrable, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
 import { patronBusquedaLike } from "@/lib/filtros-listado";
 import {
   crudosDe,
@@ -64,14 +65,23 @@ export function mezclarYCortar<T extends Ordenable>(ml: T[], falabella: T[], pag
 
 // GetOrderItems guarda una línea por OrderItemId y el tipo de
 // lib/falabella/pedidos.ts no trae campo de cantidad: la cantidad es
-// cuántas líneas comparten nombre y SKU. Falabella no guarda foto.
+// cuántas líneas comparten nombre y SKU. La foto es el MainImage de
+// GetProducts que guarda la importación en cada item (ImagenUrl), solo si
+// su host lo deja mostrar el CSP.
 export function productosFalabellaAgrupados(items: unknown): ProductoListado[] {
   const grupos = new Map<string, ProductoListado>();
+  const imagenes = new Map<string, string>();
+  if (Array.isArray(items)) {
+    for (const item of items as { Sku?: unknown; ImagenUrl?: unknown }[]) {
+      const foto = fotoMostrable(item?.ImagenUrl);
+      if (foto && typeof item.Sku === "string" && item.Sku.trim()) imagenes.set(item.Sku.trim(), foto);
+    }
+  }
   for (const p of productosDeItemsFalabella(items)) {
     const clave = `${p.nombre}\u0000${p.sku ?? ""}`;
     const actual = grupos.get(clave);
     if (actual) actual.cantidad += 1;
-    else grupos.set(clave, { nombre: p.nombre, sku: p.sku, cantidad: 1, imagenUrl: null });
+    else grupos.set(clave, { nombre: p.nombre, sku: p.sku, cantidad: 1, imagenUrl: (p.sku && imagenes.get(p.sku)) || null });
   }
   return [...grupos.values()];
 }
@@ -209,6 +219,14 @@ export async function listarPedidosUnificados(empresaId: string, filtros: Filtro
       productosPorPedido.set(l.pedidoId, lista);
     }
 
+    // Respaldo: foto propia del SKU para las líneas sin foto (ML y Falabella).
+    const sinFoto: (string | null)[] = [];
+    for (const lista of productosPorPedido.values()) for (const p of lista) if (!p.imagenUrl) sinFoto.push(p.sku);
+    for (const f of filas) if (f.marketplace === "falabella") for (const p of productosFalabellaAgrupados(f.items)) if (!p.imagenUrl) sinFoto.push(p.sku);
+    const fotosSku = await fotosPorCodigoSku(tx, empresaId, sinFoto);
+    const conRespaldo = (lista: ProductoListado[]): ProductoListado[] =>
+      lista.map((p) => (p.imagenUrl || !p.sku ? p : { ...p, imagenUrl: fotosSku.get(claveSkuFoto(p.sku) ?? "") ?? null }));
+
     return {
       hayMas,
       pedidos: filas.map((f): PedidoListado => {
@@ -223,9 +241,9 @@ export async function listarPedidosUnificados(empresaId: string, filtros: Filtro
           cuenta: f.cuenta,
         };
         if (f.marketplace === "ml") {
-          return { ...base, estado: estadoPedidoMl(f.estado, f.estadoEnvio), productos: productosPorPedido.get(f.id) ?? [] };
+          return { ...base, estado: estadoPedidoMl(f.estado, f.estadoEnvio), productos: conRespaldo(productosPorPedido.get(f.id) ?? []) };
         }
-        return { ...base, estado: estadoPedidoFalabella(f.estado), productos: productosFalabellaAgrupados(f.items) };
+        return { ...base, estado: estadoPedidoFalabella(f.estado), productos: conRespaldo(productosFalabellaAgrupados(f.items)) };
       }),
     };
   });

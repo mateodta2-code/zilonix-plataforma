@@ -32,7 +32,9 @@ import { mismoCodigoSku, ProductoInvalidoError } from "@/lib/inventario/crear-pr
 // - proyeccion_sku, sync_stock_ml y alertas_ultima_unidad caen en cascade,
 //   pero app_user no tiene DELETE en ellas: con filas ahí el DELETE
 //   fallaría por permisos. Se bloquea antes, con un motivo claro.
-// - costos_sku no se toca (sin FK y sin GRANT DELETE).
+// - costos_sku no se toca: no tiene FK a skus. Su borrado es otra regla
+//   y otra pantalla (Finanzas → Tabla maestra, eliminarCostoSku en
+//   lib/costos-sku.ts), aunque app_user ya tiene DELETE en esa tabla.
 
 type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 

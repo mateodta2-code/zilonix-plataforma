@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formaEntregaDeLogistica, montoDeJson, publicacionesDesdeItemsMl, ventaDesdeMl, type OrdenMl } from "./venta-ml";
+import { formaEntregaDeLogistica, montoDeJson, publicacionesDesdeItemsMl, imagenDesdeItemMl, imagenMlSegura, ventaDesdeMl, type OrdenMl } from "./venta-ml";
 
 // Issue #130 (Z-FIN-08) — lectura de la respuesta de ML, sin base ni red.
 
@@ -81,6 +81,51 @@ describe("ventaDesdeMl (issue #130)", () => {
     expect(mapa.get("MCO2")).toEqual({ imagenUrl: "http://a/2.jpg", sellerSku: null });
     expect(mapa.get("MCO3")).toEqual({ imagenUrl: null, sellerSku: null });
     expect(mapa.has("MCO4")).toBe(false);
+  });
+
+  it("SKU de la variación vendida si la orden no trae seller_sku (issue #128)", () => {
+    const publicaciones = publicacionesDesdeItemsMl([
+      {
+        code: 200,
+        body: {
+          id: "MCO9",
+          attributes: [{ id: "SELLER_SKU", value_name: "ITEM-SKU" }],
+          // Forma real de /items con include_attributes=all: las variaciones
+          // no traen seller_sku; el SKU va en el atributo SELLER_SKU o en
+          // seller_custom_field.
+          variations: [
+            { id: 111, attributes: [{ id: "COLOR", value_name: "Rojo" }, { id: "SELLER_SKU", value_name: " VAR-ROJO " }] },
+            { id: 222, attribute_combinations: [{ id: "COLOR", value_name: "Azul" }], seller_custom_field: "VAR-AZUL" },
+            { id: 333, attributes: [{ id: "COLOR", value_name: "Verde" }] },
+          ],
+        },
+      },
+    ]);
+    const orden = (variationId: number | null, sellerSku: string | null = null): OrdenMl => ({
+      id: 1,
+      date_created: "2026-10-20T12:00:00.000-05:00",
+      status: "paid",
+      total_amount: 1000,
+      currency_id: "COP",
+      order_items: [{ item: { id: "MCO9", title: "Camiseta", seller_sku: sellerSku, variation_id: variationId }, quantity: 1, unit_price: 1000 }],
+    });
+    const sku = (o: OrdenMl) => ventaDesdeMl(o, null, null, publicaciones).lineas[0].skuCodigo;
+    expect(sku(orden(111))).toBe("VAR-ROJO");
+    expect(sku(orden(222))).toBe("VAR-AZUL");
+    // Variación sin SKU propio: cae al SELLER_SKU del ítem.
+    expect(sku(orden(333))).toBe("ITEM-SKU");
+    expect(sku(orden(null))).toBe("ITEM-SKU");
+    // El seller_sku de la orden siempre manda.
+    expect(sku(orden(111, "DE-LA-ORDEN"))).toBe("DE-LA-ORDEN");
+  });
+
+  it("http de mlstatic se sube a https; otro host no se reescribe (issue #805)", () => {
+    expect(imagenMlSegura("http://http2.mlstatic.com/D_1.jpg")).toBe("https://http2.mlstatic.com/D_1.jpg");
+    expect(imagenMlSegura("http://otro.com/a.jpg")).toBe("http://otro.com/a.jpg");
+    expect(imagenDesdeItemMl({ id: "MCO1", secure_thumbnail: "https://a/1.jpg" })).toBe("https://a/1.jpg");
+    expect(imagenDesdeItemMl({ id: "MCO1", thumbnail: "http://x.mlstatic.com/1.jpg" })).toBe("https://x.mlstatic.com/1.jpg");
+    expect(imagenDesdeItemMl([])).toBeNull();
+    expect(imagenDesdeItemMl({ id: "MCO1" })).toBeNull();
   });
 });
 

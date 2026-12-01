@@ -1,7 +1,8 @@
-import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
+import { cuentasFalabella, pedidosFalabella, pedidosFalabellaEventos } from "@/db/schema";
 import { llamarFalabella } from "@/lib/falabella/cliente";
+import { consultarImagenesProductos } from "@/lib/falabella/producto";
 import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
 import { parsearMontoFalabella } from "@/lib/falabella/montos";
@@ -26,7 +27,24 @@ type OrdenFalabella = {
   Price: string | number;
   GrandTotal?: string | number;
   Statuses?: { Status: string | string[] };
+  // Dirección de envío (GetOrders v2). Se lee con cuidado: el único
+  // ejemplo de la doc es de Chile. Solo se usan City y Region.
+  AddressShipping?: unknown;
 };
+
+// Texto corto de un campo de AddressShipping (recortado a 80: va a la base
+// y al mapa de Inicio).
+function textoLugar(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const texto = valor.trim().slice(0, 80);
+  return texto === "" ? null : texto;
+}
+
+// Inicio «En vivo», mapa: ciudad y departamento de destino, nada más.
+export function destinoFalabella(direccion: unknown): { envioCiudad: string | null; envioDepartamento: string | null } {
+  const d = direccion && typeof direccion === "object" ? (direccion as Record<string, unknown>) : {};
+  return { envioCiudad: textoLugar(d.City), envioDepartamento: textoLugar(d.Region) };
+}
 
 type ItemOrdenFalabella = {
   OrderItemId: string;
@@ -36,12 +54,25 @@ type ItemOrdenFalabella = {
   PaidPrice: string | number;
   Status: string;
   Currency: string;
+  // MainImage de GetProducts (por SellerSku); se guarda dentro del item, sin migración.
+  ImagenUrl?: string;
 };
 
 function estadoDeOrden(orden: OrdenFalabella): string {
   const statuses = orden.Statuses?.Status;
   if (!statuses) return "desconocido";
   return Array.isArray(statuses) ? statuses[0] : statuses;
+}
+
+// Constelación de En vivo (1-dic-2026): qué evento anotar al sincronizar una
+// orden. previo = estado guardado (undefined si la orden es nueva). Una
+// orden nueva solo deja evento si ya llegó más allá de pendiente; una
+// existente, si su estado cambió. «desconocido» (sin Statuses) nunca.
+export function eventoDeCambio(previo: string | null | undefined, actual: string): { estado: string; estadoAnterior: string | null } | null {
+  if (actual === "desconocido") return null;
+  if (previo === undefined) return actual === "pending" ? null : { estado: actual, estadoAnterior: null };
+  if (previo === actual) return null;
+  return { estado: actual, estadoAnterior: previo };
 }
 
 // Error al guardar un pedido puntual: lleva el OrderId para el log (nunca
@@ -134,6 +165,17 @@ export async function importarPedidos(
   const { ordenes, truncado } = await obtenerOrdenes(credenciales, desde);
   const itemsPorOrden = await itemsDeTodas(credenciales, ordenes);
 
+  // Issue #805: GetOrderItems no trae foto. Una sola consulta GetProducts por
+  // lote de SKU. Es un extra: si falla, los pedidos se importan igual (sin
+  // foto, y la próxima sincronización lo reintenta). El log no lleva datos.
+  let imagenes = new Map<string, string>();
+  try {
+    const skusLote = [...itemsPorOrden.values()].flat().map((i) => i.Sku).filter((s): s is string => typeof s === "string" && s !== "");
+    imagenes = await consultarImagenesProductos(credenciales, skusLote);
+  } catch (error) {
+    console.warn("[falabella] no se pudieron leer las fotos de los productos:", error instanceof Error ? error.name : "error");
+  }
+
   // Issue #422: los montos se normalizan ANTES de abrir la transacción —
   // un formato no reconocido corta acá, con campo y OrderId, sin haber
   // tocado la base.
@@ -141,6 +183,7 @@ export async function importarPedidos(
     const orderId = orden.OrderId;
     const items = (itemsPorOrden.get(orderId) ?? []).map((item) => ({
       ...item,
+      ...(typeof item.Sku === "string" && imagenes.has(item.Sku.trim()) ? { ImagenUrl: imagenes.get(item.Sku.trim()) } : {}),
       ItemPrice: parsearMontoFalabella(item.ItemPrice, { campo: "ItemPrice", orderId }),
       PaidPrice: parsearMontoFalabella(item.PaidPrice, { campo: "PaidPrice", orderId }),
     }));
@@ -154,13 +197,44 @@ export async function importarPedidos(
       moneda: items[0]?.Currency ?? "COP",
       estado: estadoDeOrden(orden),
       items,
+      ...destinoFalabella(orden.AddressShipping),
     };
   });
 
   // Las órdenes que no existían (para la notificación de venta nueva).
   const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
-    for (const { orderId, numeroOrden, fecha, total, moneda, estado, items } of filas) {
+    // Revisión de Pablo (#805): el upsert reemplaza `items` completo; si
+    // GetProducts falló o no trajo el SKU, la ImagenUrl ya guardada se
+    // perdía. Se lee lo existente (misma transacción RLS) y se conserva.
+    const previas = filas.length === 0
+      ? []
+      : await tx
+          .select({ id: pedidosFalabella.pedidoIdExterno, items: pedidosFalabella.items, estado: pedidosFalabella.estado })
+          .from(pedidosFalabella)
+          .where(and(eq(pedidosFalabella.empresaId, empresaId), inArray(pedidosFalabella.pedidoIdExterno, filas.map((f) => f.orderId))));
+    const imagenPrevia = new Map<string, Map<string, string>>();
+    // Constelación (1-dic-2026): estado guardado antes de esta sincronización.
+    const estadoPrevio = new Map(previas.map((p) => [p.id, p.estado]));
+    const eventos: (typeof pedidosFalabellaEventos.$inferInsert)[] = [];
+    for (const previa of previas) {
+      const porSku = new Map<string, string>();
+      if (Array.isArray(previa.items)) {
+        for (const it of previa.items as { Sku?: unknown; ImagenUrl?: unknown }[]) {
+          if (typeof it?.Sku === "string" && typeof it.ImagenUrl === "string" && it.ImagenUrl !== "") porSku.set(it.Sku.trim(), it.ImagenUrl);
+        }
+      }
+      imagenPrevia.set(previa.id, porSku);
+    }
+    for (const fila of filas) {
+      const previas = imagenPrevia.get(fila.orderId);
+      if (!previas || previas.size === 0) continue;
+      fila.items = fila.items.map((item) => {
+        const sku = typeof item.Sku === "string" ? item.Sku.trim() : "";
+        return !item.ImagenUrl && previas.has(sku) ? { ...item, ImagenUrl: previas.get(sku) } : item;
+      });
+    }
+    for (const { orderId, numeroOrden, fecha, total, moneda, estado, items, envioCiudad, envioDepartamento } of filas) {
       try {
         const [fila] = await tx
           .insert(pedidosFalabella)
@@ -174,6 +248,8 @@ export async function importarPedidos(
             moneda,
             estado,
             items,
+            envioCiudad,
+            envioDepartamento,
           })
           .onConflictDoUpdate({
             target: [pedidosFalabella.empresaId, pedidosFalabella.pedidoIdExterno],
@@ -183,17 +259,28 @@ export async function importarPedidos(
             // no trae OrderNumber, se conserva el que ya estaba.
             // costo_manual y flete_manual NUNCA van acá: los escribe solo
             // la persona desde Finanzas y resincronizar no puede borrarlos.
-            set: { estado, total, items, numeroOrden: sql`coalesce(excluded.numero_orden, ${pedidosFalabella.numeroOrden})` },
+            set: {
+              estado,
+              total,
+              items,
+              numeroOrden: sql`coalesce(excluded.numero_orden, ${pedidosFalabella.numeroOrden})`,
+              // Mapa de Inicio: nunca se borra un destino que ya estaba.
+              envioCiudad: sql`coalesce(excluded.envio_ciudad, ${pedidosFalabella.envioCiudad})`,
+              envioDepartamento: sql`coalesce(excluded.envio_departamento, ${pedidosFalabella.envioDepartamento})`,
+            },
           })
           // xmax = 0 solo en la fila recién insertada.
-          .returning({ nueva: sql<boolean>`(xmax = 0)` });
+          .returning({ nueva: sql<boolean>`(xmax = 0)`, id: pedidosFalabella.id });
         if (fila?.nueva === true) nuevas.push({ orderId, numeroOrden, fecha, total, moneda });
+        const evento = eventoDeCambio(estadoPrevio.has(orderId) ? (estadoPrevio.get(orderId) ?? null) : undefined, estado);
+        if (fila && evento) eventos.push({ empresaId, pedidoFalabellaId: fila.id, ...evento });
       } catch (error) {
         // Issue #422: sin el OrderId, el log solo decía "invalid input
         // syntax" y no había cómo saber qué pedido revisar.
         throw new PedidoFalabellaError(orderId, error);
       }
     }
+    if (eventos.length > 0) await tx.insert(pedidosFalabellaEventos).values(eventos);
   });
   // Fuera de la transacción: notificar nunca puede tumbar la importación.
   // Import diferido: solo carga el módulo de push (y su conexión) si hay
