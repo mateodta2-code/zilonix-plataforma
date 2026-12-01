@@ -64,17 +64,17 @@ export function posicionesBurbujas(nodo: Punto, nucleo: Punto): Punto[] {
   });
 }
 
-// Dónde va el nombre de la cuenta: del lado del núcleo, donde no hay
-// burbujas (el abanico mira hacia afuera). 2-dic-2026: debajo del hexágono
-// chocaba con «Preparar» en las cuentas de los lados.
+// Dónde va el nombre de la cuenta: centrado bajo el hexágono, o encima si
+// la cuenta está abajo (ahí el abanico de burbujas mira hacia abajo).
 export function posicionNombre(nodo: Punto, nucleo: Punto): Punto {
   const dx = nucleo.x - nodo.x;
   const dy = nucleo.y - nodo.y;
   const largo = Math.hypot(dx, dy) || 1;
   const ux = dx / largo;
   const uy = dy / largo;
-  // Cuenta a un lado: debajo, corrida hacia el núcleo.
-  if (Math.abs(ux) >= Math.abs(uy)) return { x: nodo.x + ux * 34, y: nodo.y + RADIO_NODO + 22 };
+  // Cuenta a un lado: centrado justo debajo del hexágono (pedido del
+  // usuario, 2-dic-2026), más pegado que antes para no rozar «Preparar».
+  if (Math.abs(ux) >= Math.abs(uy)) return { x: nodo.x, y: nodo.y + RADIO_NODO + 17 };
   // Cuenta arriba (núcleo abajo): debajo; cuenta abajo: encima.
   return uy > 0 ? { x: nodo.x, y: nodo.y + RADIO_NODO + 22 } : { x: nodo.x, y: nodo.y - RADIO_NODO - 14 };
 }

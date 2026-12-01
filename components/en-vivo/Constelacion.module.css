@@ -234,6 +234,10 @@
   font-size: 12px;
   font-weight: 600;
   fill: var(--texto-suave-zona-oscura);
+  /* Contorno del color del fondo: se lee aunque pase el arco o una línea. */
+  stroke: var(--superficie-2-zona-oscura);
+  stroke-width: 3px;
+  paint-order: stroke;
 }
 
 .burbuja polygon {
