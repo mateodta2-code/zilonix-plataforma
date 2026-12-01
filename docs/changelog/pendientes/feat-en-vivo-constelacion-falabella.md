@@ -1,0 +1,18 @@
+- **feat-en-vivo-constelacion-falabella** — **Constelación de En vivo con Falabella** (migraciones 0071 y 0072).
+  - **Dibujo:** cada cuenta de Falabella es un hexágono, con borde verde y la etiqueta del marketplace, junto a las de Mercado Libre. Siguen siendo máximo 4 cuentas en total.
+  - **Burbujas:** estado actual de `pedidos_falabella` (órdenes de los últimos 30 días). `pending`→Por preparar, `ready_to_ship`→Listo, `shipped`→En camino, `returned`→Novedad, `delivered`→Entregado solo si fue hoy. `failed` y `canceled` no se dibujan.
+  - **Ventas:** `ventasFalabellaSql`, la misma definición que el resto de En vivo.
+  - **Historial nuevo:** tabla `pedidos_falabella_eventos` (estado, estado anterior, hora). `importarPedidos` anota cada cambio de estado que detecta al sincronizar; una orden nueva solo deja evento si ya llegó más allá de `pending`. `ts` es cuándo lo vio Zilonix, así que llega en tandas, cada vez que corre la sincronización. Solo estados y hora, nada del comprador.
+  - **Movimientos:** suman ventas de Falabella y sus cambios (Listo para despachar, En camino, Entregado, Novedad) con el número de orden que ve el comprador.
+  - **Migraciones:**
+    - **0071:** `UNIQUE (empresa_id, id)` en `pedidos_falabella`, destino de la FK compuesta. Va en su propia migración porque drizzle-kit ponía la FK antes que la restricción.
+    - **0072:** tabla nueva con FK compuesta `(empresa_id, pedido_falabella_id)` en cascada e índice `(empresa_id, ts)`.
+    - `db/rls-setup.sql`: permisos de `app_user`, RLS forzado y política de aislamiento.
+    - Solo agregan, no borran ni renombran.
+    - **Staging:** el deploy las aplica solas. **Producción:** las aplica Mateo en el release, junto con `db/rls-setup.sql`.
+  - **Pruebas:**
+    - Aislamiento de la tabla nueva y rechazo de la FK cruzada (`db/rls-falabella.test.ts`).
+    - Anotación de cambios (`lib/falabella/pedidos.test.ts`).
+    - Constelación con ML y Falabella contra Postgres real (`lib/en-vivo/constelacion-base.test.ts`).
+    - Reglas puras.
+  - Guía de Inicio actualizada.

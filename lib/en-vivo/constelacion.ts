@@ -2,12 +2,17 @@ import { sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { requierePermiso } from "@/lib/permisos";
 import { rangoDiaBogota } from "@/lib/filtros-listado";
-import { ventasMlSql } from "@/lib/ventas/ventas-del-dia";
+import { ventasFalabellaSql, ventasMlSql } from "@/lib/ventas/ventas-del-dia";
 
 // Inicio «En vivo» → vista «Constelación» (1-dic-2026). Cada cuenta de
-// Mercado Libre es un nodo y alrededor orbitan los estados de sus envíos.
-// Primera versión: solo Mercado Libre y SIN migración. Falabella se suma
-// después (hoy solo se guarda su estado actual, no su historial).
+// Mercado Libre o Falabella es un nodo y alrededor orbitan los estados de
+// sus envíos.
+//
+// Falabella (segunda parte, migraciones 0071-0072): las burbujas salen del
+// estado actual de pedidos_falabella; «Entregado hoy» y los movimientos,
+// de pedidos_falabella_eventos, que anota la sincronización cuando ve un
+// cambio de estado (ts = cuándo lo vio Zilonix: llega en tandas, cada vez
+// que corre la sincronización de Falabella).
 //
 // Dos fuentes, a propósito:
 // - Las burbujas son el estado ACTUAL de los envíos (despachos_ml, que se
@@ -24,10 +29,12 @@ import { ventasMlSql } from "@/lib/ventas/ventas-del-dia";
 
 import {
   clasificarEnvio,
+  clasificarFalabella,
   conteosVacios,
   ESTADOS_CONSTELACION,
   MAX_CUENTAS_CONSTELACION,
   type DatosConstelacion,
+  type Marketplace,
   type NodoCuenta,
   type TipoMovimiento,
 } from "./constelacion-reglas";
@@ -42,7 +49,8 @@ type FilaEnvio = { cuenta_id: string; status: string | null; substatus: string |
 type FilaVentas = { cuenta_id: string; cantidad: number };
 type FilaMovimiento = { tipo: TipoMovimiento; ref: string; ts: Date | string; cuenta_id: string; pedido: string };
 type FilaConteoMov = { cuenta_id: string; cantidad: number };
-type FilaCuenta = { id: string; nickname: string };
+type FilaCuenta = { id: string; nickname: string; marketplace: Marketplace };
+type FilaEstadoFalabella = { cuenta_id: string; estado: string; hoy: boolean; cantidad: number };
 
 export async function leerConstelacion(empresaId: string, usuarioId: string, ahora: Date = new Date()): Promise<DatosConstelacion> {
   await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
@@ -51,6 +59,7 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
   const hasta = finExclusivo.toISOString();
   const activosDesde = new Date(inicio.getTime() - DIAS_ENVIOS_ACTIVOS * DIA_MS).toISOString();
   const ventasHoy = ventasMlSql(empresaId, { inicio, finExclusivo });
+  const ventasFalabellaHoy = ventasFalabellaSql(empresaId, { inicio, finExclusivo });
 
   // Movimientos de hoy con su hora real (ver comentario de arriba).
   const movimientosSql = sql`
@@ -69,13 +78,28 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
       join pedidos p on p.empresa_id = e.empresa_id and p.id = e.pedido_id
      where e.empresa_id = ${empresaId}::uuid
        and e.paso in ('despacho', 'entrega')
+       and e.ts >= ${desde}::timestamptz and e.ts < ${hasta}::timestamptz
+    union all
+    select 'venta'::text, v.id, v.fecha, v.cuenta_id, coalesce(f.numero_orden, f.pedido_id_externo)
+      from (${ventasFalabellaHoy}) v
+      join pedidos_falabella f on f.empresa_id = ${empresaId}::uuid and f.id = v.id::uuid
+    union all
+    select case e.estado when 'ready_to_ship' then 'listo' when 'shipped' then 'en_camino' when 'delivered' then 'entregado' else 'novedad' end,
+           e.id::text, e.ts, f.cuenta_falabella_id::text, coalesce(f.numero_orden, f.pedido_id_externo)
+      from pedidos_falabella_eventos e
+      join pedidos_falabella f on f.empresa_id = e.empresa_id and f.id = e.pedido_falabella_id
+     where e.empresa_id = ${empresaId}::uuid
+       and e.estado in ('ready_to_ship', 'shipped', 'delivered', 'returned')
        and e.ts >= ${desde}::timestamptz and e.ts < ${hasta}::timestamptz`;
 
-  const { cuentas, envios, ventas, ultimos, porCuenta } = await dbComoEmpresa(empresaId, async (tx) => {
+  const { cuentas, envios, estadosFalabella, ventas, ultimos, porCuenta } = await dbComoEmpresa(empresaId, async (tx) => {
     const cuentas = (await tx.execute(sql`
-      select id::text as id, nickname from cuentas_ml
+      select id::text as id, nickname, 'ml'::text as marketplace from cuentas_ml
        where empresa_id = ${empresaId}::uuid and desconectada_ts is null
-       order by nickname`)) as unknown as FilaCuenta[];
+      union all
+      select id::text, nickname, 'falabella'::text from cuentas_falabella
+       where empresa_id = ${empresaId}::uuid and desconectada_ts is null
+       order by 2`)) as unknown as FilaCuenta[];
 
     // Estado actual de los envíos de pedidos recientes, agrupado (una
     // cuenta grande puede tener miles de envíos: se cuenta en la base).
@@ -92,8 +116,25 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
          and p.estado <> 'cancelled'
        group by 1, 2, 3, 4`)) as unknown as FilaEnvio[];
 
+    // Falabella: estado actual de las órdenes recientes; «hoy» = hubo un
+    // evento «delivered» hoy (solo existe desde la migración 0072).
+    const estadosFalabella = (await tx.execute(sql`
+      select f.cuenta_falabella_id::text as cuenta_id, f.estado,
+             exists (select 1 from pedidos_falabella_eventos e
+                      where e.empresa_id = f.empresa_id and e.pedido_falabella_id = f.id and e.estado = 'delivered'
+                        and e.ts >= ${desde}::timestamptz and e.ts < ${hasta}::timestamptz) as hoy,
+             count(*)::int as cantidad
+        from pedidos_falabella f
+       where f.empresa_id = ${empresaId}::uuid
+         and f.fecha >= ${activosDesde}::timestamptz
+       group by 1, 2, 3`)) as unknown as FilaEstadoFalabella[];
+
     const ventas = (await tx.execute(sql`
-      select v.cuenta_id, count(*)::int as cantidad from (${ventasHoy}) v group by 1`)) as unknown as FilaVentas[];
+      select v.cuenta_id, count(*)::int as cantidad from (
+        select cuenta_id from (${ventasHoy}) a
+        union all
+        select cuenta_id from (${ventasFalabellaHoy}) b
+      ) v group by 1`)) as unknown as FilaVentas[];
 
     const ultimos = (await tx.execute(sql`
       select * from (${movimientosSql}) m order by ts desc limit ${MAX_MOVIMIENTOS}`)) as unknown as FilaMovimiento[];
@@ -101,13 +142,20 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
     const porCuenta = (await tx.execute(sql`
       select m.cuenta_id, count(*)::int as cantidad from (${movimientosSql}) m group by 1`)) as unknown as FilaConteoMov[];
 
-    return { cuentas, envios, ventas, ultimos, porCuenta };
+    return { cuentas, envios, estadosFalabella, ventas, ultimos, porCuenta };
   });
 
-  const nodos = new Map<string, NodoCuenta>(cuentas.map((c) => [c.id, { id: c.id, nombre: c.nickname, movimientos: 0, conteos: conteosVacios() }]));
+  const nodos = new Map<string, NodoCuenta>(
+    cuentas.map((c) => [c.id, { id: c.id, nombre: c.nickname, marketplace: c.marketplace, movimientos: 0, conteos: conteosVacios() }])
+  );
   for (const f of envios) {
     const nodo = nodos.get(f.cuenta_id);
     const estado = clasificarEnvio(f.status, f.substatus, f.hoy);
+    if (nodo && estado) nodo.conteos[estado] += Number(f.cantidad);
+  }
+  for (const f of estadosFalabella) {
+    const nodo = nodos.get(f.cuenta_id);
+    const estado = clasificarFalabella(f.estado, f.hoy);
     if (nodo && estado) nodo.conteos[estado] += Number(f.cantidad);
   }
   for (const f of ventas) {
