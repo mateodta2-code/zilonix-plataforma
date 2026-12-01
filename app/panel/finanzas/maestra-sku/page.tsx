@@ -14,6 +14,8 @@ import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import styles from "../finanzas.module.css";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
+import { CONFIRMACION_ELIMINAR_VARIOS } from "@/lib/costos-sku";
+import { BarraEliminarVarios, CasillaSeleccionMaestra, EliminarFilaMaestra } from "./EliminarMaestra";
 
 type Filtros = { proveedor?: string; q?: string; sinCosto?: string };
 
@@ -62,6 +64,9 @@ export default async function MaestraSkuPage({ searchParams }: { searchParams: R
   const aplicados: Filtros = { proveedor: resultado.filtroAplicado.proveedor, q: resultado.filtroAplicado.busqueda, sinCosto: filtros.sinCosto };
   const hayFiltros = Boolean(aplicados.proveedor || aplicados.q || aplicados.sinCosto);
   const ok = normalizarParametro(searchParams.ok);
+  const error = normalizarParametro(searchParams.error);
+  // Eliminar vuelve a esta misma vista (filtros y página) si no borró nada.
+  const vistaActual = hrefCon(aplicados, resultado.pagina);
   const totalAlertas = alertas.sinCosto.total + alertas.publicadosFueraDeMaestra.total + alertas.publicacionesSinSku;
 
   return (
@@ -84,6 +89,7 @@ export default async function MaestraSkuPage({ searchParams }: { searchParams: R
       />
 
       {ok && <p className={styles.avisoExito}>{ok}</p>}
+      {error && <p className={styles.avisoError}>{error}</p>}
       {totalAlertas > 0 && (
         <p className={styles.avisoError}>
           {alertas.sinCosto.total} SKU sin costo · {alertas.publicadosFueraDeMaestra.total} SKU publicados fuera de la maestra ·{" "}
@@ -129,9 +135,20 @@ export default async function MaestraSkuPage({ searchParams }: { searchParams: R
         <EstadoVacio>{hayFiltros ? "Ningún SKU coincide con los filtros." : "La tabla maestra está vacía. Cárgala desde Excel o CSV."}</EstadoVacio>
       ) : (
         <>
-          <Tabla encabezados={["SKU", "Producto", "Proveedor", "Costo", "Packing", "Envío agencia", "Mín. x1", "Mín. x2", "Mín. x3", ""]}>
+          {puedeModificar && <BarraEliminarVarios volver={vistaActual} confirmacion={CONFIRMACION_ELIMINAR_VARIOS} />}
+          <Tabla
+            encabezados={[
+              ...(puedeModificar ? [""] : []),
+              "SKU", "Producto", "Proveedor", "Costo", "Packing", "Envío agencia", "Mín. x1", "Mín. x2", "Mín. x3", "",
+            ]}
+          >
             {resultado.filas.map((f) => (
               <FilaTabla key={f.id}>
+                {puedeModificar && (
+                  <CeldaTabla>
+                    <CasillaSeleccionMaestra sku={f.skuCodigo} />
+                  </CeldaTabla>
+                )}
                 <CeldaTabla>
                   <strong><SkuCopiable sku={f.skuCodigo} /></strong>
                 </CeldaTabla>
@@ -155,9 +172,12 @@ export default async function MaestraSkuPage({ searchParams }: { searchParams: R
                 <CeldaTabla>{mostrarMonto(f.precioMinimoComboX3)}</CeldaTabla>
                 <CeldaTabla>
                   {puedeModificar && (
-                    <BotonLink href={`/panel/finanzas/maestra-sku/editar?sku=${encodeURIComponent(f.skuCodigo)}`} variante="fantasma">
-                      Editar
-                    </BotonLink>
+                    <div className={styles.accionesFiltro}>
+                      <BotonLink href={`/panel/finanzas/maestra-sku/editar?sku=${encodeURIComponent(f.skuCodigo)}`} variante="fantasma">
+                        Editar
+                      </BotonLink>
+                      <EliminarFilaMaestra sku={f.skuCodigo} volver={vistaActual} />
+                    </div>
                   )}
                 </CeldaTabla>
               </FilaTabla>

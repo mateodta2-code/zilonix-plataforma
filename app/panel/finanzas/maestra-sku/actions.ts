@@ -1,7 +1,16 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { AliasFalabellaRepetidoError, guardarCostoSku, leerCostoSku, normalizarSkuCodigo, SkuCodigoInvalidoError } from "@/lib/costos-sku";
+import {
+  AliasFalabellaRepetidoError,
+  CostoSkuNoEliminableError,
+  eliminarCostoSku,
+  eliminarCostosSkuVarios,
+  guardarCostoSku,
+  leerCostoSku,
+  normalizarSkuCodigo,
+  SkuCodigoInvalidoError,
+} from "@/lib/costos-sku";
 import { conMensaje, usuarioYEmpresaActiva } from "@/lib/finanzas/contexto-accion";
 import { MontoInvalidoError } from "@/lib/finanzas/montos";
 import { leerMonto } from "@/lib/importar-archivo";
@@ -60,6 +69,76 @@ export async function guardarFilaMaestraAction(formData: FormData) {
       error instanceof AliasFalabellaRepetidoError
     ) {
       destino = conMensaje(volverAlFormulario, "error", error.message);
+    } else {
+      throw error;
+    }
+  }
+  redirect(destino);
+}
+
+// Solo se vuelve a una ruta de la maestra (nunca a una URL que mande la
+// petición): la lista con sus filtros o el formulario de edición.
+function rutaDeVuelta(formData: FormData): string {
+  const volver = String(formData.get("volver") ?? "");
+  return volver.startsWith("/panel/finanzas/maestra-sku") && !volver.startsWith("//") ? volver : "/panel/finanzas/maestra-sku";
+}
+
+// Rama sharel/maestra-eliminar-sku (Refs #127) — borra una fila de la
+// maestra solo si no tiene usos; lib/costos-sku.ts evalúa y audita.
+export async function eliminarFilaMaestraAction(formData: FormData) {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  await requierePermiso(usuarioId, empresaId, "finanzas", "modificar");
+
+  const skuTexto = String(formData.get("sku") ?? "");
+  let destino: string;
+  try {
+    const { sku } = await eliminarCostoSku({
+      empresaId,
+      usuarioId,
+      skuCodigo: skuTexto,
+      codigoConfirmacion: String(formData.get("codigoConfirmacion") ?? ""),
+    });
+    destino = conMensaje("/panel/finanzas/maestra-sku", "ok", `SKU ${sku} eliminado de la tabla maestra.`);
+  } catch (error) {
+    if (error instanceof CostoSkuNoEliminableError || error instanceof SkuCodigoInvalidoError) {
+      destino = conMensaje(rutaDeVuelta(formData), "error", error.message);
+    } else {
+      throw error;
+    }
+  }
+  redirect(destino);
+}
+
+// Varios seleccionados en la página actual: uno por uno, borra solo los
+// libres y lista los bloqueados con su motivo.
+export async function eliminarVariasFilasMaestraAction(formData: FormData) {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  await requierePermiso(usuarioId, empresaId, "finanzas", "modificar");
+
+  const volver = rutaDeVuelta(formData);
+  let destino: string;
+  try {
+    const { eliminados, bloqueados } = await eliminarCostosSkuVarios({
+      empresaId,
+      usuarioId,
+      skuCodigos: formData.getAll("skus").map(String),
+      confirmacion: String(formData.get("confirmacion") ?? ""),
+    });
+    // Con algo borrado, la página actual puede quedar vacía: se vuelve al
+    // inicio de la lista. Sin nada borrado, a donde estaba.
+    let ruta = eliminados.length ? "/panel/finanzas/maestra-sku" : volver;
+    if (eliminados.length) ruta = conMensaje(ruta, "ok", `${eliminados.length} SKU eliminados de la tabla maestra.`);
+    if (bloqueados.length) {
+      // conMensaje corta a 200 caracteres: se listan los primeros y se
+      // dice cuántos más quedaron.
+      const primeros = bloqueados.slice(0, 3).map((b) => `${b.sku}: ${b.resumen}`).join("; ");
+      const resto = bloqueados.length > 3 ? ` y ${bloqueados.length - 3} más` : "";
+      ruta = conMensaje(ruta, "error", `${bloqueados.length} no se eliminaron (${primeros}${resto}).`);
+    }
+    destino = ruta;
+  } catch (error) {
+    if (error instanceof CostoSkuNoEliminableError || error instanceof SkuCodigoInvalidoError) {
+      destino = conMensaje(volver, "error", error.message);
     } else {
       throw error;
     }
