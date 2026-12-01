@@ -9,6 +9,7 @@ import type { DatosEnVivo } from "@/lib/en-vivo/datos";
 import { formatearMonedaIso } from "@/lib/ml/sitios";
 import styles from "./EnVivo.module.css";
 import { MapaVentas, RankingDepartamentos, type Cometa } from "./MapaVentas";
+import { Constelacion } from "./Constelacion";
 
 // Inicio «En vivo» (29-nov): contador grande de lo vendido hoy, gráfica
 // por hora contra ayer, meta del día con celebración y
@@ -57,6 +58,13 @@ async function tieneAvisosActivos(): Promise<boolean> {
   }
 }
 
+type Vista = "mapa" | "constelacion";
+const CLAVE_VISTA = "zx-en-vivo-vista";
+const VISTAS: { valor: Vista; etiqueta: string }[] = [
+  { valor: "mapa", etiqueta: "Mapa" },
+  { valor: "constelacion", etiqueta: "Constelación" },
+];
+
 export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; puedeFijarMeta: boolean }) {
   const [datos, setDatos] = useState(inicial);
   const [ahora, setAhora] = useState(() => new Date());
@@ -67,6 +75,10 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
   const [textoMeta, setTextoMeta] = useState("");
   const [avisoMeta, setAvisoMeta] = useState<string | null>(null);
   const [desconectado, setDesconectado] = useState(false);
+  // 1-dic-2026: vista «Mapa» (ventas por departamento) o «Constelación»
+  // (envíos por estado y cuenta de ML). Se recuerda en este navegador.
+  const [vista, setVista] = useState<Vista>("mapa");
+  const [pruebaConstelacion, setPruebaConstelacion] = useState(0);
   const vistas = useRef(new Set(inicial.ultimas.map((v) => v.id)));
   const totalAnterior = useRef(Number(inicial.hoy.total));
   const conAvisos = useRef(false);
@@ -78,7 +90,21 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
   useEffect(() => {
     void tieneAvisosActivos().then((si) => (conAvisos.current = si));
+    try {
+      if (localStorage.getItem(CLAVE_VISTA) === "constelacion") setVista("constelacion");
+    } catch {
+      // Sin localStorage: queda el mapa.
+    }
   }, []);
+
+  function elegirVista(v: Vista) {
+    setVista(v);
+    try {
+      localStorage.setItem(CLAVE_VISTA, v);
+    } catch {
+      // Navegación privada: la elección dura solo esta visita.
+    }
+  }
 
   const celebrar = useCallback((dia: string, montoMeta: string) => {
     // Una vez por día y meta en este navegador: un TV encendido no repite.
@@ -170,6 +196,11 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
   const pruebas = useRef(0);
   function probarEfecto() {
     desbloquearSonido();
+    if (vista === "constelacion") {
+      setPruebaConstelacion((n) => n + 1);
+      tocarCaching();
+      return;
+    }
     pruebas.current += 1;
     const codigo = datos.porDepartamento[0]?.codigo ?? "DC";
     setCometas([{ id: `prueba-${pruebas.current}`, codigo }]);
@@ -209,6 +240,19 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
           En vivo · hoy
         </h2>
         <div className={styles.encabezadoAcciones}>
+          <div className={styles.vistas} role="group" aria-label="Vista">
+            {VISTAS.map((v) => (
+              <button
+                key={v.valor}
+                type="button"
+                className={vista === v.valor ? styles.vistaActiva : styles.vista}
+                aria-pressed={vista === v.valor}
+                onClick={() => elegirVista(v.valor)}
+              >
+                {v.etiqueta}
+              </button>
+            ))}
+          </div>
           {!modoTv && (
             <Boton type="button" variante="fantasma" chico onClick={probarEfecto}>
               ✨ Probar efecto
@@ -220,6 +264,9 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
         </div>
       </header>
 
+      {vista === "constelacion" ? (
+        <Constelacion prueba={pruebaConstelacion} />
+      ) : (
       <div className={styles.cuerpo}>
         <div className={styles.cifras}>
           <p className={styles.etiqueta} title="Mercado Libre + Falabella: pagadas hoy, sin canceladas ni reembolsadas">
@@ -321,6 +368,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
           <MapaVentas porDepartamento={datos.porDepartamento} cometas={cometas} formatear={formatear} />
         </div>
       </div>
+      )}
 
 
       {celebrando && meta !== null && (

@@ -1,0 +1,299 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { leerConstelacionAction } from "@/app/panel/en-vivo/actions";
+import { SEGUNDOS_REFRESCO } from "@/lib/en-vivo/calculo";
+import {
+  burbujasQueSubieron,
+  ESTADOS_CONSTELACION,
+  ETIQUETA_CORTA,
+  ETIQUETA_ESTADO,
+  ETIQUETA_MOVIMIENTO,
+  type DatosConstelacion,
+  type EstadoConstelacion,
+  type NodoCuenta,
+} from "@/lib/en-vivo/constelacion-reglas";
+import styles from "./Constelacion.module.css";
+
+// Inicio «En vivo» → vista «Constelación» (1-dic-2026): cada cuenta de
+// Mercado Libre es un hexágono y a su alrededor orbitan los estados de sus
+// envíos. Cuando un estado sube entre un refresco y el siguiente, viaja una
+// partícula del hexágono a esa burbuja. Diseño propio de Zilonix (idea
+// tomada de un tablero de operación que trajo el usuario; no se copia su
+// marca ni su aspecto exacto).
+//
+// Se puede quitar sin tocar nada más: EnVivo solo la monta cuando la vista
+// elegida es «constelacion».
+
+const ANCHO = 1000;
+const ALTO = 660;
+const CENTRO = { x: ANCHO / 2, y: ALTO / 2 };
+const RADIO_NODO = 50;
+export const RADIO_ORBITA = 105;
+const RADIO_BURBUJA = 17;
+// Tope de partículas por refresco: en un TV viejo, cientos a la vez pesan.
+const MAX_PARTICULAS = 8;
+const SEPARACION_PARTICULAS_S = 0.35;
+
+type Punto = { x: number; y: number };
+type Particula = { id: string; desde: Punto; hasta: Punto; estado: EstadoConstelacion; retraso: number };
+
+// Dónde va el núcleo y cada cuenta. Con una sola cuenta, núcleo a la
+// izquierda y cuenta a la derecha (centrados); con dos, a los lados del
+// núcleo; con 3 o 4, repartidas en una elipse alrededor.
+export function disposicion(n: number): { nucleo: Punto; nodos: Punto[] } {
+  if (n <= 0) return { nucleo: CENTRO, nodos: [] };
+  if (n === 1) return { nucleo: { x: CENTRO.x - 180, y: CENTRO.y }, nodos: [{ x: CENTRO.x + 160, y: CENTRO.y }] };
+  const rx = 330;
+  const ry = n === 4 ? 185 : 200;
+  const angulos = n === 2 ? [Math.PI, 0] : Array.from({ length: n }, (_, i) => -Math.PI / 2 + (2 * Math.PI * i) / n);
+  return { nucleo: CENTRO, nodos: angulos.map((a) => ({ x: CENTRO.x + rx * Math.cos(a), y: CENTRO.y + ry * Math.sin(a) })) };
+}
+
+// Las 6 burbujas de una cuenta, en abanico hacia afuera (lejos del núcleo).
+export function posicionesBurbujas(nodo: Punto, nucleo: Punto): Punto[] {
+  const haciaAfuera = Math.atan2(nodo.y - nucleo.y, nodo.x - nucleo.x);
+  const abertura = (150 * Math.PI) / 180;
+  const k = ESTADOS_CONSTELACION.length;
+  return ESTADOS_CONSTELACION.map((_, i) => {
+    const a = haciaAfuera - abertura / 2 + (abertura * i) / (k - 1);
+    return { x: nodo.x + RADIO_ORBITA * Math.cos(a), y: nodo.y + RADIO_ORBITA * Math.sin(a) };
+  });
+}
+
+function hexagono(c: Punto, r: number): string {
+  return Array.from({ length: 6 }, (_, i) => {
+    const a = -Math.PI / 2 + (Math.PI / 3) * i;
+    return `${(c.x + r * Math.cos(a)).toFixed(1)},${(c.y + r * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+}
+
+// Estrellas del fondo: siempre las mismas (semilla fija), sin Math.random,
+// para que el servidor y el navegador dibujen igual.
+const ESTRELLAS: (Punto & { r: number; o: number })[] = (() => {
+  let s = 7;
+  const azar = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  return Array.from({ length: 110 }, () => ({ x: azar() * ANCHO, y: azar() * ALTO, r: 0.6 + azar() * 1.3, o: 0.15 + azar() * 0.45 }));
+})();
+
+function iniciales(nombre: string): string {
+  const limpio = nombre.replace(/[^A-Za-z0-9ÁÉÍÓÚÑáéíóúñ ]/g, " ").trim();
+  const partes = limpio.split(/\s+/).filter(Boolean);
+  const texto = partes.length >= 2 ? partes[0][0] + partes[1][0] : limpio.slice(0, 2);
+  return (texto || "ML").toUpperCase();
+}
+
+function hora(ts: string): string {
+  return new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", timeZone: "America/Bogota" }).format(new Date(ts));
+}
+
+export function Constelacion({ prueba }: { prueba: number }) {
+  const [datos, setDatos] = useState<DatosConstelacion | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [particulas, setParticulas] = useState<Particula[]>([]);
+  const [nuevos, setNuevos] = useState<Set<string>>(new Set());
+  const anteriores = useRef<NodoCuenta[] | null>(null);
+  const movimientosVistos = useRef<Set<string> | null>(null);
+  const contador = useRef(0);
+  const ultimosDatos = useRef<DatosConstelacion | null>(null);
+
+  const { nucleo, geometria } = useMemo(() => {
+    const cuentas = datos?.cuentas ?? [];
+    const { nucleo, nodos } = disposicion(cuentas.length);
+    return { nucleo, geometria: cuentas.map((cuenta, i) => ({ cuenta, centro: nodos[i], burbujas: posicionesBurbujas(nodos[i], nucleo) })) };
+  }, [datos]);
+
+  const lanzar = useCallback(
+    (subidas: { cuentaId: string; estado: EstadoConstelacion }[], cuentas: NodoCuenta[]) => {
+      const { nucleo, nodos } = disposicion(cuentas.length);
+      const lista = subidas.slice(0, MAX_PARTICULAS).flatMap((s, i) => {
+        const indice = cuentas.findIndex((c) => c.id === s.cuentaId);
+        if (indice < 0) return [];
+        const hasta = posicionesBurbujas(nodos[indice], nucleo)[ESTADOS_CONSTELACION.indexOf(s.estado)];
+        contador.current += 1;
+        return [{ id: `p-${contador.current}`, desde: nodos[indice], hasta, estado: s.estado, retraso: i * SEPARACION_PARTICULAS_S }];
+      });
+      if (lista.length === 0) return;
+      setParticulas(lista);
+      window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + 2) * 1000);
+    },
+    []
+  );
+
+  const refrescar = useCallback(async () => {
+    try {
+      const r = await leerConstelacionAction();
+      if (!r.ok) return setError(r.mensaje);
+      const d = r.datos;
+      setError(null);
+      lanzar(burbujasQueSubieron(anteriores.current, d.cuentas), d.cuentas);
+      anteriores.current = d.cuentas;
+      // Movimientos que no estaban en el refresco anterior: se resaltan.
+      const ids = d.movimientos.map((m) => m.id);
+      if (movimientosVistos.current) {
+        const recien = ids.filter((id) => !movimientosVistos.current?.has(id));
+        setNuevos(new Set(recien));
+        if (recien.length > 0) window.setTimeout(() => setNuevos(new Set()), 6000);
+      }
+      movimientosVistos.current = new Set(ids);
+      ultimosDatos.current = d;
+      setDatos(d);
+    } catch {
+      setError("Sin conexión: se reintenta solo.");
+    }
+  }, [lanzar]);
+
+  useEffect(() => {
+    void refrescar();
+    const intervalo = window.setInterval(() => document.visibilityState === "visible" && void refrescar(), SEGUNDOS_REFRESCO * 1000);
+    return () => window.clearInterval(intervalo);
+  }, [refrescar]);
+
+  // «✨ Probar efecto» del encabezado: una partícula a cada estado de la
+  // primera cuenta, sin tocar ningún dato.
+  useEffect(() => {
+    const d = ultimosDatos.current;
+    if (prueba === 0 || !d || d.cuentas.length === 0) return;
+    lanzar(
+      ESTADOS_CONSTELACION.map((estado) => ({ cuentaId: d.cuentas[0].id, estado })),
+      d.cuentas
+    );
+  }, [prueba, lanzar]);
+
+  const nombreCuenta = useMemo(() => new Map((datos?.cuentas ?? []).map((c) => [c.id, c.nombre])), [datos]);
+  const destinos = useMemo(() => new Set(particulas.map((p) => `${p.hasta.x}-${p.hasta.y}`)), [particulas]);
+
+  if (!datos) {
+    return <p className={styles.cargando}>{error ?? "Cargando la constelación…"}</p>;
+  }
+
+  return (
+    <div className={styles.constelacion}>
+      <ul className={styles.tarjetas} aria-label="Envíos por estado, todas las cuentas">
+        {ESTADOS_CONSTELACION.map((estado) => (
+          <li key={estado} className={`${styles.tarjeta} ${styles[`estado_${estado}`]}`}>
+            <span className={styles.tarjetaEtiqueta}>{ETIQUETA_ESTADO[estado]}</span>
+            <strong className={styles.tarjetaNumero}>{datos.totales[estado].toLocaleString("es-CO")}</strong>
+          </li>
+        ))}
+      </ul>
+
+      <div className={styles.cuerpo}>
+        <div className={styles.lienzo}>
+          {datos.cuentas.length === 0 ? (
+            <p className={styles.vacio}>Conecta una cuenta de Mercado Libre para ver su constelación.</p>
+          ) : (
+            <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre">
+              <defs>
+                <radialGradient id="zx-nucleo" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" className={styles.nucleoParada} stopOpacity="1" />
+                  <stop offset="70%" className={styles.nucleoParada} stopOpacity="0.85" />
+                  <stop offset="100%" className={styles.nucleoParada} stopOpacity="0" />
+                </radialGradient>
+              </defs>
+
+              {ESTRELLAS.map((e, i) => (
+                <circle key={i} cx={e.x} cy={e.y} r={e.r} className={styles.estrella} style={{ opacity: e.o, animationDelay: `${(i % 9) * 0.6}s` }} />
+              ))}
+
+              {geometria.map(({ cuenta, centro, burbujas }) => (
+                <g key={`lineas-${cuenta.id}`}>
+                  <line x1={nucleo.x} y1={nucleo.y} x2={centro.x} y2={centro.y} className={styles.enlaceCentro} />
+                  {burbujas.map((b, i) => (
+                    <line key={i} x1={centro.x} y1={centro.y} x2={b.x} y2={b.y} className={styles.enlaceBurbuja} />
+                  ))}
+                </g>
+              ))}
+
+              {/* Núcleo: Zilonix y los movimientos de hoy. */}
+              <circle cx={nucleo.x} cy={nucleo.y} r={74} className={styles.halo} />
+              <circle cx={nucleo.x} cy={nucleo.y} r={58} fill="url(#zx-nucleo)" />
+              <text x={nucleo.x} y={nucleo.y + 6} className={styles.nucleoMarca}>
+                Zilonix
+              </text>
+              <text x={nucleo.x} y={nucleo.y + 96} className={styles.nucleoTotal}>
+                {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
+              </text>
+
+              {geometria.map(({ cuenta, centro, burbujas }) => (
+                <g key={cuenta.id}>
+                  <circle cx={centro.x} cy={centro.y} r={RADIO_NODO + 10} className={styles.arcoGiratorio} />
+                  <polygon points={hexagono(centro, RADIO_NODO)} className={styles.nodo} />
+                  <text x={centro.x} y={centro.y - 4} className={styles.nodoIniciales}>
+                    {iniciales(cuenta.nombre)}
+                  </text>
+                  <text x={centro.x} y={centro.y + 20} className={styles.nodoNumero}>
+                    {cuenta.movimientos.toLocaleString("es-CO")}
+                  </text>
+                  <text x={centro.x} y={centro.y + RADIO_NODO + 22} className={styles.nodoNombre}>
+                    {cuenta.nombre.slice(0, 28)}
+                  </text>
+                  <title>{`${cuenta.nombre}: ${cuenta.movimientos} movimientos hoy`}</title>
+
+                  {burbujas.map((b, i) => {
+                    const estado = ESTADOS_CONSTELACION[i];
+                    const llega = destinos.has(`${b.x}-${b.y}`);
+                    return (
+                      <g key={estado} className={`${styles.burbuja} ${styles[`estado_${estado}`]} ${llega ? styles.burbujaLlega : ""}`}>
+                        <polygon points={hexagono(b, RADIO_BURBUJA)} />
+                        <text x={b.x} y={b.y + 4} className={styles.burbujaNumero}>
+                          {cuenta.conteos[estado] > 999 ? "999+" : cuenta.conteos[estado]}
+                        </text>
+                        <text x={b.x} y={b.y + RADIO_BURBUJA + 12} className={styles.burbujaEtiqueta}>
+                          {ETIQUETA_CORTA[estado]}
+                        </text>
+                        <title>{`${cuenta.nombre} · ${ETIQUETA_ESTADO[estado]}: ${cuenta.conteos[estado]}`}</title>
+                      </g>
+                    );
+                  })}
+                </g>
+              ))}
+
+              {particulas.map((p) => (
+                <line
+                  key={p.id}
+                  x1={p.desde.x}
+                  y1={p.desde.y}
+                  x2={p.hasta.x}
+                  y2={p.hasta.y}
+                  pathLength={1}
+                  className={`${styles.particula} ${styles[`estado_${p.estado}`]}`}
+                  style={{ animationDelay: `${p.retraso}s` }}
+                  aria-hidden="true"
+                />
+              ))}
+            </svg>
+          )}
+          {datos.cuentasFuera > 0 && (
+            <p className={styles.nota}>
+              Se dibujan las 4 cuentas con más movimiento; {datos.cuentasFuera} {datos.cuentasFuera === 1 ? "cuenta más suma" : "cuentas más suman"} en las tarjetas de arriba.
+            </p>
+          )}
+          {error && <p className={styles.aviso}>{error}</p>}
+        </div>
+
+        <aside className={styles.movimientos} aria-label="Últimos movimientos de hoy">
+          <p className={styles.movimientosTitulo}>Movimientos</p>
+          {datos.movimientos.length === 0 ? (
+            <p className={styles.vacio}>Todavía no hay movimientos hoy.</p>
+          ) : (
+            <ol className={styles.lista}>
+              {datos.movimientos.map((m) => (
+                <li key={m.id} className={`${styles.movimiento} ${styles[`mov_${m.tipo}`]} ${nuevos.has(m.id) ? styles.movimientoNuevo : ""}`}>
+                  <span className={styles.movimientoTipo}>{ETIQUETA_MOVIMIENTO[m.tipo]}</span>
+                  <span className={styles.movimientoPedido}>#{m.pedido}</span>
+                  <span className={styles.movimientoMeta}>
+                    {nombreCuenta.get(m.cuentaId) ?? "Mercado Libre"} · {hora(m.ts)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </aside>
+      </div>
+      <p className={styles.nota}>
+        Solo Mercado Libre por ahora. Burbujas: envíos de pedidos de los últimos 30 días en su estado actual; «Ventas hoy» y «Entregado hoy» cuentan solo hoy.
+      </p>
+    </div>
+  );
+}
