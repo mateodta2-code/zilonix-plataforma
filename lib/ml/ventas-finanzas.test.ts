@@ -72,7 +72,7 @@ describe("sincronizarVentasCuenta (issue #130)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const resultado = await sincronizarVentasCuenta(empresaId, cuentaMlId, "123456", { desde: new Date("2026-10-20T00:00:00Z") }, sinEspera);
-    expect(resultado).toEqual({ leidas: 1, guardadas: 1, congeladas: 1, fallidas: 0, cortadaPorLimite: false });
+    expect(resultado).toEqual({ leidas: 1, guardadas: 1, congeladas: 1, fallidas: 0, cortadaPorLimite: false, cortadaPorTiempo: false });
 
     // Pago aprobado tarde: entra porque se busca por última actualización.
     const busqueda = new URL(fetchMock.mock.calls[0][0] as string);
@@ -165,6 +165,7 @@ describe("sincronizarVentasCuenta (issue #130)", () => {
           });
         }
         if (u.pathname === "/items") return json([{ code: 200, body: { id: "MCO201" } }]);
+        if (u.pathname === "/items/MCO201") return json({ id: "MCO201" });
         throw new Error(`fetch no esperado: ${u.pathname}`);
       })
     );
@@ -203,6 +204,50 @@ describe("sincronizarVentasCuenta (issue #130)", () => {
     expect(filas.map((f) => [f.orden, f.sku, f.imagen]).sort()).toEqual([
       ["301", "SYNC-1", null],
       ["302", "SYNC-1", null],
+    ]);
+  });
+
+  // Issue #805: la foto no se pierde si el multiget falla una vez.
+  it("si el multiget de /items da 403, 5xx o code != 200, reintenta SOLO esas líneas por /items/{id} y guarda la foto", async () => {
+    const pedidosItems: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = new URL(url);
+        if (u.pathname === "/orders/search") {
+          return json({ results: u.searchParams.get("offset") === "0" ? [orden(801, { shipping: null }), orden(802, { shipping: null }), orden(803, { shipping: null })] : [] });
+        }
+        if (u.pathname === "/items") {
+          const ids = u.searchParams.get("ids");
+          if (ids === "MCO801") return json({ message: "forbidden" }, 403);
+          if (ids === "MCO802") return json({}, 500);
+          return json([{ code: 404, body: { id: "MCO803" } }]);
+        }
+        if (u.pathname.startsWith("/items/")) {
+          pedidosItems.push(u.pathname + u.search);
+          return json({ id: u.pathname.split("/")[2], secure_thumbnail: `https://http2.mlstatic.com/D_${u.pathname.split("/")[2]}.jpg` });
+        }
+        throw new Error(`fetch no esperado: ${u.pathname}`);
+      })
+    );
+    const resultado = await sincronizarVentasCuenta(empresaId, cuentaMlId, "123456", { desde: new Date("2026-10-20T00:00:00Z") }, sinEspera);
+    expect(resultado).toMatchObject({ leidas: 3, guardadas: 3, fallidas: 0 });
+    expect(pedidosItems).toEqual([
+      "/items/MCO801?attributes=id,secure_thumbnail,thumbnail",
+      "/items/MCO802?attributes=id,secure_thumbnail,thumbnail",
+      "/items/MCO803?attributes=id,secure_thumbnail,thumbnail",
+    ]);
+    const filas = await dbComoEmpresa(empresaId, (tx) =>
+      tx
+        .select({ orden: pedidos.pedidoIdExterno, imagen: pedidoItems.imagenUrl })
+        .from(pedidoItems)
+        .innerJoin(pedidos, eq(pedidos.id, pedidoItems.pedidoId))
+        .where(and(eq(pedidos.empresaId, empresaId), inArray(pedidos.pedidoIdExterno, ["801", "802", "803"])))
+    );
+    expect(filas.map((f) => [f.orden, f.imagen]).sort()).toEqual([
+      ["801", "https://http2.mlstatic.com/D_MCO801.jpg"],
+      ["802", "https://http2.mlstatic.com/D_MCO802.jpg"],
+      ["803", "https://http2.mlstatic.com/D_MCO803.jpg"],
     ]);
   });
 

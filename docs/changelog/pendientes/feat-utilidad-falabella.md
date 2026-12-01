@@ -1,0 +1,1 @@
+- Inicio: la utilidad (antes y después de publicidad), el margen y el avance de la meta ahora suman Mercado Libre + Falabella (solo órdenes calculadas con reporte; las estimadas, sin reporte, sin costo o en conflicto no suman y salen como nota). Refs #804

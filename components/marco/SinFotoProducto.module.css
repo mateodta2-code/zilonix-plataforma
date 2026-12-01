@@ -1,0 +1,19 @@
+/* Respaldo de marca cuando un producto no tiene foto (o su URL falla):
+   nunca un cuadro negro vacío. El tamaño lo pone quien lo usa (88px en
+   pedidos, 110px en despachos) con `className`. Sin `box-shadow: none`. */
+.sinFoto {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--plata-medio) 55%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--azul-metal-2) 22%, var(--superficie-2)), var(--superficie-2));
+  color: var(--texto-suave-superficie-2);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}

@@ -231,6 +231,35 @@ export function ventaDesdeMl(
   };
 }
 
+// Mercado Libre a veces entrega la miniatura con http://. Solo se sube a
+// https cuando el host es *.mlstatic.com (nunca se reescribe un host ajeno).
+export function imagenMlSegura(valor: unknown): string | null {
+  if (typeof valor !== "string" || !valor) return null;
+  if (valor.startsWith("http://")) {
+    try {
+      const url = new URL(valor);
+      if (url.hostname === "mlstatic.com" || url.hostname.endsWith(".mlstatic.com")) {
+        url.protocol = "https:";
+        return url.toString();
+      }
+    } catch {
+      return valor;
+    }
+  }
+  return valor;
+}
+
+function imagenDeCuerpoItem(cuerpo: Record<string, unknown>): string | null {
+  return imagenMlSegura(cuerpo.secure_thumbnail) ?? imagenMlSegura(cuerpo.thumbnail);
+}
+
+// Respuesta de GET /items/{id}?attributes=id,secure_thumbnail,thumbnail
+// (reintento de una línea que el multiget dejó sin foto).
+export function imagenDesdeItemMl(respuesta: unknown): string | null {
+  if (!respuesta || typeof respuesta !== "object" || Array.isArray(respuesta)) return null;
+  return imagenDeCuerpoItem(respuesta as Record<string, unknown>);
+}
+
 // Respuesta de /items?ids=…&attributes=id,secure_thumbnail,thumbnail,attributes.
 export function publicacionesDesdeItemsMl(respuesta: unknown): Map<string, PublicacionVentaMl> {
   const resultado = new Map<string, PublicacionVentaMl>();
@@ -238,7 +267,7 @@ export function publicacionesDesdeItemsMl(respuesta: unknown): Map<string, Publi
   for (const fila of respuesta as { code?: number; body?: Record<string, unknown> }[]) {
     if (fila?.code !== 200 || !fila.body || typeof fila.body.id !== "string") continue;
     const cuerpo = fila.body;
-    const imagen = typeof cuerpo.secure_thumbnail === "string" && cuerpo.secure_thumbnail ? cuerpo.secure_thumbnail : typeof cuerpo.thumbnail === "string" && cuerpo.thumbnail ? cuerpo.thumbnail : null;
+    const imagen = imagenDeCuerpoItem(cuerpo);
     const atributos = Array.isArray(cuerpo.attributes) ? (cuerpo.attributes as { id?: unknown; value_name?: unknown }[]) : [];
     const sellerSku = textoONull(atributos.find((a) => a?.id === "SELLER_SKU")?.value_name);
     resultado.set(cuerpo.id as string, { imagenUrl: imagen, sellerSku });

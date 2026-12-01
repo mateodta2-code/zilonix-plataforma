@@ -15,8 +15,10 @@
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { guardarVentaFinanzas, type ResultadoGuardarVenta } from "@/lib/finanzas/guardar-venta";
+import { rellenarImagenesPedidos } from "@/lib/trabajos/rellenarImagenesPedidos";
 import { sincronizarInventarioPedido } from "@/lib/inventario/pedidos-ml";
 import {
+  imagenDesdeItemMl,
   publicacionesDesdeItemsMl,
   ventaDesdeMl,
   type CostosEnvioMl,
@@ -78,6 +80,21 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
       console.warn(`[ventas-finanzas] no se pudieron leer las publicaciones ${lote.join(",")}; la venta se guarda sin foto:`, error.message);
+    }
+  }
+  // Reintento puntual (issue #805): solo las líneas que quedaron sin foto
+  // (multiget con 403/5xx o fila con code !== 200) se piden una por una con
+  // GET /items/{id}. Antes la venta quedaba con imagen vacía para siempre.
+  // Un 429 se propaga igual que en el multiget.
+  for (const id of validos) {
+    if (resultado.get(id)?.imagenUrl) continue;
+    try {
+      const resp = await leerConReintento<unknown>(`/items/${id}`, token, "?attributes=id,secure_thumbnail,thumbnail", esperar);
+      const imagen = resp.ok ? imagenDesdeItemMl(resp.data) : null;
+      if (imagen) resultado.set(id, { imagenUrl: imagen, sellerSku: resultado.get(id)?.sellerSku ?? null });
+    } catch (error) {
+      if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
+      console.warn(`[ventas-finanzas] la publicación ${id} sigue sin foto tras el reintento:`, error.message);
     }
   }
   return resultado;
@@ -199,6 +216,18 @@ export type ResultadoSyncVentas = {
   fallidas: number;
   // true si un 429 persistente cortó la cuenta: retomar con el mismo rango.
   cortadaPorLimite: boolean;
+  // true si se venció `limiteMs` (presupuesto del llamador) a mitad del lote.
+  cortadaPorTiempo: boolean;
+};
+
+export type OpcionesSyncVentas = {
+  // "siempre" (por defecto): una fila de auditoría por corrida (botón manual,
+  // importación). "si_hay_cambios": el respaldo automático solo deja fila si
+  // hubo una orden nueva, una fallida o un corte — si no, ~96 filas al día
+  // por cuenta llenarían /panel/actividad.
+  auditoria?: "siempre" | "si_hay_cambios";
+  // Tope de tiempo (epoch ms). Antes de cada orden, si ya venció, corta.
+  limiteMs?: number;
 };
 
 // Por cuenta: órdenes con fecha de ÚLTIMA ACTUALIZACIÓN en el rango (una
@@ -210,11 +239,13 @@ export async function sincronizarVentasCuenta(
   cuentaMlId: string,
   cuentaIdExterna: string,
   rango: { desde: Date; hasta?: Date },
-  esperar: Esperar = esperarDeVerdad
+  esperar: Esperar = esperarDeVerdad,
+  opciones: OpcionesSyncVentas = {}
 ): Promise<ResultadoSyncVentas> {
   if (!PATRON_ID_NUMERICO.test(cuentaIdExterna)) throw new Error("cuentaIdExterna inválido — no se llamó a la API.");
   const token = await obtenerAccessTokenVigente(empresaId, cuentaMlId);
-  const resultado: ResultadoSyncVentas = { leidas: 0, guardadas: 0, congeladas: 0, fallidas: 0, cortadaPorLimite: false };
+  const resultado: ResultadoSyncVentas = { leidas: 0, guardadas: 0, congeladas: 0, fallidas: 0, cortadaPorLimite: false, cortadaPorTiempo: false };
+  let nuevas = 0;
 
   // Una línea por cuenta con lo que pasó con la liberación (bug de
   // staging del 19-nov: por-cobrar en 0 sin ningún rastro en los logs).
@@ -228,10 +259,15 @@ export async function sincronizarVentasCuenta(
       if (!resp.ok) throw new Error(`Mercado Libre respondió ${resp.status} al buscar ventas.`);
       const pagina = resp.data.results ?? [];
       for (const orden of pagina) {
+        if (opciones.limiteMs !== undefined && Date.now() >= opciones.limiteMs) {
+          resultado.cortadaPorTiempo = true;
+          break;
+        }
         resultado.leidas += 1;
         try {
           const guardada = await guardarOrdenMl(empresaId, cuentaMlId, token, orden, esperar);
           resultado.guardadas += 1;
+          if (guardada.nueva) nuevas += 1;
           if (guardada.recienCongelada) resultado.congeladas += 1;
           liberaciones.set(guardada.liberacion, (liberaciones.get(guardada.liberacion) ?? 0) + 1);
           // Issue "Despachados (15 días)" — bug real: antes de esto,
@@ -268,17 +304,30 @@ export async function sincronizarVentasCuenta(
           console.error(`[ventas-finanzas] la orden ${orden.id} no se pudo guardar:`, error instanceof Error ? error.message : "error desconocido");
         }
       }
-      if (pagina.length < TAMANO_PAGINA) break;
+      if (resultado.cortadaPorTiempo || pagina.length < TAMANO_PAGINA) break;
     }
   } catch (error) {
     if (!(error instanceof LimiteMercadoLibreError)) throw error;
     resultado.cortadaPorLimite = true;
+  }
+  // Issue #805: la sincronización periódica completa las fotos que quedaron
+  // vacías (sin tocar workflows). Best-effort: un fallo aquí nunca tumba la
+  // sincronización de ventas, y si ya se cortó por límite 429 se deja para
+  // la próxima corrida.
+  if (!resultado.cortadaPorLimite) {
+    try {
+      await rellenarImagenesPedidos(empresaId, cuentaMlId, { esperar });
+    } catch (error) {
+      console.error(`[ventas-finanzas] no se pudieron rellenar las fotos de la cuenta ${cuentaMlId}:`, error instanceof Error ? error.message : "error desconocido");
+    }
   }
   if (liberaciones.size > 0) {
     const resumen = [...liberaciones].map(([estado, n]) => `${estado} ${n}`).join(", ");
     console.info(`[liberacion] cuenta ${cuentaMlId}: ${resumen}.`);
   }
 
+  const sinCambios = nuevas === 0 && resultado.fallidas === 0 && !resultado.cortadaPorLimite && !resultado.cortadaPorTiempo;
+  if (opciones.auditoria === "si_hay_cambios" && sinCambios) return resultado;
   await dbComoEmpresa(empresaId, (tx) =>
     registrarAuditoria(tx, {
       empresaId,
@@ -289,7 +338,7 @@ export async function sincronizarVentasCuenta(
       entidadId: cuentaMlId,
       detalle:
         `Ventas leídas ${resultado.leidas}, guardadas ${resultado.guardadas}, congeladas ${resultado.congeladas}, con error ${resultado.fallidas}` +
-        (resultado.cortadaPorLimite ? "; cortada por el límite de Mercado Libre, se retoma en la próxima corrida." : "."),
+        (resultado.cortadaPorLimite ? "; cortada por el límite de Mercado Libre, se retoma en la próxima corrida." : resultado.cortadaPorTiempo ? "; cortada por tiempo, se retoma en la próxima corrida." : "."),
     })
   );
   return resultado;
