@@ -53,7 +53,16 @@ const MAX_PARTICULAS = 8;
 const SEPARACION_PARTICULAS_S = 0.35;
 
 type Punto = { x: number; y: number };
-type Particula = { id: string; desde: Punto; hasta: Punto; estado: EstadoConstelacion; retraso: number };
+// venta = la lanza ZIX (sale de su pecho, no del hexágono de la cuenta).
+type Particula = { id: string; desde: Punto; hasta: Punto; estado: EstadoConstelacion; retraso: number; venta: boolean };
+
+// 2-dic-2026 (pedido del usuario): el destello de cada venta sale de ZIX.
+// Se espera a que ZIX despegue en su salto (cuadro ~18 de la celebración,
+// 0,35 s) para que parezca que la lanza.
+const RETRASO_LANZAMIENTO_S = 0.4;
+function pechoZix(nucleo: Punto, cuentas: number): Punto {
+  return { x: nucleo.x, y: nucleo.y + PIES_ZIX - altoZix(cuentas) * 0.55 };
+}
 
 // Dónde va el núcleo y cada cuenta. Con una sola cuenta, núcleo a la
 // izquierda y cuenta a la derecha (centrados); con dos, a los lados del
@@ -166,12 +175,22 @@ export function Constelacion({ prueba }: { prueba: number }) {
         const indice = cuentas.findIndex((c) => c.id === s.cuentaId);
         if (indice < 0) return [];
         const hasta = posicionesBurbujas(nodos[indice], nucleo)[ESTADOS_CONSTELACION.indexOf(s.estado)];
+        const venta = s.estado === "ventas";
         contador.current += 1;
-        return [{ id: `p-${contador.current}`, desde: nodos[indice], hasta, estado: s.estado, retraso: i * SEPARACION_PARTICULAS_S }];
+        return [
+          {
+            id: `p-${contador.current}`,
+            desde: venta ? pechoZix(nucleo, cuentas.length) : nodos[indice],
+            hasta,
+            estado: s.estado,
+            retraso: i * SEPARACION_PARTICULAS_S + (venta ? RETRASO_LANZAMIENTO_S : 0),
+            venta,
+          },
+        ];
       });
       if (lista.length === 0) return;
       setParticulas(lista);
-      window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + 2) * 1000);
+      window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + RETRASO_LANZAMIENTO_S + 3) * 1000);
     },
     []
   );
@@ -322,17 +341,24 @@ export function Constelacion({ prueba }: { prueba: number }) {
               ))}
 
               {particulas.map((p) => (
-                <line
-                  key={p.id}
-                  x1={p.desde.x}
-                  y1={p.desde.y}
-                  x2={p.hasta.x}
-                  y2={p.hasta.y}
-                  pathLength={1}
-                  className={`${styles.particula} ${styles[`estado_${p.estado}`]}`}
-                  style={{ animationDelay: `${p.retraso}s` }}
-                  aria-hidden="true"
-                />
+                <g key={p.id} aria-hidden="true" className={styles[`estado_${p.estado}`]}>
+                  <line
+                    x1={p.desde.x}
+                    y1={p.desde.y}
+                    x2={p.hasta.x}
+                    y2={p.hasta.y}
+                    pathLength={1}
+                    className={`${styles.particula} ${p.venta ? styles.particulaVenta : ""}`}
+                    style={{ animationDelay: `${p.retraso}s` }}
+                  />
+                  {/* La venta estalla al llegar a su burbuja. */}
+                  {p.venta && (
+                    <>
+                      <circle cx={p.hasta.x} cy={p.hasta.y} r={10} className={styles.impactoVenta} style={{ animationDelay: `${p.retraso + 1.05}s` }} />
+                      <circle cx={p.hasta.x} cy={p.hasta.y} r={10} className={styles.anilloVenta} style={{ animationDelay: `${p.retraso + 1.05}s` }} />
+                    </>
+                  )}
+                </g>
               ))}
             </svg>
           )}
