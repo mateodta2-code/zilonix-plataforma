@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { leerEnVivo, type DatosEnVivo } from "@/lib/en-vivo/datos";
+import { leerConstelacion, type DatosConstelacion } from "@/lib/en-vivo/constelacion";
 import { leerMontoMeta } from "@/lib/en-vivo/calculo";
 import { guardarMetaVentasDia, quitarMetaVentasDia } from "@/lib/en-vivo/meta-dia";
 import { usuarioYEmpresaActiva } from "@/lib/inventario/sesion";
@@ -14,12 +15,26 @@ import { requiereDueno, requierePermiso, SinPermisoError, SoloDuenoError } from 
 
 export type ResultadoEnVivo = { ok: true; datos: DatosEnVivo } | { ok: false; mensaje: string };
 export type ResultadoMeta = { ok: true } | { ok: false; mensaje: string };
+export type ResultadoConstelacion = { ok: true; datos: DatosConstelacion } | { ok: false; mensaje: string };
 
 export async function leerEnVivoAction(): Promise<ResultadoEnVivo> {
   const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
   try {
     await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
     return { ok: true, datos: await leerEnVivo(empresaId, usuarioId) };
+  } catch (error) {
+    if (error instanceof SinPermisoError) return { ok: false, mensaje: "Tu rol no puede ver ventas." };
+    throw error;
+  }
+}
+
+// Vista «Constelación» (1-dic-2026): mismo permiso que el resto de En vivo.
+// Solo se pide mientras esa vista está abierta.
+export async function leerConstelacionAction(): Promise<ResultadoConstelacion> {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  try {
+    await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
+    return { ok: true, datos: await leerConstelacion(empresaId, usuarioId) };
   } catch (error) {
     if (error instanceof SinPermisoError) return { ok: false, mensaje: "Tu rol no puede ver ventas." };
     throw error;
