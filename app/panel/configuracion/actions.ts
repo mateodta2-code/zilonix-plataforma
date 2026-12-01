@@ -53,13 +53,15 @@ export async function cambiarVisibilidadAction(formData: FormData) {
 
 // La vendedora pide convenio sobre una bodega pública de otra empresa.
 // Aprobar o pedir convenios compromete stock de una empresa con otra:
-// pide configuracion.autorizar (Dueño y Gerente).
+// pide configuracion.autorizar (Dueño y Gerente). Con terceroId (un tercero
+// proveedor_producto propio) el convenio es de proveedor (Refs #830).
 export async function solicitarConvenioAction(formData: FormData) {
   const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
   await requierePermiso(usuarioId, empresaId, "configuracion", "autorizar");
   const bodegaId = String(formData.get("bodegaId") ?? "");
+  const terceroId = textoDe(formData.get("terceroId")) ?? null;
   try {
-    await solicitarConvenio(empresaId, usuarioId, bodegaId);
+    await solicitarConvenio(empresaId, usuarioId, bodegaId, terceroId);
   } catch (error) {
     const mensaje = mensajeParaPersona(error);
     if (!mensaje) throw error;
