@@ -116,6 +116,18 @@ describe("eliminarCostoSku", () => {
     expect(await leerCostoSku(empresaAId, "CAT-1")).not.toBeNull();
   });
 
+  it("un SKU archivado del catálogo, sin otros usos, sí se elimina de la maestra", async () => {
+    const { empresaAId, usuarioAId } = await empresaConSku("ARCH-1");
+    await dbComoEmpresa(empresaAId, (tx) =>
+      tx.insert(skus).values({ empresaId: empresaAId, codigo: "ARCH-1", nombre: "Archivado", archivadoEn: new Date("2026-11-01T12:00:00Z") })
+    );
+
+    expect(await eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "ARCH-1", codigoConfirmacion: "ARCH-1" })).toEqual({
+      sku: "ARCH-1",
+    });
+    expect(await leerCostoSku(empresaAId, "ARCH-1")).toBeNull();
+  });
+
   it("bloquea si es la base de un combo: con fila propia o con ventas del combo", async () => {
     const { empresaAId, usuarioAId } = await empresaConSku("BASE");
     await guardarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "BASEX2", datos: { precioMinimoComboX2: "5000" } });

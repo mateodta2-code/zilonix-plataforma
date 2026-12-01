@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, pedidoItems, pedidosFalabella, publicaciones, publicacionesFalabella, skus, terceros } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
@@ -264,8 +264,9 @@ export type UsosCostoSku = {
   ventas: boolean;
   // publicaciones de ML enlazadas a un SKU del catálogo con este código.
   publicacionMl: boolean;
-  // El código existe en el catálogo de Inventario (`skus`), aunque no
-  // tenga publicación: Inventario lo sigue usando.
+  // El código existe VIGENTE en el catálogo de Inventario (`skus`),
+  // aunque no tenga publicación. Uno archivado (Refs #280) ya salió de
+  // listas y selectores: no bloquea por sí solo.
   catalogoInventario: boolean;
   publicacionFalabella: boolean;
   ventasFalabella: boolean;
@@ -330,7 +331,7 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
   const enCatalogo = await tx
     .select({ id: skus.id })
     .from(skus)
-    .where(and(eq(skus.empresaId, empresaId), enLista(skus.codigo, [sku])))
+    .where(and(eq(skus.empresaId, empresaId), isNull(skus.archivadoEn), enLista(skus.codigo, [sku])))
     .limit(1);
   const publicacionFala = await tx
     .select({ id: publicacionesFalabella.id })
