@@ -11,7 +11,7 @@ import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
 import { fijarMetaAction } from "@/app/panel/meta/actions";
 import { Comparativo, InversionPublicidad, Participacion } from "./GraficasCuenta";
 import { RefrescoAutomatico } from "./RefrescoAutomatico";
-import { plural } from "./textosTablero";
+import { notasUtilidadFalabella, plural } from "./textosTablero";
 import styles from "./inicio.module.css";
 
 // Inicio (Sharel y el equipo, 13-nov) — tres partes, solo con
@@ -76,6 +76,7 @@ function detalleUtilidad(ind: Indicadores): string[] {
     ...(u.ventasSinCosto > 0 ? [`${plural(u.ventasSinCosto, "venta", "ventas")} sin costo no entran (${plata(monedaDe(ind), u.recaudoSinCosto)})`] : []),
     ...(u.variasMonedas ? ["Hay ventas en varias monedas: la utilidad por moneda llega después"] : []),
     ...(!u.variasMonedas && u.utilidad === null && u.ventas > 0 ? ["Ninguna venta tiene costo cargado"] : []),
+    ...notasUtilidadFalabella(u, (m) => plata(monedaDe(ind), m)),
   ];
 }
 
@@ -119,7 +120,11 @@ function Tarjetas({ ind, completo, tablero }: { ind: Indicadores; completo: bool
       <TarjetaKpi
         titulo="Margen"
         valor={mostrarPorcentaje(ind.margen)}
-        detalle={["Utilidad ÷ recaudo de las ventas con costo (antes de publicidad)."]}
+        detalle={[
+          ind.utilidad.falabella?.incluida
+            ? "Utilidad ÷ recaudo de las ventas con costo (Mercado Libre) y las órdenes calculadas (Falabella), antes de publicidad."
+            : "Utilidad ÷ recaudo de las ventas con costo (antes de publicidad).",
+        ]}
       />
       {completo && <TarjetaKpi titulo="Publicidad" valor={pub.valor} detalle={pub.detalle} />}
       {completo && (
@@ -237,6 +242,7 @@ function SeccionMeta({ meta, mes, puedeFijarMeta, avisoMeta }: Pick<Props, "meta
           <p className={styles.ayuda}>
             La utilidad solo cuenta las ventas con costo cargado
             {mes.utilidad.ventasSinCosto > 0 ? ` (${plural(mes.utilidad.ventasSinCosto, "venta", "ventas")} sin costo no entran)` : ""}.{" "}
+            {notasUtilidadFalabella(mes.utilidad, (m) => plata(moneda, m)).join(" · ")}{" "}
             {mes.publicidad.iva === null && mes.publicidad.costo !== null ? "La publicidad va sin IVA porque no está configurado." : ""}
           </p>
         </>

@@ -15,7 +15,7 @@ import { inicioMesBogota, textoResultadoCuenta, traerVentasDelMes } from "./trae
 
 type Sincronizar = (empresaId: string, cuentaMlId: string, cuentaIdExterna: string, rango: { desde: Date }) => Promise<ResultadoSyncVentas>;
 
-const SYNC_VACIO: ResultadoSyncVentas = { leidas: 0, guardadas: 0, congeladas: 0, fallidas: 0, cortadaPorLimite: false };
+const SYNC_VACIO: ResultadoSyncVentas = { leidas: 0, guardadas: 0, congeladas: 0, fallidas: 0, cortadaPorLimite: false, cortadaPorTiempo: false };
 
 describe("inicioMesBogota (issue #131)", () => {
   it("es las 00:00 de Bogotá del día 1, también cuando en UTC ya es otro mes", () => {

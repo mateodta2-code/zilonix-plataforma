@@ -72,7 +72,7 @@ describe("sincronizarVentasCuenta (issue #130)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const resultado = await sincronizarVentasCuenta(empresaId, cuentaMlId, "123456", { desde: new Date("2026-10-20T00:00:00Z") }, sinEspera);
-    expect(resultado).toEqual({ leidas: 1, guardadas: 1, congeladas: 1, fallidas: 0, cortadaPorLimite: false });
+    expect(resultado).toEqual({ leidas: 1, guardadas: 1, congeladas: 1, fallidas: 0, cortadaPorLimite: false, cortadaPorTiempo: false });
 
     // Pago aprobado tarde: entra porque se busca por última actualización.
     const busqueda = new URL(fetchMock.mock.calls[0][0] as string);
