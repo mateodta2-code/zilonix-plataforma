@@ -131,18 +131,48 @@
   }
 }
 
-/* Núcleo claro en tema oscuro y oscuro en tema claro (los tokens
-   «zona-oscura» se invierten solos). */
-.nucleoParada {
-  stop-color: var(--texto-zona-oscura);
+/* ZIX, la mascota (2-dic-2026): flota sin parar y salta cuando salen
+   partículas. Solo transform (barato para el TV). */
+.zix {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flota 3.6s ease-in-out infinite;
 }
 
-.nucleoMarca {
-  text-anchor: middle;
-  font-family: var(--fuente-titulos);
-  font-size: 22px;
-  font-weight: 800;
+@keyframes flota {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(2deg);
+  }
+}
+
+.zixSalta {
+  animation: salta 0.8s cubic-bezier(0.3, 1.6, 0.5, 1) 2, flota 3.6s ease-in-out 1.6s infinite;
+}
+
+@keyframes salta {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-16px) scale(1.07);
+  }
+}
+
+.zixAro {
   fill: var(--superficie-2-zona-oscura);
+  stroke: var(--acento-fuerte-zona-oscura);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 80%, transparent));
+}
+
+.zixSalta .zixAro {
+  stroke: var(--kpi-exito-texto);
+  filter: drop-shadow(0 0 16px var(--kpi-exito-texto));
 }
 
 .nucleoTotal {
@@ -390,6 +420,8 @@
 @media (prefers-reduced-motion: reduce) {
   .estrella,
   .halo,
+  .zix,
+  .zixSalta,
   .arcoGiratorio,
   .burbujaLlega polygon {
     animation: none;
