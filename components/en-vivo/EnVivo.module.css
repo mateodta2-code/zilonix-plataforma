@@ -76,6 +76,13 @@
   gap: 24px;
 }
 
+/* Columna izquierda: el monto de Modo TV se mide contra ESTA columna
+   (unidades cqi), no contra la pantalla entera. */
+.cifras {
+  min-width: 0;
+  container-type: inline-size;
+}
+
 .etiqueta {
   margin: 0 0 6px;
   font-size: 11px;
@@ -92,6 +99,7 @@
   font-size: clamp(36px, 6vw, 64px);
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   background: var(--degradado-plata-texto-zona-oscura);
   -webkit-background-clip: text;
   background-clip: text;
@@ -301,7 +309,12 @@
 }
 
 .tv .contador {
+  /* 30-nov: con el mapa a la derecha (#803) la columna es media pantalla y
+     11vw cortaba «$ 1.450.232» en un TV. 11.5cqi deja caber hasta
+     cientos de millones en la columna, con margen; la primera línea queda de respaldo para
+     navegadores sin unidades de contenedor. */
   font-size: clamp(64px, 11vw, 160px);
+  font-size: clamp(40px, 11.5cqi, 160px);
 }
 
 .tv .datos {
