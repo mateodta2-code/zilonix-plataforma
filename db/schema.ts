@@ -3436,6 +3436,14 @@ export const pagosMpPorCobrar = pgTable(
 // y la vendedora solo la lee. Los nombres se guardan al pedirlo porque
 // ninguna empresa puede leer la fila de `empresas` de la otra. La solicitud
 // entra por solicitar_convenio() (SECURITY DEFINER), nunca por INSERT directo.
+//
+// Modo «proveedor» (Refs #830): el comercio (vendedora, p. ej. JCR) enlaza
+// el convenio con SU tercero proveedor_producto de la maestra (Infinity), y
+// la dueña despacha sin exigir ni descontar stock de su inventario. Las
+// líneas de esos despachos van sin precio de venta (la dueña no ve el
+// margen del comercio). El tercero SIEMPRE es de la vendedora: la FK
+// compuesta (empresa_vendedora_id, tercero_id) lo garantiza. Modo y tercero
+// solo los escribe solicitar_convenio(): no están en el GRANT UPDATE.
 export const conveniosBodega = pgTable(
   "convenios_bodega",
   {
@@ -3447,6 +3455,13 @@ export const conveniosBodega = pgTable(
     duenaNombre: text("duena_nombre").notNull(),
     vendedoraNombre: text("vendedora_nombre").notNull(),
     estado: text("estado").notNull().default("pendiente"),
+    // 'bodega' (como siempre: exige SKU y descuenta stock de la dueña) o
+    // 'proveedor' (no toca el inventario de la dueña). Default 'bodega':
+    // los convenios que ya existían no cambian.
+    modo: text("modo").notNull().default("bodega"),
+    terceroId: uuid("tercero_id"),
+    // Guardado al pedirlo: la dueña no puede leer los terceros del comercio.
+    terceroNombre: text("tercero_nombre"),
     solicitadoPor: uuid("solicitado_por").references(() => usuarios.id, { onDelete: "set null" }),
     decididoPor: uuid("decidido_por").references(() => usuarios.id, { onDelete: "set null" }),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
@@ -3459,6 +3474,22 @@ export const conveniosBodega = pgTable(
     porVendedora: index("convenios_bodega_vendedora_idx").on(t.empresaVendedoraId, t.estado),
     estadoValido: check("convenios_bodega_estado_valido", sql`${t.estado} in ('pendiente', 'activo', 'pausado', 'rechazado', 'revocado')`),
     distintasEmpresas: check("convenios_bodega_distintas_empresas", sql`${t.empresaDuenaId} <> ${t.empresaVendedoraId}`),
+    modoValido: check(
+      "convenios_bodega_modo_valido",
+      sql`(${t.modo} = 'bodega' and ${t.terceroId} is null) or (${t.modo} = 'proveedor' and ${t.terceroId} is not null)`
+    ),
+    // El tercero es de la maestra del COMERCIO, nunca de la dueña.
+    terceroDeLaVendedora: foreignKey({
+      name: "convenios_bodega_tercero_vendedora_fk",
+      columns: [t.empresaVendedoraId, t.terceroId],
+      foreignColumns: [terceros.empresaId, terceros.id],
+    }).onDelete("restrict"),
+    // Un solo convenio de proveedor vigente por (comercio, tercero): si no,
+    // no se sabría por cuál bodega mandar sus pedidos. Incluye «pausado»
+    // porque se puede reactivar.
+    proveedorVigenteUnico: uniqueIndex("convenios_bodega_proveedor_vigente_unico")
+      .on(t.empresaVendedoraId, t.terceroId)
+      .where(sql`${t.modo} = 'proveedor' and ${t.estado} in ('pendiente', 'activo', 'pausado')`),
   })
 );
 

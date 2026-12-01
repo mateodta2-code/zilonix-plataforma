@@ -81,6 +81,8 @@ describe("convenios entre empresas (RLS + lib)", () => {
     const { comoVendedora } = await listarConvenios(empresaB);
     convenioId = comoVendedora[0].id;
     expect(comoVendedora[0].estado).toBe("pendiente");
+    // Sin tercero sigue naciendo en modo bodega, como antes de #830.
+    expect(comoVendedora[0]).toMatchObject({ modo: "bodega", terceroId: null, terceroNombre: null });
     expect((await listarConvenios(empresaA)).comoDuena).toHaveLength(1);
     expect(await dbComoEmpresa(empresaC, (tx) => tx.select().from(conveniosBodega))).toHaveLength(0);
     // La vendedora no puede cambiar el estado: la RLS filtra la fila (0 filas).
