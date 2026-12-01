@@ -1,6 +1,12 @@
-import PaginaLegal from "@/components/portada/PaginaLegal";
+import type { Metadata } from "next";
+import DocumentoLegal from "@/components/portada/DocumentoLegal";
+import { TEXTO_COOKIES } from "@/lib/legal/cookies-texto";
 
-// Tarea feat-portada-pagina-venta — misma nota que app/terminos/page.tsx.
+export const metadata: Metadata = {
+  title: "Política de cookies · Zilonix Seller",
+};
+
+// Pública, sin sesión — misma nota que app/terminos/page.tsx.
 export default function CookiesPage() {
-  return <PaginaLegal titulo="Cookies" />;
+  return <DocumentoLegal markdown={TEXTO_COOKIES} />;
 }

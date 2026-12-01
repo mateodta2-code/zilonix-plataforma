@@ -32,3 +32,20 @@
   .pagina { padding: 56px 24px 96px; }
   .titulo { font-size: 32px; }
 }
+.otros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--borde);
+  font-size: 14px;
+}
+.otros a {
+  color: var(--texto-suave);
+  text-decoration: none;
+}
+.otros a:hover {
+  color: var(--texto);
+  text-decoration: underline;
+}
