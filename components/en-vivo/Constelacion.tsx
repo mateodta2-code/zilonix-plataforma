@@ -30,7 +30,10 @@ const ANCHO = 1000;
 const ALTO = 660;
 const CENTRO = { x: ANCHO / 2, y: ALTO / 2 };
 const RADIO_NODO = 50;
-// ZIX en el núcleo: un círculo con su busto (public/marca/zix-busto.webp).
+// ZIX en el núcleo (2-dic-2026): un círculo con un bucle de video de 5 s
+// (public/marca/zix-loop.webm/.mp4, 42-50 KB, sacado del comercial de ZIX)
+// y su cuadro fijo (zix-poster.webp) mientras carga o con «reducir
+// movimiento».
 const RADIO_ZIX = 64;
 export const RADIO_ORBITA = 105;
 const RADIO_BURBUJA = 17;
@@ -109,7 +112,10 @@ export function Constelacion({ prueba }: { prueba: number }) {
   const [datos, setDatos] = useState<DatosConstelacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [particulas, setParticulas] = useState<Particula[]>([]);
-  const [zixSalta, setZixSalta] = useState(false);
+  // ZIX salta feliz solo con ventas nuevas (o «Probar efecto»).
+  const [zixFeliz, setZixFeliz] = useState(false);
+  const [sinMovimiento, setSinMovimiento] = useState(false);
+  const ventasAntes = useRef<number | null>(null);
   const [nuevos, setNuevos] = useState<Set<string>>(new Set());
   const anteriores = useRef<NodoCuenta[] | null>(null);
   const movimientosVistos = useRef<Set<string> | null>(null);
@@ -125,6 +131,15 @@ export function Constelacion({ prueba }: { prueba: number }) {
     };
   }, [datos]);
 
+  const celebrar = useCallback(() => {
+    setZixFeliz(true);
+    window.setTimeout(() => setZixFeliz(false), 2200);
+  }, []);
+
+  useEffect(() => {
+    setSinMovimiento(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, []);
+
   const lanzar = useCallback(
     (subidas: { cuentaId: string; estado: EstadoConstelacion }[], cuentas: NodoCuenta[]) => {
       const { nucleo, nodos } = disposicion(cuentas.length);
@@ -137,8 +152,6 @@ export function Constelacion({ prueba }: { prueba: number }) {
       });
       if (lista.length === 0) return;
       setParticulas(lista);
-      setZixSalta(true);
-      window.setTimeout(() => setZixSalta(false), 1600);
       window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + 2) * 1000);
     },
     []
@@ -152,6 +165,9 @@ export function Constelacion({ prueba }: { prueba: number }) {
       setError(null);
       lanzar(burbujasQueSubieron(anteriores.current, d.cuentas), d.cuentas);
       anteriores.current = d.cuentas;
+      // Ventas de hoy (todas las cuentas): si subieron, ZIX celebra.
+      if (ventasAntes.current !== null && d.totales.ventas > ventasAntes.current) celebrar();
+      ventasAntes.current = d.totales.ventas;
       // Movimientos que no estaban en el refresco anterior: se resaltan.
       const ids = d.movimientos.map((m) => m.id);
       if (movimientosVistos.current) {
@@ -165,7 +181,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
     } catch {
       setError("Sin conexión: se reintenta solo.");
     }
-  }, [lanzar]);
+  }, [lanzar, celebrar]);
 
   useEffect(() => {
     void refrescar();
@@ -182,7 +198,8 @@ export function Constelacion({ prueba }: { prueba: number }) {
       ESTADOS_CONSTELACION.map((estado) => ({ cuentaId: d.cuentas[0].id, estado })),
       d.cuentas
     );
-  }, [prueba, lanzar]);
+    celebrar();
+  }, [prueba, lanzar, celebrar]);
 
   const nombreCuenta = useMemo(() => new Map((datos?.cuentas ?? []).map((c) => [c.id, c.nombre])), [datos]);
   const destinos = useMemo(() => new Set(particulas.map((p) => `${p.hasta.x}-${p.hasta.y}`)), [particulas]);
@@ -208,12 +225,6 @@ export function Constelacion({ prueba }: { prueba: number }) {
             <p className={styles.vacio}>Conecta una cuenta de Mercado Libre o Falabella para ver su constelación.</p>
           ) : (
             <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre y Falabella">
-              <defs>
-                <clipPath id="zx-zix-circulo">
-                  <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX} />
-                </clipPath>
-              </defs>
-
               {ESTRELLAS.map((e, i) => (
                 <circle key={i} cx={e.x} cy={e.y} r={e.r} className={styles.estrella} style={{ opacity: e.o, animationDelay: `${(i % 9) * 0.6}s` }} />
               ))}
@@ -227,22 +238,30 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 </g>
               ))}
 
-              {/* Núcleo: ZIX, la mascota de Zilonix (2-dic-2026). Flota todo el
-                  tiempo y da un salto cuando salen partículas. */}
+              {/* Núcleo: ZIX, la mascota de Zilonix, en video. Se mueve solo (el
+                  bucle) y salta feliz SOLO cuando entra una venta. */}
               <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 16} className={styles.halo} />
-              <g className={`${styles.zix} ${zixSalta ? styles.zixSalta : ""}`}>
+              <g className={`${styles.zix} ${zixFeliz ? styles.zixSalta : ""}`}>
                 <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 3} className={styles.zixAro} />
-                <image
-                  href="/marca/zix-busto.webp"
-                  x={nucleo.x - RADIO_ZIX}
-                  y={nucleo.y - RADIO_ZIX}
-                  width={RADIO_ZIX * 2}
-                  height={RADIO_ZIX * 2}
-                  clipPath="url(#zx-zix-circulo)"
-                  preserveAspectRatio="xMidYMid slice"
-                />
+                <foreignObject x={nucleo.x - RADIO_ZIX} y={nucleo.y - RADIO_ZIX} width={RADIO_ZIX * 2} height={RADIO_ZIX * 2}>
+                  <div className={styles.zixMarco}>
+                    {sinMovimiento ? (
+                      <img src="/marca/zix-poster.webp" alt="" className={styles.zixMedio} />
+                    ) : (
+                      <video className={styles.zixMedio} autoPlay muted loop playsInline preload="auto" poster="/marca/zix-poster.webp" aria-hidden="true">
+                        <source src="/marca/zix-loop.webm" type="video/webm" />
+                        <source src="/marca/zix-loop.mp4" type="video/mp4" />
+                      </video>
+                    )}
+                  </div>
+                </foreignObject>
                 <title>ZIX, el asistente de Zilonix Seller</title>
               </g>
+              {zixFeliz && (
+                <text key={contador.current} x={nucleo.x} y={nucleo.y - RADIO_ZIX - 18} className={styles.zixGlobo}>
+                  ¡Venta! 🎉
+                </text>
+              )}
               <text x={nucleo.x} y={nucleo.y + RADIO_ZIX + 34} className={styles.nucleoTotal}>
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
