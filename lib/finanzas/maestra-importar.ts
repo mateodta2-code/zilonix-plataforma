@@ -6,6 +6,7 @@ import { auditoria, costosSku, skus, terceros } from "@/db/schema";
 import { normalizarSkuCodigo } from "@/lib/costos-sku";
 import { leerArchivo, leerMonto, textoDeCelda, type Celda, type FilaArchivo } from "@/lib/importar-archivo";
 import { requierePermiso } from "@/lib/permisos";
+import { congelarVentasPendientesPorSku, type ResumenAplicarCostos } from "./aplicar-costos-maestra";
 import { textoAuditoriaTercero, type DatosTercero } from "@/lib/terceros";
 import { CAMPOS_MAESTRA, ETIQUETAS_CAMPO, type CampoMaestra, type MapeoColumnas } from "./maestra-campos";
 
@@ -490,7 +491,16 @@ export async function previsualizarImportacionMaestra(
   return calcularVistaPrevia(hoja, contexto, manual);
 }
 
-export type ResultadoImportacionMaestra = { nuevas: number; actualizadas: number; sinCambios: number; proveedoresCreados: number };
+export type ResultadoImportacionMaestra = {
+  nuevas: number;
+  actualizadas: number;
+  sinCambios: number;
+  proveedoresCreados: number;
+  // Ventas sin congelar de los SKU del archivo a las que se les aplicó el
+  // costo (aplicar-costos-maestra.ts). null = la maestra se guardó pero
+  // aplicar los costos falló: se reintenta con el botón de Ventas.
+  costosAplicados: ResumenAplicarCostos | null;
+};
 
 // Crea, dentro de la transacción de la importación, los proveedores que
 // el archivo nombra y la empresa no tiene. Devuelve clave normalizada →
@@ -572,7 +582,7 @@ export async function confirmarImportacionMaestra(
   const encabezado = hoja.find((f) => f.celdas.some((c) => c.tipo !== "vacia"));
   const mapeo = manual ?? detectarMapeo((encabezado?.celdas ?? []).map((c) => textoDeCelda(c)));
 
-  return dbComoEmpresa(empresaId, async (tx) => {
+  const guardado = await dbComoEmpresa(empresaId, async (tx) => {
     // Se recalcula adentro de la transacción: si alguien cambió la
     // maestra entre la vista previa y este clic, cuenta lo de ahora.
     const contexto = await cargarContexto(tx, empresaId, hoja, mapeo);
@@ -648,6 +658,26 @@ export async function confirmarImportacionMaestra(
       await tx.insert(auditoria).values(filasAuditoria.slice(i, i + TAMANO_LOTE));
     }
 
-    return { nuevas: nuevas.length, actualizadas: cambiadas.length, sinCambios: vista.resumen.sinCambios, proveedoresCreados: filasAuditoria.filter((a) => a.entidad === "tercero").length };
+    return {
+      nuevas: nuevas.length,
+      actualizadas: cambiadas.length,
+      sinCambios: vista.resumen.sinCambios,
+      proveedoresCreados: filasAuditoria.filter((a) => a.entidad === "tercero").length,
+      // Todos los SKU del archivo, también los "sin cambios": la maestra
+      // pudo tener el costo antes y las ventas seguir pendientes.
+      skus: vista.filas.map((f) => f.sku),
+    };
   });
+
+  // Issue #128 (JCR, dic-2026) — después de guardar (otra transacción):
+  // las ventas pendientes de esos SKU toman el costo ya. Un fallo acá no
+  // deshace la maestra, que ya quedó guardada.
+  const { skus, ...resultado } = guardado;
+  let costosAplicados: ResumenAplicarCostos | null = null;
+  try {
+    costosAplicados = await congelarVentasPendientesPorSku({ empresaId, usuarioId, skus, origen: "importacion" });
+  } catch (error) {
+    console.error("[maestra-importar] no se pudieron aplicar los costos a las ventas pendientes:", error instanceof Error ? error.message : "error desconocido");
+  }
+  return { ...resultado, costosAplicados };
 }

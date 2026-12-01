@@ -15,6 +15,7 @@ import {
   type OmitidoRecalculo,
   type VistaRecalculo,
 } from "@/lib/finanzas/recalcular-costos";
+import { congelarVentasPendientesPorSku, type ResumenAplicarCostos } from "@/lib/finanzas/aplicar-costos-maestra";
 import { parsearFiltroRecalculo, type EntradaFiltroRecalculo, type FiltroRecalculoNormalizado } from "@/lib/finanzas/recalculo-pantalla";
 import { and, eq, isNull } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
@@ -111,6 +112,27 @@ export async function confirmarRecalculoAction(entrada: EntradaFiltroRecalculo &
     }
     if (error instanceof SinPermisoError) return { ok: false, lineas: [SIN_PERMISO_RECALCULO] };
     if (error instanceof FiltroRecalculoInvalidoError) return { ok: false, lineas: [error.message] };
+    throw error;
+  }
+}
+
+// Issue #128 — «Aplicar costos de la maestra»
+// (components/finanzas/PanelAplicarCostosMaestra.tsx): congela con el
+// costo de la maestra hoy TODAS las ventas que siguen sin congelar
+// (lib/finanzas/aplicar-costos-maestra.ts). No toca ventas ya congeladas.
+export type EstadoAplicarCostos = { ok: true; resumen: ResumenAplicarCostos } | { ok: false; lineas: string[] };
+
+export async function aplicarCostosMaestraAction(): Promise<EstadoAplicarCostos> {
+  const contexto = await contextoRecalculo();
+  if (!contexto) return { ok: false, lineas: ["Tu rol no puede aplicar costos."] };
+  try {
+    const resumen = await congelarVentasPendientesPorSku({ empresaId: contexto.empresaId, usuarioId: contexto.usuarioId, origen: "boton" });
+    revalidatePath("/panel/finanzas/ventas");
+    revalidatePath("/panel/finanzas");
+    revalidatePath("/panel/pedidos");
+    return { ok: true, resumen };
+  } catch (error) {
+    if (error instanceof SinPermisoError) return { ok: false, lineas: ["Tu rol no puede aplicar costos."] };
     throw error;
   }
 }

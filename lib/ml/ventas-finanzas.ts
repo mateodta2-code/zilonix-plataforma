@@ -63,6 +63,9 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
   const resultado = new Map<string, PublicacionVentaMl>();
   for (let i = 0; i < validos.length; i += TAMANO_LOTE_ITEMS) {
     const lote = validos.slice(i, i + TAMANO_LOTE_ITEMS);
+    // `variations` viaja en el MISMO multiget (issue #128): el SKU de la
+    // variación vendida sale de acá, sin una llamada más por ítem.
+    //
     // Sin foto no es un error: la venta se guarda igual con imagen vacía
     // (y con el SKU de la orden; el de la publicación solo es respaldo).
     //
@@ -75,7 +78,7 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     // publicación»; el 429 (corta la cuenta) y el 401 (conexión vencida,
     // falla todo lo demás) se siguen propagando.
     try {
-      const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes`, esperar);
+      const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes,variations`, esperar);
       if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
@@ -91,7 +94,7 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     try {
       const resp = await leerConReintento<unknown>(`/items/${id}`, token, "?attributes=id,secure_thumbnail,thumbnail", esperar);
       const imagen = resp.ok ? imagenDesdeItemMl(resp.data) : null;
-      if (imagen) resultado.set(id, { imagenUrl: imagen, sellerSku: resultado.get(id)?.sellerSku ?? null });
+      if (imagen) resultado.set(id, { ...resultado.get(id), imagenUrl: imagen, sellerSku: resultado.get(id)?.sellerSku ?? null });
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
       console.warn(`[ventas-finanzas] la publicación ${id} sigue sin foto tras el reintento:`, error.message);
