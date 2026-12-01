@@ -158,6 +158,21 @@
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--acento-zona-oscura) 70%, transparent));
 }
 
+/* Falabella (1-dic-2026): mismo hexágono, borde verde para distinguirla. */
+.nodoFalabella {
+  stroke: var(--kpi-exito-texto);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--kpi-exito-texto) 60%, transparent));
+}
+
+.nodoMarketplace {
+  text-anchor: middle;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  fill: var(--plata-etiqueta-zona-oscura);
+}
+
 .arcoGiratorio {
   fill: none;
   stroke: var(--acento-fuerte-zona-oscura);
@@ -302,6 +317,12 @@
 }
 .mov_despachado {
   --color-mov: var(--kpi-advertencia-fuerte);
+}
+.mov_listo {
+  --color-mov: var(--plata-etiqueta-zona-oscura);
+}
+.mov_novedad {
+  --color-mov: var(--kpi-peligro-texto);
 }
 .mov_en_camino {
   --color-mov: var(--acento-fuerte-zona-oscura);

@@ -29,6 +29,8 @@ GRANT USAGE ON SCHEMA public TO app_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   empresas, usuarios, roles, membresias, permisos_rol, invitaciones, accesos_temporales, cuentas_ml, avisos_ml,
   cuentas_falabella, pedidos_falabella, publicaciones_falabella,
+  -- Constelación de En vivo (1-dic-2026) — historial de estados de Falabella.
+  pedidos_falabella_eventos,
   -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago.
   cuentas_mp,
   pedidos, publicaciones, importaciones_ml, skus, kit_componentes, pedido_eventos, despachos_ml, productos_ml,
@@ -370,6 +372,8 @@ ALTER TABLE cuentas_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cuentas_falabella FORCE ROW LEVEL SECURITY;
 ALTER TABLE pedidos_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pedidos_falabella FORCE ROW LEVEL SECURITY;
+ALTER TABLE pedidos_falabella_eventos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pedidos_falabella_eventos FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones_falabella FORCE ROW LEVEL SECURITY;
 -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago, mismo criterio
@@ -773,6 +777,11 @@ CREATE POLICY aislamiento_pagos_mp_por_cobrar ON pagos_mp_por_cobrar
 
 DROP POLICY IF EXISTS aislamiento_pedidos_falabella ON pedidos_falabella;
 CREATE POLICY aislamiento_pedidos_falabella ON pedidos_falabella
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+-- Constelación de En vivo (1-dic-2026) — mismo patrón que pedidos_falabella.
+DROP POLICY IF EXISTS aislamiento_pedidos_falabella_eventos ON pedidos_falabella_eventos;
+CREATE POLICY aislamiento_pedidos_falabella_eventos ON pedidos_falabella_eventos
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 DROP POLICY IF EXISTS aislamiento_movimientos_marketplace ON movimientos_marketplace;

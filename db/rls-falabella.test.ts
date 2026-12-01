@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { cuentasFalabella, pedidosFalabella } from "./schema";
+import { cuentasFalabella, pedidosFalabella, pedidosFalabellaEventos } from "./schema";
 import { afirmarAislamiento, crearDosEmpresas, type ContextoDosEmpresas } from "./test-utils/aislamiento";
 import { CuentaFalabellaDeOtraEmpresaError, guardarCuentaConectada, listarCuentasConectadas } from "../lib/falabella/cuentas";
 import { listarPedidosParaPantalla } from "../lib/falabella/pedidos";
@@ -51,6 +51,25 @@ describe("cuentas_falabella / pedidos_falabella (RLS)", () => {
         })
         .returning({ id: pedidosFalabella.id })
     );
+  });
+
+  // Constelación de En vivo (1-dic-2026) — historial de estados.
+  it("pedidos_falabella_eventos: B no ve, no edita ni borra un evento de A, ni cuelga uno suyo de un pedido de A", async () => {
+    const [pedido] = await dbComoEmpresa(contexto.empresaAId, (tx) =>
+      tx
+        .insert(pedidosFalabella)
+        .values({ empresaId: contexto.empresaAId, cuentaFalabellaId: cuentaAId, pedidoIdExterno: `eventos-${randomUUID()}`, fecha: new Date(), total: "1.00", moneda: "COP", estado: "shipped", items: [] })
+        .returning({ id: pedidosFalabella.id })
+    );
+    await afirmarAislamiento(contexto, pedidosFalabellaEventos, (tx, empresaId) =>
+      tx.insert(pedidosFalabellaEventos).values({ empresaId, pedidoFalabellaId: pedido.id, estado: "shipped", estadoAnterior: "pending" }).returning({ id: pedidosFalabellaEventos.id })
+    );
+    // FK compuesta: un evento de B nunca apunta a un pedido de A.
+    await expect(
+      dbComoEmpresa(contexto.empresaBId, (tx) =>
+        tx.insert(pedidosFalabellaEventos).values({ empresaId: contexto.empresaBId, pedidoFalabellaId: pedido.id, estado: "delivered" })
+      )
+    ).rejects.toThrow();
   });
 
   it("la empresa B no ve la cuenta de Falabella de la empresa A", async () => {

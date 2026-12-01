@@ -5,7 +5,7 @@ vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
 vi.mock("@/lib/permisos", () => ({ requierePermiso: vi.fn() }));
 vi.mock("@/app/panel/en-vivo/actions", () => ({ leerConstelacionAction: vi.fn() }));
 
-import { burbujasQueSubieron, clasificarEnvio, conteosVacios, type NodoCuenta } from "./constelacion-reglas";
+import { burbujasQueSubieron, clasificarEnvio, clasificarFalabella, conteosVacios, movimientoFalabella, type NodoCuenta } from "./constelacion-reglas";
 import { disposicion, posicionesBurbujas, RADIO_ORBITA } from "@/components/en-vivo/Constelacion";
 
 // Vista «Constelación» de En vivo (1-dic-2026): reglas puras.
@@ -40,10 +40,31 @@ describe("clasificarEnvio", () => {
   });
 });
 
+describe("Falabella", () => {
+  it("clasifica los estados de GetOrders; failed, canceled y desconocidos no se dibujan", () => {
+    expect(clasificarFalabella("pending", false)).toBe("preparando");
+    expect(clasificarFalabella("ready_to_ship", false)).toBe("listo");
+    expect(clasificarFalabella("shipped", false)).toBe("en_camino");
+    expect(clasificarFalabella("returned", false)).toBe("novedad");
+    expect(clasificarFalabella("delivered", true)).toBe("entregado");
+    expect(clasificarFalabella("delivered", false)).toBeNull();
+    for (const estado of ["failed", "canceled", "desconocido", "algo_nuevo"]) expect(clasificarFalabella(estado, true)).toBeNull();
+  });
+
+  it("cada cambio de estado relevante es un movimiento; pending no", () => {
+    expect(movimientoFalabella("ready_to_ship")).toBe("listo");
+    expect(movimientoFalabella("shipped")).toBe("en_camino");
+    expect(movimientoFalabella("delivered")).toBe("entregado");
+    expect(movimientoFalabella("returned")).toBe("novedad");
+    expect(movimientoFalabella("pending")).toBeNull();
+  });
+});
+
 describe("burbujasQueSubieron", () => {
   const nodo = (id: string, cambios: Partial<NodoCuenta["conteos"]> = {}): NodoCuenta => ({
     id,
     nombre: id,
+    marketplace: "ml",
     movimientos: 0,
     conteos: { ...conteosVacios(), ...cambios },
   });

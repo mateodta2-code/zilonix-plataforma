@@ -9,6 +9,7 @@ import {
   ETIQUETA_CORTA,
   ETIQUETA_ESTADO,
   ETIQUETA_MOVIMIENTO,
+  NOMBRE_MARKETPLACE,
   type DatosConstelacion,
   type EstadoConstelacion,
   type NodoCuenta,
@@ -16,7 +17,7 @@ import {
 import styles from "./Constelacion.module.css";
 
 // Inicio «En vivo» → vista «Constelación» (1-dic-2026): cada cuenta de
-// Mercado Libre es un hexágono y a su alrededor orbitan los estados de sus
+// Mercado Libre o Falabella es un hexágono y a su alrededor orbitan los estados de sus
 // envíos. Cuando un estado sube entre un refresco y el siguiente, viaja una
 // partícula del hexágono a esa burbuja. Diseño propio de Zilonix (idea
 // tomada de un tablero de operación que trajo el usuario; no se copia su
@@ -181,9 +182,9 @@ export function Constelacion({ prueba }: { prueba: number }) {
       <div className={styles.cuerpo}>
         <div className={styles.lienzo}>
           {datos.cuentas.length === 0 ? (
-            <p className={styles.vacio}>Conecta una cuenta de Mercado Libre para ver su constelación.</p>
+            <p className={styles.vacio}>Conecta una cuenta de Mercado Libre o Falabella para ver su constelación.</p>
           ) : (
-            <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre">
+            <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre y Falabella">
               <defs>
                 <radialGradient id="zx-nucleo" cx="50%" cy="50%" r="50%">
                   <stop offset="0%" className={styles.nucleoParada} stopOpacity="1" />
@@ -218,8 +219,11 @@ export function Constelacion({ prueba }: { prueba: number }) {
               {geometria.map(({ cuenta, centro, burbujas }) => (
                 <g key={cuenta.id}>
                   <circle cx={centro.x} cy={centro.y} r={RADIO_NODO + 10} className={styles.arcoGiratorio} />
-                  <polygon points={hexagono(centro, RADIO_NODO)} className={styles.nodo} />
-                  <text x={centro.x} y={centro.y - 4} className={styles.nodoIniciales}>
+                  <polygon points={hexagono(centro, RADIO_NODO)} className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""}`} />
+                  <text x={centro.x} y={centro.y - 24} className={styles.nodoMarketplace}>
+                    {NOMBRE_MARKETPLACE[cuenta.marketplace]}
+                  </text>
+                  <text x={centro.x} y={centro.y - 2} className={styles.nodoIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
                   <text x={centro.x} y={centro.y + 20} className={styles.nodoNumero}>
@@ -228,7 +232,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
                   <text x={centro.x} y={centro.y + RADIO_NODO + 22} className={styles.nodoNombre}>
                     {cuenta.nombre.slice(0, 28)}
                   </text>
-                  <title>{`${cuenta.nombre}: ${cuenta.movimientos} movimientos hoy`}</title>
+                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy`}</title>
 
                   {burbujas.map((b, i) => {
                     const estado = ESTADOS_CONSTELACION[i];
@@ -283,7 +287,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
                   <span className={styles.movimientoTipo}>{ETIQUETA_MOVIMIENTO[m.tipo]}</span>
                   <span className={styles.movimientoPedido}>#{m.pedido}</span>
                   <span className={styles.movimientoMeta}>
-                    {nombreCuenta.get(m.cuentaId) ?? "Mercado Libre"} · {hora(m.ts)}
+                    {nombreCuenta.get(m.cuentaId) ?? "Otra cuenta"} · {hora(m.ts)}
                   </span>
                 </li>
               ))}
@@ -292,7 +296,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
         </aside>
       </div>
       <p className={styles.nota}>
-        Solo Mercado Libre por ahora. Burbujas: envíos de pedidos de los últimos 30 días en su estado actual; «Ventas hoy» y «Entregado hoy» cuentan solo hoy.
+        Burbujas: envíos de pedidos de los últimos 30 días en su estado actual; «Ventas hoy» y «Entregado hoy» cuentan solo hoy. Falabella se actualiza cada vez que corre su sincronización, por eso sus movimientos llegan en tandas.
       </p>
     </div>
   );
