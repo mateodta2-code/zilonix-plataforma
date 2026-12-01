@@ -64,6 +64,21 @@ export function posicionesBurbujas(nodo: Punto, nucleo: Punto): Punto[] {
   });
 }
 
+// Dónde va el nombre de la cuenta: del lado del núcleo, donde no hay
+// burbujas (el abanico mira hacia afuera). 2-dic-2026: debajo del hexágono
+// chocaba con «Preparar» en las cuentas de los lados.
+export function posicionNombre(nodo: Punto, nucleo: Punto): Punto {
+  const dx = nucleo.x - nodo.x;
+  const dy = nucleo.y - nodo.y;
+  const largo = Math.hypot(dx, dy) || 1;
+  const ux = dx / largo;
+  const uy = dy / largo;
+  // Cuenta a un lado: debajo, corrida hacia el núcleo.
+  if (Math.abs(ux) >= Math.abs(uy)) return { x: nodo.x + ux * 34, y: nodo.y + RADIO_NODO + 22 };
+  // Cuenta arriba (núcleo abajo): debajo; cuenta abajo: encima.
+  return uy > 0 ? { x: nodo.x, y: nodo.y + RADIO_NODO + 22 } : { x: nodo.x, y: nodo.y - RADIO_NODO - 14 };
+}
+
 function hexagono(c: Punto, r: number): string {
   return Array.from({ length: 6 }, (_, i) => {
     const a = -Math.PI / 2 + (Math.PI / 3) * i;
@@ -104,7 +119,10 @@ export function Constelacion({ prueba }: { prueba: number }) {
   const { nucleo, geometria } = useMemo(() => {
     const cuentas = datos?.cuentas ?? [];
     const { nucleo, nodos } = disposicion(cuentas.length);
-    return { nucleo, geometria: cuentas.map((cuenta, i) => ({ cuenta, centro: nodos[i], burbujas: posicionesBurbujas(nodos[i], nucleo) })) };
+    return {
+      nucleo,
+      geometria: cuentas.map((cuenta, i) => ({ cuenta, centro: nodos[i], burbujas: posicionesBurbujas(nodos[i], nucleo), nombre: posicionNombre(nodos[i], nucleo) })),
+    };
   }, [datos]);
 
   const lanzar = useCallback(
@@ -229,20 +247,17 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
 
-              {geometria.map(({ cuenta, centro, burbujas }) => (
+              {geometria.map(({ cuenta, centro, burbujas, nombre }) => (
                 <g key={cuenta.id}>
                   <circle cx={centro.x} cy={centro.y} r={RADIO_NODO + 10} className={styles.arcoGiratorio} />
                   <polygon points={hexagono(centro, RADIO_NODO)} className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""}`} />
-                  <text x={centro.x} y={centro.y - 24} className={styles.nodoMarketplace}>
-                    {NOMBRE_MARKETPLACE[cuenta.marketplace]}
-                  </text>
-                  <text x={centro.x} y={centro.y - 2} className={styles.nodoIniciales}>
+                  <text x={centro.x} y={centro.y} className={styles.nodoIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
-                  <text x={centro.x} y={centro.y + 20} className={styles.nodoNumero}>
+                  <text x={centro.x} y={centro.y + 22} className={styles.nodoNumero}>
                     {cuenta.movimientos.toLocaleString("es-CO")}
                   </text>
-                  <text x={centro.x} y={centro.y + RADIO_NODO + 22} className={styles.nodoNombre}>
+                  <text x={nombre.x} y={nombre.y} className={styles.nodoNombre}>
                     {cuenta.nombre.slice(0, 28)}
                   </text>
                   <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy`}</title>
@@ -280,6 +295,17 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 />
               ))}
             </svg>
+          )}
+          {datos.cuentas.length > 0 && (
+            <ul className={styles.leyenda} aria-label="Colores por marketplace">
+              {(["ml", "falabella"] as const)
+                .filter((m) => datos.cuentas.some((c) => c.marketplace === m))
+                .map((m) => (
+                  <li key={m} className={m === "falabella" ? styles.leyendaFalabella : styles.leyendaMl}>
+                    {NOMBRE_MARKETPLACE[m]}
+                  </li>
+                ))}
+            </ul>
           )}
           {datos.cuentasFuera > 0 && (
             <p className={styles.nota}>
