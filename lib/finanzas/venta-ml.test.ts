@@ -90,10 +90,13 @@ describe("ventaDesdeMl (issue #130)", () => {
         body: {
           id: "MCO9",
           attributes: [{ id: "SELLER_SKU", value_name: "ITEM-SKU" }],
+          // Forma real de /items con include_attributes=all: las variaciones
+          // no traen seller_sku; el SKU va en el atributo SELLER_SKU o en
+          // seller_custom_field.
           variations: [
-            { id: 111, seller_sku: "VAR-ROJO" },
-            { id: 222, attributes: [{ id: "SELLER_SKU", value_name: "VAR-AZUL" }] },
-            { id: 333 },
+            { id: 111, attributes: [{ id: "COLOR", value_name: "Rojo" }, { id: "SELLER_SKU", value_name: " VAR-ROJO " }] },
+            { id: 222, attribute_combinations: [{ id: "COLOR", value_name: "Azul" }], seller_custom_field: "VAR-AZUL" },
+            { id: 333, attributes: [{ id: "COLOR", value_name: "Verde" }] },
           ],
         },
       },

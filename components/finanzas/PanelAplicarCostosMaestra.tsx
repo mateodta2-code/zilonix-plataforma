@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { aplicarCostosMaestraAction, type EstadoAplicarCostos } from "@/app/panel/finanzas/ventas/actions";
 import { Boton } from "@/components/marco/Boton";
 import { BarraCarga } from "@/components/marco/BarraCarga";
-import { textoResumenAplicarCostos } from "@/lib/finanzas/aplicar-costos-texto";
+import { textoResumenAplicarCostos, type CursorAplicarCostos } from "@/lib/finanzas/aplicar-costos-texto";
 import estilos from "./ventasUtilidad.module.css";
 
 // Issue #128 — «Aplicar costos de la maestra». Las ventas que se
@@ -22,6 +22,9 @@ export function PanelAplicarCostosMaestra() {
   const [pendiente, iniciar] = useTransition();
   const [confirmando, setConfirmando] = useState(false);
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  // Hay un tope por pasada: si quedan ventas, el próximo clic sigue desde acá.
+  const [cursor, setCursor] = useState<CursorAplicarCostos | null>(null);
+  const [quedan, setQuedan] = useState(0);
 
   function aplicar() {
     setConfirmando(false);
@@ -29,11 +32,13 @@ export function PanelAplicarCostosMaestra() {
     iniciar(async () => {
       let estado: EstadoAplicarCostos;
       try {
-        estado = await aplicarCostosMaestraAction();
+        estado = await aplicarCostosMaestraAction(cursor);
       } catch {
         estado = { ok: false, lineas: ["No se pudieron aplicar los costos. No se cambió nada; inténtalo de nuevo."] };
       }
       if (estado.ok) {
+        setCursor(estado.resumen.cursor);
+        setQuedan(estado.resumen.quedan);
         setAviso({ tipo: "exito", lineas: [textoResumenAplicarCostos(estado.resumen)] });
         router.refresh();
       } else {
@@ -64,7 +69,7 @@ export function PanelAplicarCostosMaestra() {
           </>
         ) : (
           <Boton type="button" onClick={() => setConfirmando(true)} disabled={pendiente}>
-            {pendiente ? "Aplicando…" : "Aplicar costos de la maestra"}
+            {pendiente ? "Aplicando…" : quedan > 0 ? `Seguir aplicando (quedan ${quedan})` : "Aplicar costos de la maestra"}
           </Boton>
         )}
       </div>

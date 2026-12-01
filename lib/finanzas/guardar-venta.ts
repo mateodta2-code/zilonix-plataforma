@@ -174,6 +174,9 @@ async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta:
   const skuIdPorCodigo = new Map(enCatalogo.map((s) => [s.codigo, s.id]));
   const publicacionPorItem = new Map(enPublicaciones.map((p) => [p.externo, p.id]));
 
+  // La venta sigue sin congelar en el momento del UPDATE.
+  const sinCongelar = sql`exists (select 1 from ${pedidosFinanzas} where ${pedidosFinanzas.pedidoId} = ${pedidoId} and ${pedidosFinanzas.empresaId} = ${empresaId} and ${pedidosFinanzas.congeladoTs} is null)`;
+
   for (const [i, linea] of venta.lineas.entries()) {
     const codigo = codigos[i];
     await tx
@@ -206,7 +209,15 @@ async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta:
           comisionMl: comisiones[i],
           fleteMl: fletes[i],
           imagenUrl: sql`coalesce(${pedidoItems.imagenUrl}, ${linea.imagenUrl})`,
-          ...(!congelada && codigo ? { skuCodigo: codigo, skuId: skuIdPorCodigo.get(codigo) ?? null } : {}),
+          ...(!congelada && codigo
+            ? {
+                // Guarda en SQL además del `congelada` leído antes: si otra
+                // transacción congeló la venta en el medio («Aplicar costos de
+                // la maestra»), el SKU congelado se queda como estaba.
+                skuCodigo: sql`case when ${sinCongelar} then ${codigo}::text else ${pedidoItems.skuCodigo} end`,
+                skuId: sql`case when ${sinCongelar} then ${skuIdPorCodigo.get(codigo) ?? null}::uuid else ${pedidoItems.skuId} end`,
+              }
+            : {}),
         },
       });
   }

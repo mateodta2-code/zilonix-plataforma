@@ -19,13 +19,14 @@
 //   Flex = $0 (regla del OS: ML lo revierte después).
 // - forma de entrega = logistic_type del envío, nunca el prefijo del SKU.
 // - SKU = item.seller_sku; si viene vacío y la línea trae variation_id,
-//   el de esa variación de la publicación (seller_sku o su atributo
-//   SELLER_SKU; issue #128, JCR: con variaciones el SKU vive en la
+//   el de esa variación de la publicación (su atributo SELLER_SKU o
+//   seller_custom_field, lib/ml/sku-variacion.ts; issue #128, JCR: con variaciones el SKU vive en la
 //   variación y la venta quedaba sin SKU); si no, el atributo SELLER_SKU
 //   de la publicación. seller_custom_field no se usa.
 // - Montos: los números del JSON pasan a texto decimal sin aritmética
 //   de float (lib/numeros/normalizar-decimal.ts).
 
+import { skusPorVariacionMl } from "@/lib/ml/sku-variacion";
 import { aEscala, textoDeNumeroJson } from "@/lib/numeros/normalizar-decimal";
 import { aCentavos, desdeCentavos, type FormaEntrega } from "./utilidad-venta";
 
@@ -269,21 +270,8 @@ function skuDeVariacionVendida(publicacion: PublicacionVentaMl | undefined, vari
   return publicacion.skuPorVariacion.get(String(variationId)) ?? null;
 }
 
-// variations[] del ítem: seller_sku de la variación o, si viene vacío, su
-// atributo SELLER_SKU (mismo orden que en la orden: seller_sku primero).
-function skusDeVariaciones(variaciones: unknown): Map<string, string> {
-  const resultado = new Map<string, string>();
-  if (!Array.isArray(variaciones)) return resultado;
-  for (const v of variaciones as { id?: unknown; seller_sku?: unknown; attributes?: unknown }[]) {
-    if (!v || (typeof v.id !== "number" && typeof v.id !== "string")) continue;
-    const atributos = Array.isArray(v.attributes) ? (v.attributes as { id?: unknown; value_name?: unknown }[]) : [];
-    const sku = textoONull(v.seller_sku) ?? textoONull(atributos.find((a) => a?.id === "SELLER_SKU")?.value_name);
-    if (sku) resultado.set(String(v.id), sku);
-  }
-  return resultado;
-}
-
-// Respuesta de /items?ids=…&attributes=id,secure_thumbnail,thumbnail,attributes,variations.
+// Respuesta de /items?ids=…&attributes=id,secure_thumbnail,thumbnail,attributes,variations
+// (con include_attributes=all, para el SELLER_SKU de las variaciones).
 export function publicacionesDesdeItemsMl(respuesta: unknown): Map<string, PublicacionVentaMl> {
   const resultado = new Map<string, PublicacionVentaMl>();
   if (!Array.isArray(respuesta)) return resultado;
@@ -293,7 +281,7 @@ export function publicacionesDesdeItemsMl(respuesta: unknown): Map<string, Publi
     const imagen = imagenDeCuerpoItem(cuerpo);
     const atributos = Array.isArray(cuerpo.attributes) ? (cuerpo.attributes as { id?: unknown; value_name?: unknown }[]) : [];
     const sellerSku = textoONull(atributos.find((a) => a?.id === "SELLER_SKU")?.value_name);
-    const skuPorVariacion = skusDeVariaciones(cuerpo.variations);
+    const skuPorVariacion = skusPorVariacionMl(cuerpo.variations);
     resultado.set(cuerpo.id as string, { imagenUrl: imagen, sellerSku, ...(skuPorVariacion.size > 0 ? { skuPorVariacion } : {}) });
   }
   return resultado;

@@ -15,7 +15,7 @@ import {
   type OmitidoRecalculo,
   type VistaRecalculo,
 } from "@/lib/finanzas/recalcular-costos";
-import { congelarVentasPendientesPorSku, type ResumenAplicarCostos } from "@/lib/finanzas/aplicar-costos-maestra";
+import { congelarVentasPendientesPorSku, type CursorAplicarCostos, type ResumenAplicarCostos } from "@/lib/finanzas/aplicar-costos-maestra";
 import { parsearFiltroRecalculo, type EntradaFiltroRecalculo, type FiltroRecalculoNormalizado } from "@/lib/finanzas/recalculo-pantalla";
 import { and, eq, isNull } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
@@ -122,11 +122,27 @@ export async function confirmarRecalculoAction(entrada: EntradaFiltroRecalculo &
 // (lib/finanzas/aplicar-costos-maestra.ts). No toca ventas ya congeladas.
 export type EstadoAplicarCostos = { ok: true; resumen: ResumenAplicarCostos } | { ok: false; lineas: string[] };
 
-export async function aplicarCostosMaestraAction(): Promise<EstadoAplicarCostos> {
+const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// El cursor viene del navegador: solo se acepta con forma válida; si no,
+// se empieza desde el principio (nunca se pasa texto crudo a la consulta).
+function cursorValido(cursor: unknown): CursorAplicarCostos | null {
+  if (!cursor || typeof cursor !== "object") return null;
+  const { fecha, pedidoId } = cursor as Record<string, unknown>;
+  if (typeof fecha !== "string" || typeof pedidoId !== "string" || !PATRON_UUID.test(pedidoId)) return null;
+  return Number.isNaN(new Date(fecha).getTime()) ? null : { fecha, pedidoId };
+}
+
+export async function aplicarCostosMaestraAction(cursor?: CursorAplicarCostos | null): Promise<EstadoAplicarCostos> {
   const contexto = await contextoRecalculo();
   if (!contexto) return { ok: false, lineas: ["Tu rol no puede aplicar costos."] };
   try {
-    const resumen = await congelarVentasPendientesPorSku({ empresaId: contexto.empresaId, usuarioId: contexto.usuarioId, origen: "boton" });
+    const resumen = await congelarVentasPendientesPorSku({
+      empresaId: contexto.empresaId,
+      usuarioId: contexto.usuarioId,
+      origen: "boton",
+      cursor: cursorValido(cursor),
+    });
     revalidatePath("/panel/finanzas/ventas");
     revalidatePath("/panel/finanzas");
     revalidatePath("/panel/pedidos");

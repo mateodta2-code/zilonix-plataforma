@@ -9,8 +9,8 @@ import { SinPermisoError } from "@/lib/permisos";
 import { crearEmpresaConPermisos } from "@/lib/test-utils/empresa-con-permiso";
 import { congelarVentasPendientesPorSku, textoResumenAplicarCostos } from "./aplicar-costos-maestra";
 import { guardarVentaFinanzas } from "./guardar-venta";
-import { confirmarImportacionMaestra } from "./maestra-importar";
-import type { VentaMl } from "./venta-ml";
+import { confirmarImportacionMaestra, ImportacionMaestraConErroresError } from "./maestra-importar";
+import { publicacionesDesdeItemsMl, ventaDesdeMl, type OrdenMl, type VentaMl } from "./venta-ml";
 
 // Issue #128 (JCR, dic-2026) — las ventas que llegaron sin costo en la
 // maestra toman el costo al cargarlo, contra Postgres real.
@@ -67,7 +67,7 @@ describe("congelarVentasPendientesPorSku (issue #128)", () => {
     expect((await cabecera(simple.pedidoId)).estadoCosteo).toBe("sin_costo");
 
     const resultado = await confirmarImportacionMaestra(empresaId, usuarioId, csv(["sku,costo,packing", "APL-1,1000,100", "APL-B,3000,200"]));
-    expect(resultado.costosAplicados).toEqual({ congeladas: 2, sinCodigo: 0, sinCostoEnMaestra: 0, otrasReglas: 0, congeladasConCostoDistinto: 0 });
+    expect(resultado.costosAplicados).toEqual({ congeladas: 2, sinCodigo: 0, sinCostoEnMaestra: 0, otrasReglas: 0, congeladasConCostoDistinto: 0, quedan: 0, cursor: null });
 
     expect((await cabecera(simple.pedidoId)).congeladoTs).not.toBeNull();
     expect((await lineas(simple.pedidoId))[0].costoCongelado).toBe("2000.00");
@@ -88,8 +88,12 @@ describe("congelarVentasPendientesPorSku (issue #128)", () => {
 
     await guardarCostoSku({ empresaId, usuarioId, skuCodigo: "APL-2", datos: { costo: "500" } });
     const resumen = await congelarVentasPendientesPorSku({ empresaId, usuarioId, skus: ["apl-2"], origen: "fila_manual" });
-    expect(resumen).toEqual({ congeladas: 1, sinCodigo: 1, sinCostoEnMaestra: 1, otrasReglas: 0, congeladasConCostoDistinto: 0 });
-    expect(textoResumenAplicarCostos(resumen)).toBe("1 venta pasó a tener costo; 2 siguen sin costo (1 sin SKU, 1 con SKU que no está en la maestra).");
+    expect(resumen).toEqual({ congeladas: 1, sinCodigo: 1, sinCostoEnMaestra: 1, otrasReglas: 0, congeladasConCostoDistinto: 0, quedan: 0, cursor: null });
+    const texto = textoResumenAplicarCostos(resumen);
+    expect(texto).toMatch(/^1 venta pasó a tener costo; 2 siguen sin costo \(1 sin SKU, 1 con SKU que no está en la maestra\)\./);
+    // Las sin SKU se arreglan trayendo de nuevo las ventas.
+    expect(texto).toContain("Traer ventas");
+    expect(texto).not.toContain("Quedan");
 
     expect((await cabecera(pendiente.pedidoId)).congeladoTs).not.toBeNull();
     const p = await cabecera(parcial.pedidoId);
@@ -112,7 +116,7 @@ describe("congelarVentasPendientesPorSku (issue #128)", () => {
     await guardarCostoSku({ empresaId, usuarioId, skuCodigo: "APL-3", datos: { costo: "150" } });
     const resumen = await congelarVentasPendientesPorSku({ empresaId, usuarioId, skus: ["APL-3"], origen: "fila_manual" });
     // La corregida no cuenta: la corrección manual manda.
-    expect(resumen).toEqual({ congeladas: 0, sinCodigo: 0, sinCostoEnMaestra: 0, otrasReglas: 0, congeladasConCostoDistinto: 1 });
+    expect(resumen).toEqual({ congeladas: 0, sinCodigo: 0, sinCostoEnMaestra: 0, otrasReglas: 0, congeladasConCostoDistinto: 1, quedan: 0, cursor: null });
     expect((await lineas(congelada.pedidoId))[0].costoCongelado).toBe("100.00");
     expect((await cabecera(congelada.pedidoId)).congeladoTs).toEqual(congeladoAntes);
     const correcciones = await dbComoEmpresa(empresaId, (tx) => tx.select().from(ventasCorrecciones).where(eq(ventasCorrecciones.pedidoId, corregida.pedidoId)));
@@ -129,6 +133,105 @@ describe("congelarVentasPendientesPorSku (issue #128)", () => {
 
     const soloVer = await crearEmpresaConPermisos("Solo ver aplicar", [{ modulo: "finanzas", accion: "consultar" }]);
     await expect(congelarVentasPendientesPorSku({ empresaId: soloVer.empresaId, usuarioId: soloVer.usuarioId, origen: "boton" })).rejects.toBeInstanceOf(SinPermisoError);
+  });
+
+  it("otra empresa con el mismo SKU no se toca", async () => {
+    const otra = await crearEmpresaConPermisos("Aplicar costos otra", [{ modulo: "finanzas", accion: "modificar" }]);
+    const otraCuenta = await crearCuentaMlDePrueba(otra.empresaId);
+    const ajena = await guardarVentaFinanzas(otra.empresaId, otraCuenta, venta([{ sku: "APL-COMP" }]));
+    const propia = await guardarVentaFinanzas(empresaId, cuentaMlId, venta([{ sku: "APL-COMP" }]));
+
+    await guardarCostoSku({ empresaId, usuarioId, skuCodigo: "APL-COMP", datos: { costo: "900" } });
+    await congelarVentasPendientesPorSku({ empresaId, usuarioId, skus: ["APL-COMP"], origen: "fila_manual" });
+    await congelarVentasPendientesPorSku({ empresaId, usuarioId, origen: "boton" });
+
+    expect((await cabecera(propia.pedidoId)).congeladoTs).not.toBeNull();
+    const [ajenaCabecera] = await dbComoEmpresa(otra.empresaId, (tx) => tx.select().from(pedidosFinanzas).where(eq(pedidosFinanzas.pedidoId, ajena.pedidoId)));
+    expect(ajenaCabecera.congeladoTs).toBeNull();
+    // Y la otra empresa no ve la auditoría de esta.
+    const ajenas = await dbComoEmpresa(otra.empresaId, (tx) => tx.select().from(auditoria).where(eq(auditoria.accion, "congelar_por_maestra")));
+    expect(ajenas).toHaveLength(0);
+  });
+
+  it("dos órdenes hermanas del mismo envío se congelan juntas y el packing se cobra una vez", async () => {
+    const shipmentIdExterno = `envio-${randomUUID()}`;
+    const a = await guardarVentaFinanzas(empresaId, cuentaMlId, { ...venta([{ sku: "APL-HER-A" }]), formaEntrega: "agencia", shipmentIdExterno });
+    const b = await guardarVentaFinanzas(empresaId, cuentaMlId, { ...venta([{ sku: "APL-HER-B" }]), formaEntrega: "agencia", shipmentIdExterno });
+    expect(a.congelada || b.congelada).toBe(false);
+
+    await guardarCostoSku({ empresaId, usuarioId, skuCodigo: "APL-HER-A", datos: { costo: "100", empaque: "300", envioAgencia: "1000" } });
+    await guardarCostoSku({ empresaId, usuarioId, skuCodigo: "APL-HER-B", datos: { costo: "200", empaque: "500", envioAgencia: "800" } });
+    const resumen = await congelarVentasPendientesPorSku({ empresaId, usuarioId, skus: ["APL-HER-A", "APL-HER-B"], origen: "importacion" });
+    expect(resumen.congeladas).toBe(2);
+
+    const ca = await cabecera(a.pedidoId);
+    const cb = await cabecera(b.pedidoId);
+    expect(ca.congeladoTs).not.toBeNull();
+    expect(cb.congeladoTs).not.toBeNull();
+    // El mayor del paquete, una sola vez, repartido entre las dos.
+    const suma = (x: string | null, y: string | null) => (Number(x ?? 0) + Number(y ?? 0)).toFixed(2);
+    expect(suma(ca.empaqueCongelado, cb.empaqueCongelado)).toBe("500.00");
+    expect(suma(ca.envioAgenciaCongelado, cb.envioAgenciaCongelado)).toBe("1000.00");
+  });
+
+  it("más ventas que el tope: procesa en lotes, devuelve cuántas quedan y sigue desde el cursor en orden de fecha", async () => {
+    const e = await crearEmpresaConPermisos("Aplicar costos tope", [{ modulo: "finanzas", accion: "modificar" }]);
+    const cuenta = await crearCuentaMlDePrueba(e.empresaId);
+    const ids: string[] = [];
+    for (let dia = 1; dia <= 5; dia++) {
+      const v = { ...venta([{ sku: "APL-TOPE" }]), fecha: new Date(`2026-07-0${dia}T15:00:00Z`) };
+      ids.push((await guardarVentaFinanzas(e.empresaId, cuenta, v)).pedidoId);
+    }
+    await guardarCostoSku({ empresaId: e.empresaId, usuarioId: e.usuarioId, skuCodigo: "APL-TOPE", datos: { costo: "10" } });
+    const estado = (id: string) => dbComoEmpresa(e.empresaId, async (tx) => (await tx.select().from(pedidosFinanzas).where(eq(pedidosFinanzas.pedidoId, id)))[0].congeladoTs);
+
+    const primera = await congelarVentasPendientesPorSku({ empresaId: e.empresaId, usuarioId: e.usuarioId, skus: ["APL-TOPE"], origen: "boton", tope: 3, tamanoLote: 2 });
+    expect(primera).toMatchObject({ congeladas: 3, quedan: 2 });
+    expect(primera.cursor).not.toBeNull();
+    expect(textoResumenAplicarCostos(primera)).toContain("Quedan 2");
+    // Las 3 más viejas primero.
+    for (const id of ids.slice(0, 3)) expect(await estado(id)).not.toBeNull();
+    for (const id of ids.slice(3)) expect(await estado(id)).toBeNull();
+    // Un registro de auditoría por lote (2 + 1).
+    const lotes = await dbComoEmpresa(e.empresaId, (tx) => tx.select().from(auditoria).where(and(eq(auditoria.empresaId, e.empresaId), eq(auditoria.accion, "congelar_por_maestra"))));
+    expect(lotes).toHaveLength(2);
+
+    const segunda = await congelarVentasPendientesPorSku({ empresaId: e.empresaId, usuarioId: e.usuarioId, skus: ["APL-TOPE"], origen: "boton", tope: 3, tamanoLote: 2, cursor: primera.cursor });
+    expect(segunda).toMatchObject({ congeladas: 2, quedan: 0, cursor: null });
+    for (const id of ids) expect(await estado(id)).not.toBeNull();
+  });
+
+  it("una importación con filas con error no se confirma ni aplica costos", async () => {
+    const pendiente = await guardarVentaFinanzas(empresaId, cuentaMlId, venta([{ sku: "APL-ERR" }]));
+    await expect(confirmarImportacionMaestra(empresaId, usuarioId, csv(["sku,costo", "APL-ERR,100", "APL-MAL,no-es-monto"]))).rejects.toBeInstanceOf(ImportacionMaestraConErroresError);
+    expect((await cabecera(pendiente.pedidoId)).congeladoTs).toBeNull();
+  });
+
+  it("guardarLineas guarda el SKU de la variación que trae ML", async () => {
+    await guardarCostoSku({ empresaId, usuarioId, skuCodigo: "APL-VAR-AZUL", datos: { costo: "4000" } });
+    const publicaciones = publicacionesDesdeItemsMl([
+      {
+        code: 200,
+        body: {
+          id: "MCO77",
+          attributes: [{ id: "SELLER_SKU", value_name: "APL-VAR-ITEM" }],
+          variations: [{ id: 999, attributes: [{ id: "SELLER_SKU", value_name: "apl-var-azul" }] }],
+        },
+      },
+    ]);
+    const orden: OrdenMl = {
+      id: `${Date.now()}`,
+      date_created: "2026-08-20T10:00:00.000-05:00",
+      status: "paid",
+      total_amount: 25000,
+      currency_id: "COP",
+      payments: [{ status: "approved", date_approved: "2026-08-20T10:00:00.000-05:00", transaction_amount: 25000 }],
+      order_items: [{ item: { id: "MCO77", title: "Camiseta", seller_sku: null, variation_id: 999 }, quantity: 1, unit_price: 25000, sale_fee: 3000 }],
+    };
+    const v = ventaDesdeMl(orden, { logistic_type: "fulfillment" }, null, publicaciones);
+    const guardada = await guardarVentaFinanzas(empresaId, cuentaMlId, v);
+    expect((await lineas(guardada.pedidoId))[0].skuCodigo).toBe("APL-VAR-AZUL");
+    expect(guardada.congelada).toBe(true);
   });
 
   it("guardarLineas actualiza el SKU si la venta no está congelada, y no si ya lo está", async () => {

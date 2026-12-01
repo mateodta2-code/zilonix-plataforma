@@ -664,7 +664,8 @@ export async function confirmarImportacionMaestra(
       sinCambios: vista.resumen.sinCambios,
       proveedoresCreados: filasAuditoria.filter((a) => a.entidad === "tercero").length,
       // Todos los SKU del archivo, también los "sin cambios": la maestra
-      // pudo tener el costo antes y las ventas seguir pendientes.
+      // pudo tener el costo antes y las ventas seguir pendientes. vista.filas
+      // ya excluye las filas con error (y con cualquier error no se llega acá).
       skus: vista.filas.map((f) => f.sku),
     };
   });

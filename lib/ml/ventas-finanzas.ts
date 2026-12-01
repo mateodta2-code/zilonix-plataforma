@@ -78,7 +78,12 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     // publicación»; el 429 (corta la cuenta) y el 401 (conexión vencida,
     // falla todo lo demás) se siguen propagando.
     try {
-      const resp = await leerConReintento<unknown>("/items", token, `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes,variations`, esperar);
+      const base = `?ids=${lote.join(",")}&attributes=id,secure_thumbnail,thumbnail,attributes,variations`;
+      // include_attributes=all: sin él, variations[] no trae el atributo
+      // SELLER_SKU de cada variación. Si ML rechaza el lote con 400, se
+      // repite sin ese parámetro (se pierde solo el SKU de la variación).
+      let resp = await leerConReintento<unknown>("/items", token, `${base}&include_attributes=all`, esperar);
+      if (!resp.ok && resp.status === 400) resp = await leerConReintento<unknown>("/items", token, base, esperar);
       if (resp.ok) for (const [id, datos] of publicacionesDesdeItemsMl(resp.data)) resultado.set(id, datos);
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;

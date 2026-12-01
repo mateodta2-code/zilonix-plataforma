@@ -17,7 +17,14 @@ export type ResumenAplicarCostos = {
   // la maestra hoy (sin corrección manual). No se tocan: se avisa para
   // que la persona use el recálculo de #131 con vista previa.
   congeladasConCostoDistinto: number;
+  // Ventas pendientes que esta pasada no alcanzó a revisar (tope por
+  // pasada). > 0: hay que volver a pulsar, desde `cursor`.
+  quedan: number;
+  // Dónde seguir (orden fecha, pedido). null = no queda nada.
+  cursor: CursorAplicarCostos | null;
 };
+
+export type CursorAplicarCostos = { fecha: string; pedidoId: string };
 
 function plural(n: number, uno: string, varios: string): string {
   return `${n} ${n === 1 ? uno : varios}`;
@@ -29,5 +36,14 @@ export function textoResumenAplicarCostos(r: ResumenAplicarCostos): string {
   const siguen = r.sinCodigo + r.sinCostoEnMaestra + r.otrasReglas;
   const detalle = [`${r.sinCodigo} sin SKU`, `${r.sinCostoEnMaestra} con SKU que no está en la maestra`];
   if (r.otrasReglas > 0) detalle.push(`${r.otrasReglas} por forma de entrega o Flex sin valor`);
-  return `${plural(r.congeladas, "venta pasó", "ventas pasaron")} a tener costo; ${plural(siguen, "sigue", "siguen")} sin costo (${detalle.join(", ")}).`;
+  const partes = [`${plural(r.congeladas, "venta pasó", "ventas pasaron")} a tener costo; ${plural(siguen, "sigue", "siguen")} sin costo (${detalle.join(", ")}).`];
+  if (r.sinCodigo > 0) {
+    // «Traer ventas» (lib/finanzas/traer-ventas-mes.ts) solo trae desde el
+    // 1.º del mes en curso: las de meses anteriores no se alcanzan así.
+    partes.push(
+      "Las ventas sin SKU se arreglan volviendo a traer las ventas de ese periodo (Ventas y utilidad → Traer ventas, que hoy trae solo el mes en curso) mientras no estén congeladas."
+    );
+  }
+  if (r.quedan > 0) partes.push(`Quedan ${r.quedan} por revisar: vuelve a pulsar «Aplicar costos de la maestra».`);
+  return partes.join(" ");
 }
