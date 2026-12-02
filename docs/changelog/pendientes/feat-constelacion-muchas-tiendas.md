@@ -1,8 +1,0 @@
-- **feat-constelacion-muchas-tiendas** — **Constelación para vendedores con muchas tiendas (más de 4).** Antes se dibujaban solo las 4 con más movimiento y las demás no se veían. Ahora, con 5 o más, la vista pasa sola a un modo agrupado:
-  - **Centro:** ZIX, igual que antes, más chico para caber dentro del anillo.
-  - **Anillo de tiendas:** un punto por tienda alrededor de ZIX, con sus iniciales, azul si es de Mercado Libre y verde si es de Falabella. Van ordenados por marketplace y nombre, no por movimiento, para que no cambien de lugar en cada refresco. Al pasar el mouse se ven el nombre, las ventas y los movimientos de hoy. Caben hasta 30 (`MAX_TIENDAS_ANILLO`); si hay más, las de menos movimiento solo suman en las tarjetas de arriba, con aviso.
-  - **Hexágono grande por marketplace:** «ML» y/o «F», con sus 6 burbujas sumando todas sus tiendas y «N tiendas» debajo. Con un solo marketplace, ZIX y el anillo quedan a la izquierda y el hexágono a la derecha.
-  - **Animación:** cuando una tienda vende, ZIX salta y lanza el destello hasta el punto de esa tienda, que se enciende unos segundos. Los demás cambios (en camino, entregado…) viajan del punto de la tienda a la burbuja de su marketplace.
-  - **Lista de movimientos:** ya nombra todas las tiendas, no solo las 4 dibujadas.
-  - **Sin cambios de 1 a 4 tiendas.** Sin migración. Guía de Inicio actualizada.
-  - **Pruebas:** agrupación, orden del anillo, que nada se monte con 5, 20 y 30 tiendas, y el trayecto del destello (`lib/en-vivo/constelacion.test.ts`).

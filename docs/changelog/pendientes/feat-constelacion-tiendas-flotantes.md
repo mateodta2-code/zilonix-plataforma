@@ -1,0 +1,7 @@
+- **feat-constelacion-tiendas-flotantes** — **Constelación para vendedores con más de 4 tiendas: 4 grandes y el resto flotando.** Reemplaza el modo agrupado de #852 (un anillo de puntos y un hexágono por marketplace), que no gustó; ese modo nunca llegó a producción.
+  - **Grandes:** las 4 tiendas que más venden hoy, con sus 6 burbujas, igual que siempre. El servidor ahora ordena por ventas de hoy (antes por movimientos) y, a igualdad, por movimientos y nombre.
+  - **Flotantes:** las demás, hasta 30 en total (`MAX_TIENDAS_CONSTELACION`), en hexágonos pequeños con sus iniciales, azul ML o verde Falabella, que flotan suave en los huecos libres alrededor. Los huecos se calculan sobre una rejilla, quitando lo que cae encima de un hexágono, una burbuja, un texto, una línea o ZIX, y se reparten por ángulo. Al pasar el mouse se ven el nombre, las ventas y los movimientos de hoy.
+  - **Tocar para ver en grande:** al tocar una flotante, cambia de lugar con la 4.ª grande, que pasa a flotar en el sitio que dejó; las demás no se mueven. La elegida lleva borde punteado. Si se toca otra vez, vuelve el orden normal. También funciona con teclado (Enter o espacio).
+  - **Animación:** si una flotante vende, ZIX lanza el destello hasta ella y se enciende unos segundos. Sus otros cambios solo la encienden.
+  - **De 1 a 4 tiendas no cambia nada.** Sin migración. Guía de Inicio actualizada.
+  - **Pruebas** (`lib/en-vivo/constelacion.test.ts`): reparto y cambio de lugar, que nada se monte con 5, 15, 20 y 30 tiendas, que rodeen el dibujo y el trayecto del destello.

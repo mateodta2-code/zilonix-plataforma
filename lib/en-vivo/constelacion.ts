@@ -32,7 +32,7 @@ import {
   clasificarFalabella,
   conteosVacios,
   ESTADOS_CONSTELACION,
-  MAX_TIENDAS_ANILLO,
+  MAX_TIENDAS_CONSTELACION,
   type DatosConstelacion,
   type Marketplace,
   type NodoCuenta,
@@ -167,8 +167,11 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
     if (nodo) nodo.movimientos += Number(f.cantidad);
   }
 
-  // Las de más movimiento primero; a igualdad, por nombre.
-  const todas = [...nodos.values()].sort((a, b) => b.movimientos - a.movimientos || a.nombre.localeCompare(b.nombre));
+  // Las que más venden hoy primero (son las grandes del dibujo); a
+  // igualdad, las de más movimiento y luego por nombre.
+  const todas = [...nodos.values()].sort(
+    (a, b) => b.conteos.ventas - a.conteos.ventas || b.movimientos - a.movimientos || a.nombre.localeCompare(b.nombre)
+  );
   const totales = conteosVacios();
   for (const c of todas) for (const e of ESTADOS_CONSTELACION) totales[e] += c.conteos[e];
 
@@ -176,9 +179,9 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
     generadoTs: ahora.toISOString(),
     totalMovimientos: todas.reduce((s, c) => s + c.movimientos, 0),
     totales,
-    // Hasta 4 se dibujan sueltas; más, en el modo agrupado (constelacion-reglas.ts).
-    cuentas: todas.slice(0, MAX_TIENDAS_ANILLO),
-    cuentasFuera: Math.max(0, todas.length - MAX_TIENDAS_ANILLO),
+    // 4 grandes y el resto flotando (constelacion-reglas.ts).
+    cuentas: todas.slice(0, MAX_TIENDAS_CONSTELACION),
+    cuentasFuera: Math.max(0, todas.length - MAX_TIENDAS_CONSTELACION),
     movimientos: ultimos.map((m) => ({
       id: `${m.tipo}-${m.ref}`,
       tipo: m.tipo,
