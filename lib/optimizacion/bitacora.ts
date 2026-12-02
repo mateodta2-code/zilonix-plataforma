@@ -280,7 +280,8 @@ export async function guardarRevisionCambio(
 // ---------- Bitácora general (todas las publicaciones) ----------
 
 export const POR_PAGINA_BITACORA = 25;
-export const DIAS_MAXIMOS_BITACORA = 90;
+// 1 año (pedido del 2-dic: todos los filtros a un año; antes 90 días).
+export const DIAS_MAXIMOS_BITACORA = 366;
 export const ESTADOS_BITACORA = ["midiendo", "listo", "revisado", "sin_revisar"] as const;
 export type EstadoBitacora = (typeof ESTADOS_BITACORA)[number];
 
@@ -325,7 +326,7 @@ function coincideEstado(filtro: EstadoBitacora, estado: EstadoBitacora): boolean
 const UUID_FILTRO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ITEM_FILTRO = /^[A-Za-z0-9_-]{3,40}$/;
 
-// Todos los cambios hechos desde Optimización, últimos 90 días, 25 por
+// Todos los cambios hechos desde Optimización, último año, 25 por
 // página. Filtros por cuenta (marcador en `detalle`), tipo, quién, días de
 // Bogotá, estado e id de publicación; todos van como parámetros. El
 // estado depende de las revisiones, así que se filtra y pagina en memoria

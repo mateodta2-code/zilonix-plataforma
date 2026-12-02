@@ -215,13 +215,13 @@ export function resumirPorCuenta(detalle: DetalleVentas): ResumenCuenta[] {
 // Rango de fechas (días de Bogotá)
 // ---------------------------------------------------------------------------
 
-export const RANGO_MAXIMO_DIAS = 31;
-// Finanzas → Ventas y utilidad (pedido del 27-nov): hasta 1 año de una
-// vez (primero se pidió 3 meses = 92 días). 366 para que quepa un año
-// bisiesto completo.
-// Inicio también usa 366 desde el 2-dic (pedido del usuario). Pedidos
-// sigue con 31: pinta cada venta.
-export const RANGO_MAXIMO_DIAS_FINANZAS = 366;
+// Tope de los filtros Desde/Hasta: 1 año. 366 para que quepa un año
+// bisiesto completo. Finanzas → Ventas y utilidad lo pidió el 27-nov
+// (antes 31); el 2-dic el usuario pidió lo mismo para TODOS los filtros
+// (Inicio y Pedidos). Pedidos aguanta un año porque pagina (50 por página).
+export const RANGO_MAXIMO_DIAS = 366;
+// Se conserva el nombre que ya usan Finanzas e Inicio; es el mismo tope.
+export const RANGO_MAXIMO_DIAS_FINANZAS = RANGO_MAXIMO_DIAS;
 const DIA_MS = 24 * 60 * 60 * 1000;
 
 export type RangoVentas = {
