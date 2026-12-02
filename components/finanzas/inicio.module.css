@@ -187,38 +187,6 @@
   white-space: nowrap;
 }
 
-/* Publicidad: barras horizontales relativas al mayor gasto. */
-.barras {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.barraFila {
-  display: grid;
-  grid-template-columns: minmax(90px, 140px) 1fr auto;
-  align-items: center;
-  gap: 10px;
-}
-
-.barraPista {
-  height: 12px;
-  border-radius: 6px;
-  background: var(--borde);
-  overflow: hidden;
-}
-
-.barra {
-  display: block;
-  height: 100%;
-  border-radius: 6px;
-  background: var(--serie);
-}
-
 .tablaComparativo td {
   font-size: 13px;
 }
@@ -361,3 +329,78 @@
   }
 }
 
+
+/* Inicio — tabla de publicidad por cuenta (Refs #143, #255), en lugar
+   de las barras. Sin paleta nueva: verde/rojo/ámbar son los tokens
+   --kpi-* de globals.css (no hay un «naranja» propio ni una variable
+   de fuente mono: se usa la pila monoespaciada del sistema, la misma de
+   ventasUtilidad.module.css, sin cargar fuentes). */
+.pub {
+  min-width: 0;
+}
+
+.pubEncabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.pubTitulo {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* La envoltura de <Tabla> ya da el scroll horizontal en pantallas
+   angostas; acá solo la tipografía y la alineación de los números. */
+.pubTabla table {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12.5px;
+}
+
+.pubTabla th:not(:first-child) {
+  text-align: right;
+}
+
+.pubTotal td {
+  border-top: 2px solid var(--kpi-advertencia-texto);
+  color: var(--kpi-advertencia-texto);
+  font-weight: 700;
+}
+
+.pildora {
+  display: inline-block;
+  min-width: 58px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  text-align: center;
+}
+
+.acosVerde {
+  color: var(--kpi-exito-texto);
+}
+
+.acosNaranja {
+  color: var(--kpi-advertencia-texto);
+}
+
+.acosRojo {
+  color: var(--kpi-peligro-texto);
+}
+
+.soloLector {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

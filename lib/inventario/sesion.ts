@@ -28,6 +28,23 @@ export async function usuarioYEmpresaActiva(): Promise<{ usuarioId: string; empr
   return { usuarioId: usuario.id, empresaId: empresa.id };
 }
 
+// Issue #842 — la pantalla se pintó con una empresa; la cookie
+// `empresa_actual` puede haber cambiado después (otra pestaña, el selector
+// sin confirmar). Toda acción del cliente que lee o escribe datos manda la
+// empresa con la que se pintó y se compara contra la activa en el servidor.
+export class EmpresaCambiadaError extends Error {
+  constructor() {
+    super("La empresa activa cambió; recarga la pantalla.");
+    this.name = "EmpresaCambiadaError";
+  }
+}
+
+export async function exigirEmpresaEsperada(esperada: unknown): Promise<{ usuarioId: string; empresaId: string }> {
+  const sesion = await usuarioYEmpresaActiva();
+  if (typeof esperada !== "string" || esperada !== sesion.empresaId) throw new EmpresaCambiadaError();
+  return sesion;
+}
+
 // Errores que son de la persona (dato mal puesto, no alcanza el stock):
 // vuelven a la pantalla como aviso. Cualquier otro sube tal cual.
 export function mensajeParaPersona(error: unknown): string | null {

@@ -2,9 +2,9 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
-## v0.5.7 — 2026-12-02
+## v0.5.9 — 2026-12-02
 
-Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862), cuentas de Falabella en «Ventas por cuenta» de Inicio (#858) y filtros de fechas hasta un año (#863). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Fuera de este release: el selector de empresa de #848 (Refs #842), que también toca `Constelacion.tsx`; aquí la Constelación queda con la firma de producción.
+Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862), cuentas de Falabella en «Ventas por cuenta» de Inicio (#858) y filtros de fechas hasta un año (#863). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Como 0.5.8 ya trajo el selector de empresa (#848) y la utilidad con Falabella (#816), `components/en-vivo/Constelacion.tsx` y `lib/finanzas/tablero.ts` quedan iguales a main.
 
 ### feat-constelacion-tiendas-flotantes
 
@@ -37,6 +37,77 @@ Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 ti
   - `RANGO_MAXIMO_DIAS` pasa a 366 y `RANGO_MAXIMO_DIAS_FINANZAS` queda como alias (Finanzas → Ventas y utilidad ya estaba en 366).
   - **No cambian** (límite de la API de Mercado Libre): Optimización lista/rendimiento/detalle (visitas, 150 días), Análisis (75 por período) y Publicidad (90).
   - Sin migración.
+
+## v0.5.8 — 2026-12-02
+
+Solo lo de Mateo: avisos de ML y sincronización de Falabella también contra producción (#806), respaldo automático de ventas de ML (#815), utilidad y margen de Inicio con Falabella (#816), el resto de la foto del producto en Pedidos y Despachos (#817; sus piezas para #838 y #841 ya entraron en 0.5.6), selector de empresa (#848; `lib/inventario/sesion.ts` ya había entrado en 0.5.7), despacho automático al convenio (#853), reserva de stock del convenio y sync a ML con reintentos (#856, **migración 0077** y `db/rls-setup.sql`), un solo panel de personas, invitaciones y roles (#861) y el envío de stock cada 5 min (#865; el workflow solo apunta a staging, el cron de producción sigue apagado). `lib/ml/ventas-finanzas.ts` y los archivos con choque de #817 quedan iguales a main (lo que los tocó después, #823, #825 y #838, ya estaba en producción).
+
+### ci-crons-produccion
+
+- CI: los procesos programados ahora también corren en producción (seller.zilonix.com): el reintento de avisos de Mercado Libre cada minuto y la sincronización de pedidos de Falabella cada 30 minutos, cada uno en un job aparte del de staging (Refs #804, Refs #800).
+
+### feat-respaldo-ventas-ml
+
+- Respaldo automático de ventas de Mercado Libre: además de los avisos en tiempo real (que no cambian y siguen yendo primero), cada cuenta conectada se revisa cada ~15 minutos con las órdenes actualizadas en las últimas 3 h, y se vuelven a pedir las órdenes de los últimos 3 días que quedaron sin fecha de pago. Corrige ventas que no llegaban cuando fallaba un aviso (caso RUYGOLD, 30-nov).
+- Cadencia sin estado: cada cuenta cae en una franja fija (0–14) y se respalda cuando el minuto actual coincide; así se reparte la carga y nunca van todas juntas.
+- Un 404 al pedir una orden o un envío por aviso ahora deja un log con el id (sin token ni datos del comprador).
+- Auditoría: ritmo de llamadas a ML (punto 7: solo lecturas, repartidas, dentro del presupuesto de la llamada) y límite de peticiones (`docs/seguridad-auditoria.md`, punto 11: se corta limpio ante un 429). Sin migración. Sin secretos en logs (solo conteos e ids de orden).
+- El respaldo ya no llena Actividad: solo deja fila de auditoría si hubo una orden nueva, una con error o un corte (el botón manual y la importación siguen registrando siempre).
+- El respaldo respeta el presupuesto de la llamada también dentro de la sincronización de cada cuenta: si se vence a mitad del lote, corta, lo cuenta como cortada y retoma en su próxima franja. Los pares de cuentas se buscan en los avisos de los últimos 7 días (antes 30).
+
+### feat-utilidad-falabella
+
+- Inicio: la utilidad (antes y después de publicidad), el margen y el avance de la meta ahora suman Mercado Libre + Falabella (solo órdenes calculadas con reporte; las estimadas, sin reporte, sin costo o en conflicto no suman y salen como nota). Refs #804
+
+### fix-imagen-producto-pedidos
+
+- **2026-11-30** — Refs #805 (foto del producto vacía en `/panel/pedidos` y `/panel/despachos`): (1) ML: si el multiget de `/items` falla (403, 5xx o fila con `code !== 200`), `leerPublicaciones` reintenta solo esas líneas con `GET /items/{id}?attributes=id,secure_thumbnail,thumbnail` por `pedirLecturaMl`; `http://` de `*.mlstatic.com` pasa a `https://`; un 429 se sigue propagando. (2) `guardarVentaFinanzas`: `pedido_items.imagen_url` se completa con `coalesce(imagen_url, nueva)` — solo si estaba vacía; el título sigue congelado y una foto existente nunca se pisa. (3) Trabajo nuevo `lib/trabajos/rellenarImagenesPedidos.ts` (tope 200 publicaciones por corrida, lotes de 20, idempotente, espera ante 429), enchufado al final de `sincronizarVentasCuenta` (best-effort, sin tocar workflows). (4) Respaldo con `skus.foto_url` (ML y Falabella) en el listado de pedidos y en despachos, con `inArray` dentro de `dbComoEmpresa`. (5) Falabella: `leerProducto` lee `MainImage` (solo https) y la importación pide una `GetProducts` por lote de SKU y guarda la URL como `ImagenUrl` dentro de cada item de `pedidos_falabella.items` (sin migración); el listado solo la muestra si su host lo permite el CSP. No se sumó ningún host de Falabella a `IMG_SRC_CSP` porque no hay una respuesta real de `GetProducts` que lo confirme. (6) Respaldo de marca `SinFotoProducto` (iniciales, borde plata-azul, `aria-label` «Sin foto del producto») en lugar del cuadro negro, y `onError` en `FotoConZoom`. Sin migración, sin tocar `db/schema.ts`, `.github/workflows/`, `lib/en-vivo/`, `lib/finanzas/indicadores.ts` ni `lib/ventas/`.
+- Pendiente: las publicaciones que ML devuelve sin foto (borradas o cerradas) se vuelven a pedir en cada corrida de relleno y consumen el tope de 200; evitarlo exige guardar el intento (columna o tabla), fuera de este PR.
+
+### claude-issue-842-20261202-0213
+
+- **2026-12-02** — Refs #842 (aislamiento por empresa en pantalla): el selector de empresa cambia al elegir (sin botón «Cambiar»), con `key` y `autoComplete="off"`, y siempre muestra la empresa activa del servidor. Inicio › En vivo y Constelación reciben `empresaId`, `EnVivo` se monta con `key={activa.id}`, y `leerEnVivoAction`/`leerConstelacionAction`/`guardarMetaVentasDiaAction`/`quitarMetaVentasDiaAction`/`avanzarFalabellaAction` comparan contra la empresa activa con el helper nuevo `exigirEmpresaEsperada` (`lib/inventario/sesion.ts`); si no coincide responden `cambioEmpresa: true` sin datos y el cliente deja de sondear y hace `router.refresh()`. Las rutas `/api/ml/promociones/*` y `/api/ml/publicar/*` validan el encabezado `x-empresa-esperada` cuando llega (respuesta 409). Pendiente: que los `fetch` del cliente manden ese encabezado. Sin cambios de esquema, migraciones ni RLS.
+- **2026-12-02** — Refs #842: al cambiar de empresa el panel se refresca de verdad: `cambiarEmpresaActiva` revalida `/panel` con alcance `layout` y el selector llama `router.refresh()` al terminar; si falla, muestra un aviso corto. Sin cambios de esquema, migraciones ni RLS.
+
+### feat-despacho-automatico-convenio
+
+- **Despacho automático al convenio (Refs #849).** Cuando se confirma una venta pagada de Mercado Libre de una tienda con convenio activo y todos sus SKU coinciden con stock suficiente de la bodega (o, en modo proveedor, con el proveedor del convenio), el despacho se crea solo y aparece pendiente en Despachos de la vendedora y de la dueña, con la tienda de origen. Solo ventas de las últimas 72 h y posteriores a la aprobación del convenio. Si no se despacha solo, la tarjeta explica el motivo. El botón «Despachar desde un convenio» sigue como respaldo. Falabella queda fuera por ahora. El stock de la bodega se sigue descontando cuando la dueña marca el despacho.
+
+### feat-convenio-reserva-stock
+
+- **Stock de convenio apartado al entrar la orden y publicaciones al día solas (Refs #855, parte 2 de #849).** Cuando entra una venta de una tienda con convenio, el stock de la bodega de la dueña se aparta al instante (ya no al marcar «despachado»); si la venta se cae, se libera; al despachar, el apartado pasa a salida sin descontar dos veces. Dos ventas simultáneas nunca pasan el mismo stock. Las publicaciones de ML de ese SKU, en la dueña y en cada vendedora del convenio, se actualizan solas con un cron (reintenta con espera creciente si ML falla), también cuando entra inventario o se libera por cancelación. Ya no hace falta «Sincronizar ahora». Full y publicaciones con variaciones siguen fuera.
+
+### feat-admin-unificar-personas
+
+- Administración → **Personas** ahora es un solo panel en `/panel/personas` con tres pestañas: Personas, Invitar persona y Ajustar roles (`?seccion=personas|invitar|roles`). Solo salen las pestañas que cada rol puede abrir.
+- `/panel/invitar` y `/panel/roles` redirigen a su pestaña; las pantallas de paso (invitación lista, detalle y confirmación de roles) siguen igual, con «volver» al panel.
+- Menú: una sola entrada «Personas» en Administración (ya no está en el menú principal ni «Invitar persona»/«Ajustar roles» sueltos). La guía describe el panel único.
+- Auditoría punto 6 (seguridad de cuentas): se toca **solo de forma visual**. No cambian permisos, RLS, Clerk ni las server actions.
+
+### ci-sincronizar-stock-staging
+
+- CI: el stock pendiente ahora se envía solo a Mercado Libre cada 5 minutos, únicamente en staging; producción queda apagada hasta nuevo aviso. Las pruebas de CI incluyen la conexión del rol del cron de stock (Refs #855).
+
+## v0.5.7 — 2026-12-02
+
+Solo lo de Sharel: panel de Falabella «Publicado vs stock» de solo lectura (#847, migración 0076 y `db/rls-setup.sql`), tabla de publicidad por cuenta en Inicio (Refs #143, #255) e IVA de publicidad en Finanzas → Configuración (Refs #143, #126; mismo contenido que el borrador #866). Como #847 usa `EmpresaCambiadaError` y `exigirEmpresaEsperada` de `lib/inventario/sesion.ts` (llegaron con #848), ese archivo entra tal cual está en main; el resto de #848 sigue fuera. En `InicioFinanzas.tsx` se dejó el import de `textosTablero` sin `notasUtilidadFalabella` (es de #816, que todavía no está en producción).
+
+### feat-falabella-stock-panel
+
+### 2026-12-02 — Falabella: panel «Publicado vs stock», solo lectura (Refs #847)
+
+- Nuevo panel en `/panel/falabella/stock` (entrada desde la tarjeta de Falabella en Conectar marketplaces): compara lo que está publicado en Falabella con el stock real en Seller. Arriba, conteos de activos sin stock, bajo el mínimo (3 por ahora), sin cruce y desfasados; abajo, la tabla por SKU con foto, SKU de Falabella, SKU de la maestra y cómo se cruzó (código exacto, alias, combo X2/X3 o inventario), estado en Falabella, stock en Falabella, stock propio, stock de convenio, diferencia y estado. Filtros por texto, cuenta, estado y «Solo activos».
+- Botón «Actualizar desde Falabella» (permiso inventario.modificar): lee los listados con GetProducts y los guarda; no vuelve a pedir una cuenta intentada hace menos de 2 minutos (aunque no tuviera listados o el intento fallara) y deja registro en auditoría solo con conteos. Si la empresa activa cambió en otra pestaña, avisa «La empresa activa cambió; recarga la pantalla.» y no consulta nada.
+- Este cambio **no escribe nada en Falabella**: solo lee.
+- Migración `0076_mysterious_invaders`: tabla nueva `listados_falabella` con RLS por empresa (`db/rls-setup.sql`).
+
+### feat-inicio-publicidad-tabla
+
+- **2026-12-02** — Refs #143, Refs #255 (Inicio · publicidad por cuenta): el gráfico de barras «Publicidad · inversión por cuenta (sin IVA)» de Inicio pasa a ser una TABLA a todo el ancho de la sección (`components/finanzas/TablaPublicidad.tsx`, lectura y cálculo en `lib/finanzas/tabla-publicidad.ts`). Una fila por cuenta ML de la empresa — las que no gastaron en el rango ahora salen en cero en vez de ocultarse — con Inv. sin IVA, Inv. con IVA, Ventas pub (cantidad, columna `ventas_publicidad`), Valor ventas ads (`monto_total`), ACOS % en píldora verde/naranja/roja (< 10 %, 10–20 %, ≥ 20 % = `ACOS_MAXIMO`) y ROI «34.5x», más una fila Σ TOTAL en naranja con ACOS y ROI recalculados con los totales. Decisión de Sharel: el ACOS usa la inversión SIN IVA y el ROI la inversión CON IVA (`configuracion_finanzas.iva_publicidad`; sin IVA configurado esas columnas muestran «—» y un aviso, no se asume 19 %). Misma fuente que la publicidad de las tarjetas (`publicidad_metricas_diarias`, solo nivel campaña), mismo rango del filtro de Inicio, todo en centavos BigInt; no llama a Mercado Libre. Se quitó `InversionPublicidad` (nadie más la usaba) y `<Tabla>` del marco acepta un `ariaLabel` opcional. Sin migración.
+
+### feat-finanzas-iva-publicidad
+
+- **2026-12-02** — Refs #143, Refs #126 (IVA de publicidad en Finanzas → Configuración): tarjeta nueva «IVA de publicidad» entre «Forma de entrega» y «Proveedores y transportadores», con el valor actual («sin configurar» o «19 %»), la fecha de actualización y, si falta, el aviso de que en Inicio Inv. con IVA y el ROI salen en — y la utilidad resta solo la inversión sin IVA. `guardarIvaPublicidad` (lib/configuracion-finanzas.ts) pide `finanzas.modificar` primero, valida el texto sin float (0–100, hasta 2 decimales, acepta coma o punto) y guarda solo `iva_publicidad` vía `guardarConfiguracionFinanzas` (con auditoría); sin fila la crea con los mismos defaults que el Flex. Dejar el campo vacío y guardar vuelve a «sin configurar» (`iva_publicidad` en null, sin tocar el Flex); sin fila, el vacío no crea ninguna. La acción revalida Configuración e Inicio. No se asume 19 % por defecto. Sin migración: la columna ya existía (0012). No cambian `conIva`, los indicadores ni la tabla de publicidad.
 
 ## v0.5.6 — 2026-12-02
 

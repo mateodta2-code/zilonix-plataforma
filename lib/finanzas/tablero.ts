@@ -41,7 +41,8 @@ import { limitesDiaBogota } from "@/lib/filtros-listado";
 import { requierePermiso } from "@/lib/permisos";
 import { ventasFalabellaSql } from "@/lib/ventas/ventas-del-dia";
 import type { TotalesDetalle } from "./detalle-ventas";
-import { aCentavos, desdeCentavos } from "./utilidad-venta";
+import { listarUtilidadFalabella, type ResultadoConsultaUtilidadFalabella } from "./utilidad-falabella-consulta";
+import { aCentavos, desdeCentavos, porcentaje } from "./utilidad-venta";
 import { listarVentasUtilidad } from "./ventas-consulta";
 import { porcentajeVentasConCosto } from "./ventas-pantalla";
 
@@ -227,13 +228,40 @@ export async function leerTableroMes(empresaId: string, usuarioId: string, ahora
 // Utilidad del mes antes de publicidad (#143)
 // ---------------------------------------------------------------------------
 
+// Utilidad de Falabella dentro de Inicio (issue #809). Solo cuenta la
+// plata confirmada por el reporte (utilidadPeriodo): las estimadas, sin
+// reporte, sin costo y en conflicto NUNCA suman; se cuentan para la nota.
+export type FalabellaUtilidad = {
+  // true = su utilidadPeriodo está sumada en `utilidad`.
+  incluida: boolean;
+  // utilidadPeriodo de Falabella; null si no está incluida.
+  utilidad: string | null;
+  // Ventas de las órdenes calculadas (denominador del margen).
+  ventasCalculadas: string;
+  ordenesCalculadas: number;
+  ordenesSinReporte: number;
+  ordenesFaltaCosto: number;
+  ordenesConflicto: number;
+  ordenesEstimadas: number;
+  utilidadEstimadas: string;
+  // La lectura llegó cortada por el tope de órdenes: la cifra es parcial.
+  recortado: boolean;
+  // Motivo si la lectura falló (ok:false); null si no.
+  error: string | null;
+};
+
 export type UtilidadMes = {
   // Ventas sincronizadas del tramo actual (detalle.total.ventas).
   ventas: number;
   ventasConCosto: number;
   ventasSinCosto: number;
-  // null = "—": ninguna venta con costo, o ventas en varias monedas.
+  // Mercado Libre + Falabella calculada. null = "—": ninguna venta con
+  // costo, o ventas en varias monedas.
   utilidad: string | null;
+  // Parte de Mercado Libre sola (null con las mismas reglas de ML).
+  utilidadMl?: string | null;
+  // null = la empresa no tiene órdenes de Falabella en el tramo.
+  falabella?: FalabellaUtilidad | null;
   recaudoSinCosto: string;
   porcentajeVentasConCosto: string | null;
   // Ventas que el motor no pudo calcular.
@@ -241,18 +269,49 @@ export type UtilidadMes = {
   variasMonedas: boolean;
 };
 
+// Pura: resume la lectura de Falabella. null si no hay nada que mostrar
+// (sin órdenes en el tramo): la empresa se ve exactamente como antes.
+export function resumirFalabellaInicio(res: ResultadoConsultaUtilidadFalabella | null): FalabellaUtilidad | null {
+  if (res === null) return null;
+  const vacio = { ventasCalculadas: "0.00", ordenesCalculadas: 0, ordenesSinReporte: 0, ordenesFaltaCosto: 0, ordenesConflicto: 0, ordenesEstimadas: 0, utilidadEstimadas: "0.00", recortado: false };
+  if (!res.ok) return { ...vacio, incluida: false, utilidad: null, error: res.error };
+  const t = res.resultado.totales;
+  if (t.ordenes === 0) return null;
+  const ventasCalculadas = res.resultado.ordenes.filter((o) => o.estado === "calculada").reduce((s, o) => s + aCentavos(o.ventas), CERO);
+  return {
+    incluida: t.ordenesCalculadas > 0,
+    utilidad: t.ordenesCalculadas > 0 ? desdeCentavos(aCentavos(t.utilidadPeriodo)) : null,
+    ventasCalculadas: desdeCentavos(ventasCalculadas),
+    ordenesCalculadas: t.ordenesCalculadas,
+    ordenesSinReporte: t.ordenesSinReporte,
+    ordenesFaltaCosto: t.ordenesFaltaCosto,
+    ordenesConflicto: t.ordenesConflicto,
+    ordenesEstimadas: t.ordenesEstimadas,
+    utilidadEstimadas: desdeCentavos(aCentavos(t.utilidadEstimadas)),
+    recortado: res.recortado,
+    error: null,
+  };
+}
+
 // El motor y el detalle no separan por moneda: con más de una, la
 // utilidad no se suma (sería mezclar pesos con dólares). Sin costos no
-// es 0 sino "—" (#143); sin ventas sí es "0.00".
-export function resumirUtilidadMes(total: TotalesDetalle, rechazadas: number, monedas: string[]): UtilidadMes {
+// es 0 sino "—" (#143); sin ventas sí es "0.00". Con Falabella (#809) se
+// suma su utilidadPeriodo solo si hay órdenes calculadas.
+export function resumirUtilidadMes(total: TotalesDetalle, rechazadas: number, monedas: string[], falabella: FalabellaUtilidad | null = null): UtilidadMes {
   const ventasConCosto = total.ventas - total.ventas_sin_costo;
   const variasMonedas = new Set(monedas).size > 1;
   const sinCostos = total.ventas > 0 && ventasConCosto === 0;
+  const utilidadMl = variasMonedas || sinCostos ? null : total.utilidad;
+  const fal = falabella?.incluida && falabella.utilidad !== null ? falabella.utilidad : null;
+  let utilidad = utilidadMl;
+  if (!variasMonedas && fal !== null) utilidad = desdeCentavos(aCentavos(utilidadMl ?? "0.00") + aCentavos(fal));
   return {
     ventas: total.ventas,
     ventasConCosto,
     ventasSinCosto: total.ventas_sin_costo,
-    utilidad: variasMonedas || sinCostos ? null : total.utilidad,
+    utilidad,
+    utilidadMl,
+    falabella,
     recaudoSinCosto: total.recaudo_sin_costo,
     porcentajeVentasConCosto: porcentajeVentasConCosto(total),
     rechazadas,
@@ -266,10 +325,21 @@ export async function leerUtilidadMes(empresaId: string, usuarioId: string, ahor
   return (await leerUtilidadTramo(empresaId, usuarioId, tramosBogota(ahora).actual, monedas)).resumen;
 }
 
+// Margen = utilidad ÷ recaudo de lo que SÍ entró: ML con costo + ventas de
+// las órdenes Falabella calculadas. Sin Falabella incluida es el «% util»
+// de ML tal cual (porcentaje_utilidad del detalle).
+export function margenCombinado(total: TotalesDetalle, resumen: UtilidadMes): string | null {
+  if (resumen.utilidad === null) return null;
+  const fal = resumen.falabella;
+  if (!fal?.incluida) return total.porcentaje_utilidad;
+  const recaudoMl = resumen.ventas > 0 && resumen.ventasConCosto === 0 ? CERO : aCentavos(total.recaudo) - aCentavos(total.recaudo_sin_costo);
+  return porcentaje(aCentavos(resumen.utilidad), recaudoMl + aCentavos(fal.ventasCalculadas));
+}
+
 // Inicio (13-nov): la misma lectura para cualquier tramo (hoy, el mes o
 // el rango del filtro; hasta 366 días, el tope de listarVentasUtilidad).
-// `margen` = porcentaje_utilidad del detalle: utilidad ÷ recaudo de las
-// ventas CON costo, el mismo «% util» de Finanzas → Ventas.
+// `margen` = utilidad ÷ recaudo de las ventas CON costo (ML) más las
+// órdenes calculadas de Falabella (#809).
 export async function leerUtilidadTramo(
   empresaId: string,
   usuarioId: string,
@@ -278,8 +348,21 @@ export async function leerUtilidadTramo(
 ): Promise<{ resumen: UtilidadMes; margen: string | null }> {
   await requierePermiso(usuarioId, empresaId, "finanzas", "consultar");
   const res = await listarVentasUtilidad(empresaId, usuarioId, { cuentaId: null, desde: tramo.inicio, hastaExclusivo: tramo.finExclusivo });
-  const resumen = resumirUtilidadMes(res.detalle.total, res.rechazadas.length, monedas);
-  return { resumen, margen: resumen.utilidad === null ? null : res.detalle.total.porcentaje_utilidad };
+  // Si Falabella falla, la utilidad de ML se muestra igual (con nota).
+  let lecturaFalabella: ResultadoConsultaUtilidadFalabella;
+  try {
+    lecturaFalabella = await listarUtilidadFalabella(empresaId, usuarioId, {
+      cuentaId: null,
+      desde: tramo.desdeTexto,
+      hasta: tramo.hastaTexto,
+      inicio: tramo.inicio,
+      finExclusivo: tramo.finExclusivo,
+    });
+  } catch {
+    lecturaFalabella = { ok: false, error: "No se pudo leer la utilidad de Falabella." };
+  }
+  const resumen = resumirUtilidadMes(res.detalle.total, res.rechazadas.length, monedas, resumirFalabellaInicio(lecturaFalabella));
+  return { resumen, margen: margenCombinado(res.detalle.total, resumen) };
 }
 
 // ---------------------------------------------------------------------------

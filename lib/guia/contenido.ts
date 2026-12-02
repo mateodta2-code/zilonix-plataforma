@@ -49,7 +49,7 @@ export const GUIA: GrupoGuia[] = [
         pasos: [
           "La primera vez: ve a Administración → Conectar marketplaces y conecta tu cuenta de Mercado Libre.",
           "Abre Pedidos para ver tus ventas. Aquí en Inicio, la guía de inicio marca cada paso cuando está hecho.",
-          "Si trabajas con más personas, invítalas desde Administración → Invitar persona.",
+          "Si trabajas con más personas, invítalas desde Administración → Personas, pestaña «Invitar persona».",
           "Cada día, revisa las tarjetas: si una muestra pendientes, entra al módulo del menú para resolverlos.",
           "Arriba, «En vivo · hoy» muestra lo vendido hoy en Mercado Libre y Falabella y se actualiza solo cada 20 segundos: pedidos, ticket, comparación con ayer a la misma hora, ventas por hora y el mapa de Colombia. Con cada venta nueva suena el «caching».",
           "El Dueño toca «Poner meta del día» y escribe la cifra (por ejemplo 5.000.000). La meta vale todos los días hasta cambiarla; cuando las ventas del día la cruzan con la pantalla abierta, Zilonix celebra.",
@@ -332,10 +332,10 @@ export const GUIA: GrupoGuia[] = [
         otrasRutas: ["/panel/invitar", "/panel/roles"],
         paraQue: "Dar acceso a tu equipo, cada uno solo a lo que necesita.",
         pasos: [
-          "Invitar persona genera un link de un solo uso que vence en 7 días. Nunca se comparte una contraseña.",
-          "En Personas ves quién está, con qué rol, y las invitaciones pendientes; desde ahí cambias el rol.",
+          "En Administración → Personas, la pestaña «Invitar persona» genera un link de un solo uso que vence en 7 días. Nunca se comparte una contraseña.",
+          "En la pestaña «Personas» ves quién está, con qué rol, y las invitaciones pendientes; desde ahí cambias el rol.",
           "Si alguien se va o ya no debe entrar, el Dueño pulsa «Quitar acceso» en su fila y confirma. Pierde el acceso al instante y sus invitaciones sin aceptar se borran; si vuelve, hay que invitarlo de nuevo. Al Dueño nunca se le quita el acceso.",
-          "En Ajustar roles decides qué puede ver y hacer cada rol en cada módulo.",
+          "En la pestaña «Ajustar roles» decides qué puede ver y hacer cada rol en cada módulo.",
         ],
       },
       {

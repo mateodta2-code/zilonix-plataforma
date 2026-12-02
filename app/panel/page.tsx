@@ -5,6 +5,7 @@ import { detalleVentasDeHoy, formatearVentasDelMes, obtenerKpisPanel } from "@/l
 import { normalizarParametro } from "@/lib/filtros-listado";
 import { leerIndicadores, tramoDeFechas, tramoDeHoy } from "@/lib/finanzas/indicadores";
 import { leerMetaDelMes } from "@/lib/finanzas/meta-mes";
+import { leerTablaPublicidad } from "@/lib/finanzas/tabla-publicidad";
 import { leerTableroMes, tramosBogota } from "@/lib/finanzas/tablero";
 import { tienePermiso } from "@/lib/roles";
 import { InicioFinanzas } from "@/components/finanzas/InicioFinanzas";
@@ -103,6 +104,9 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
     const mes = await leerIndicadores(activa.id, usuario.id, mesActual);
     const periodo = esMesActual ? mes : await leerIndicadores(activa.id, usuario.id, periodoTramo);
     const meta = await leerMetaDelMes(activa.id, usuario.id, ahora, mes);
+    // Tabla de publicidad por cuenta, mismo rango del filtro. periodo.publicidad
+    // se sigue usando para la utilidad después de publicidad.
+    const tablaPublicidad = await leerTablaPublicidad(activa.id, usuario.id, periodoTramo);
     const ok = normalizarParametro(searchParams.ok);
     const errorMeta = normalizarParametro(searchParams.error);
     finanzas = {
@@ -111,6 +115,7 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
       mes,
       tablero: esMesActual ? await leerTableroMes(activa.id, usuario.id, ahora) : null,
       meta,
+      tablaPublicidad,
       // La meta la fija solo el Dueño (#126); la acción lo vuelve a pedir.
       puedeFijarMeta: rolNombre === "Dueño" && tienePermiso(permisos, "finanzas", "modificar"),
       filtro: { desde: periodoTramo.desdeTexto, hasta: periodoTramo.hastaTexto, esMesActual, error },
@@ -144,7 +149,7 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
           solo ventas.consultar: el enlace del checklist sigue esa regla. */}
       <ChecklistOnboarding empresaId={activa.id} puedeConectarMl={puedeConectarMl} puedeVerPedidos={vePedidosYDespachos} />
 
-      {enVivo && <EnVivo inicial={enVivo} puedeFijarMeta={rolNombre === "Dueño"} />}
+      {enVivo && <EnVivo key={activa.id} empresaId={activa.id} inicial={enVivo} puedeFijarMeta={rolNombre === "Dueño"} />}
 
       {finanzas ? (
         <InicioFinanzas {...finanzas} operacion={operacion} />

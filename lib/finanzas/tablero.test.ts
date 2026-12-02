@@ -18,6 +18,8 @@ import {
   leerUtilidadMes,
   participacion,
   promedioDiario,
+  margenCombinado,
+  resumirFalabellaInicio,
   resumirUtilidadMes,
   SUFIJO_CUENTA_FALABELLA,
   textoVariacion,
@@ -246,6 +248,8 @@ describe("resumirUtilidadMes (#143)", () => {
       ventasConCosto: 2,
       ventasSinCosto: 1,
       utilidad: "34000.00",
+      utilidadMl: "34000.00",
+      falabella: null,
       recaudoSinCosto: "50000.00",
       porcentajeVentasConCosto: "66.67",
       rechazadas: 0,
@@ -344,6 +348,8 @@ describe("leerUtilidadMes (#143)", () => {
       ventasConCosto: 3,
       ventasSinCosto: 1,
       utilidad: "51000.00",
+      utilidadMl: "51000.00",
+      falabella: null,
       recaudoSinCosto: "50000.00",
       porcentajeVentasConCosto: "75.00",
       rechazadas: 0,
@@ -553,5 +559,53 @@ describe("leerTableroPorCuenta y leerPublicidadMes (#143)", () => {
       { cuentaMlId: ml, nickname: "AMAREL", ventas: 1, recaudoPorMoneda: [{ moneda: "COP", monto: "50000.00" }], publicidad: null },
     ]);
     expect(await leerTableroPorCuenta(b.empresaId, b.usuarioId, AHORA, { totalPorMoneda: null, porCuenta: [] })).toEqual([]);
+  });
+});
+
+// Issue #809 — utilidad de Inicio = ML + Falabella (solo calculadas).
+function lecturaFalabella(totalesFal: Record<string, unknown>, ordenes: Array<{ estado: string; ventas: string }> = [], recortado = false) {
+  return { ok: true as const, moneda: "COP", recortado, resultado: { ordenes, totales: totalesFal } } as unknown as Parameters<typeof resumirFalabellaInicio>[0];
+}
+const TOT_FAL = { ordenes: 3, ordenesCalculadas: 2, ordenesSinReporte: 1, ordenesFaltaCosto: 0, ordenesConflicto: 0, ordenesEstimadas: 0, utilidadPeriodo: "20000.50", utilidadEstimadas: "0.00" };
+
+describe("utilidad ML + Falabella (#809)", () => {
+  const ml = totales({ ventas: 2, utilidad: "34000.00", recaudo: "100000.00" });
+
+  it("(a) sin Falabella no cambia", () => {
+    const fal = resumirFalabellaInicio(lecturaFalabella({ ...TOT_FAL, ordenes: 0, ordenesCalculadas: 0 }));
+    expect(fal).toBeNull();
+    const r = resumirUtilidadMes(ml, 0, ["COP"], fal);
+    expect(r.utilidad).toBe("34000.00");
+    expect(margenCombinado(ml, r)).toBe(ml.porcentaje_utilidad);
+  });
+
+  it("(b) con Falabella calculada suma en centavos y el margen usa el denominador combinado", () => {
+    const fal = resumirFalabellaInicio(lecturaFalabella(TOT_FAL, [{ estado: "calculada", ventas: "50000.00" }, { estado: "calculada", ventas: "50000.00" }, { estado: "sin_reporte", ventas: "0.00" }]));
+    const r = resumirUtilidadMes(ml, 0, ["COP"], fal);
+    expect(r.utilidad).toBe("54000.50");
+    expect(r.utilidadMl).toBe("34000.00");
+    expect(typeof r.utilidad).toBe("string");
+    // 54000.50 ÷ (100000 + 100000) = 27,00 %
+    expect(margenCombinado(ml, r)).toBe("27.00");
+  });
+
+  it("(c) sin reporte / sin costo no entran: sin calculadas queda ML sola con nota", () => {
+    const fal = resumirFalabellaInicio(lecturaFalabella({ ...TOT_FAL, ordenesCalculadas: 0, utilidadPeriodo: "999.00" }));
+    expect(fal).toMatchObject({ incluida: false, utilidad: null, ordenesSinReporte: 1 });
+    expect(resumirUtilidadMes(ml, 0, ["COP"], fal).utilidad).toBe("34000.00");
+  });
+
+  it("(d) las estimadas no suman", () => {
+    const fal = resumirFalabellaInicio(lecturaFalabella({ ...TOT_FAL, ordenesEstimadas: 4, utilidadEstimadas: "70000.00" }, [{ estado: "calculada", ventas: "10.00" }]));
+    expect(resumirUtilidadMes(ml, 0, ["COP"], fal).utilidad).toBe("54000.50");
+    expect(fal?.utilidadEstimadas).toBe("70000.00");
+  });
+
+  it("ok:false → ML sola con el motivo; varias monedas → «—»", () => {
+    const fal = resumirFalabellaInicio({ ok: false, error: "varias monedas" });
+    expect(fal).toMatchObject({ incluida: false, error: "varias monedas" });
+    expect(resumirUtilidadMes(ml, 0, ["COP"], fal).utilidad).toBe("34000.00");
+    const ok = resumirFalabellaInicio(lecturaFalabella(TOT_FAL, [{ estado: "calculada", ventas: "1.00" }]));
+    expect(resumirUtilidadMes(ml, 0, ["COP", "USD"], ok).utilidad).toBeNull();
   });
 });

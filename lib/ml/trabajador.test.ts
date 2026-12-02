@@ -6,7 +6,16 @@ import { dbSuperadmin } from "@/db/superadmin-context";
 import { avisosMl, cuentasMl, despachosMl, empresas, pedidos } from "@/db/schema";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { cifrarToken } from "@/lib/cifrado";
+import { respaldarVentasMl } from "@/lib/trabajos/respaldoVentasMl";
 import { intentarProcesarAvisoAhora, procesarAvisosPendientes } from "./trabajador";
+
+// El respaldo (issue #814) depende del reloj (franja del minuto): se
+// anula aquí para que estas pruebas no dependan de la hora. Su propio
+// comportamiento se prueba en lib/trabajos/respaldoVentasMl.test.ts.
+vi.mock("@/lib/trabajos/respaldoVentasMl", async (original) => ({
+  ...(await original<typeof import("@/lib/trabajos/respaldoVentasMl")>()),
+  respaldarVentasMl: vi.fn(async () => ({ respaldoCuentas: 0, respaldoLeidas: 0, respaldoGuardadas: 0, respaldoSinFechaReintentadas: 0, respaldoCortadas: 0 })),
+}));
 
 function respuestaOk(data: unknown = {}) {
   return { ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data) } as Response;
@@ -598,3 +607,41 @@ describe("trabajador: más avisos por llamada", () => {
   });
 });
 
+
+// Issue #814 — el respaldo corre DESPUÉS de los avisos y un 404 deja rastro.
+describe("trabajador: respaldo de ventas y 404 con log (issue #814)", () => {
+  vi.setConfig({ testTimeout: 15_000 });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("un 404 de /orders/{id} deja un log con el id de la orden (sin token) y no es un fallo", async () => {
+    const { empresaId, cuentaExterna } = await empresaConCuenta("Empresa 404 con log");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respuesta404()));
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await dbComoEmpresa(empresaId, (tx) =>
+      tx.insert(avisosMl).values({ empresaId, cuentaIdExterna: cuentaExterna, topic: "orders_v2", resource: "/orders/70404", enviadoTs: new Date() })
+    );
+    const resultado = await procesarAvisosPendientes(sinEspera);
+    expect(resultado.fallidos).toBe(0);
+    const mensajes = aviso.mock.calls.map((c) => String(c[0]));
+    expect(mensajes.some((m) => m.includes("orden 70404 respondió 404") && m.includes("orders_v2"))).toBe(true);
+    expect(mensajes.join(" ")).not.toContain("access-de-prueba");
+    aviso.mockRestore();
+  });
+
+  it("el respaldo corre después de procesar los avisos y sus conteos salen en el resultado", async () => {
+    const { empresaId, cuentaExterna } = await empresaConCuenta("Empresa respaldo orden");
+    vi.stubGlobal("fetch", mockFetchOrdenYEnvio(70500, 5700));
+    await dbComoEmpresa(empresaId, (tx) =>
+      tx.insert(avisosMl).values({ empresaId, cuentaIdExterna: cuentaExterna, topic: "orders_v2", resource: "/orders/70500", enviadoTs: new Date() })
+    );
+    let avisoYaProcesado = false;
+    vi.mocked(respaldarVentasMl).mockImplementationOnce(async () => {
+      const [fila] = await dbComoEmpresa(empresaId, (tx) => tx.select().from(avisosMl).where(eq(avisosMl.resource, "/orders/70500")));
+      avisoYaProcesado = fila.procesadoTs !== null;
+      return { respaldoCuentas: 2, respaldoLeidas: 5, respaldoGuardadas: 4, respaldoSinFechaReintentadas: 1, respaldoCortadas: 0 };
+    });
+    const resultado = await procesarAvisosPendientes(sinEspera);
+    expect(avisoYaProcesado).toBe(true);
+    expect(resultado).toMatchObject({ respaldoCuentas: 2, respaldoLeidas: 5, respaldoGuardadas: 4, respaldoSinFechaReintentadas: 1 });
+  });
+});

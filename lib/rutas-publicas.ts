@@ -144,6 +144,12 @@ export const PATRONES_RUTAS_PUBLICAS = [
   // app/api/trabajos/publicidad/route.ts).
   "/api/trabajos/publicidad",
 
+  // Refs #855 — envío automático del stock a Mercado Libre, llamado por un
+  // cron (docs/cron-stock-ml.md), sin sesión. Secreto compartido
+  // (`x-stock-trabajador-secret`, timingSafeEqual en
+  // app/api/trabajos/stock/route.ts).
+  "/api/trabajos/stock",
+
   // Issue #422 — importación de pedidos Falabella cada 30 min, llamada
   // por .github/workflows/sincronizar-falabella.yml, sin sesión. Mismo
   // patrón: secreto compartido (`x-falabella-trabajador-secret`,

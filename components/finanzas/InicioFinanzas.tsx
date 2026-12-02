@@ -9,9 +9,11 @@ import { Campo } from "@/components/marco/Campo";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
 import { fijarMetaAction } from "@/app/panel/meta/actions";
-import { Comparativo, InversionPublicidad, Participacion } from "./GraficasCuenta";
+import type { TablaPublicidad as DatosTablaPublicidad } from "@/lib/finanzas/tabla-publicidad";
+import { Comparativo, Participacion } from "./GraficasCuenta";
 import { RefrescoAutomatico } from "./RefrescoAutomatico";
-import { plural } from "./textosTablero";
+import { TablaPublicidad } from "./TablaPublicidad";
+import { notasUtilidadFalabella, plural } from "./textosTablero";
 import styles from "./inicio.module.css";
 
 // Inicio (Sharel y el equipo, 13-nov) — tres partes, solo con
@@ -35,6 +37,8 @@ type Props = {
   puedeFijarMeta: boolean;
   filtro: { desde: string; hasta: string; esMesActual: boolean; error: string | null };
   avisoMeta: { tipo: "ok" | "error"; texto: string } | null;
+  // Inversión en publicidad por cuenta del período (tabla, Refs #255).
+  tablaPublicidad: DatosTablaPublicidad;
   // Tarjetas de operación (pedidos, despachos, SKU), según permisos.
   operacion: React.ReactNode;
 };
@@ -76,6 +80,7 @@ function detalleUtilidad(ind: Indicadores): string[] {
     ...(u.ventasSinCosto > 0 ? [`${plural(u.ventasSinCosto, "venta", "ventas")} sin costo no entran (${plata(monedaDe(ind), u.recaudoSinCosto)})`] : []),
     ...(u.variasMonedas ? ["Hay ventas en varias monedas: la utilidad por moneda llega después"] : []),
     ...(!u.variasMonedas && u.utilidad === null && u.ventas > 0 ? ["Ninguna venta tiene costo cargado"] : []),
+    ...notasUtilidadFalabella(u, (m) => plata(monedaDe(ind), m)),
   ];
 }
 
@@ -119,7 +124,11 @@ function Tarjetas({ ind, completo, tablero }: { ind: Indicadores; completo: bool
       <TarjetaKpi
         titulo="Margen"
         valor={mostrarPorcentaje(ind.margen)}
-        detalle={["Utilidad ÷ recaudo de las ventas con costo (antes de publicidad)."]}
+        detalle={[
+          ind.utilidad.falabella?.incluida
+            ? "Utilidad ÷ recaudo de las ventas con costo (Mercado Libre) y las órdenes calculadas (Falabella), antes de publicidad."
+            : "Utilidad ÷ recaudo de las ventas con costo (antes de publicidad).",
+        ]}
       />
       {completo && <TarjetaKpi titulo="Publicidad" valor={pub.valor} detalle={pub.detalle} />}
       {completo && (
@@ -237,6 +246,7 @@ function SeccionMeta({ meta, mes, puedeFijarMeta, avisoMeta }: Pick<Props, "meta
           <p className={styles.ayuda}>
             La utilidad solo cuenta las ventas con costo cargado
             {mes.utilidad.ventasSinCosto > 0 ? ` (${plural(mes.utilidad.ventasSinCosto, "venta", "ventas")} sin costo no entran)` : ""}.{" "}
+            {notasUtilidadFalabella(mes.utilidad, (m) => plata(moneda, m)).join(" · ")}{" "}
             {mes.publicidad.iva === null && mes.publicidad.costo !== null ? "La publicidad va sin IVA porque no está configurado." : ""}
           </p>
         </>
@@ -314,11 +324,9 @@ export function InicioFinanzas(props: Props) {
             <h3 className={styles.subtitulo}>Participación por cuenta (ventas)</h3>
             <Participacion filas={periodo.porCuenta} />
           </Tarjeta>
-          <Tarjeta className={styles.panel}>
-            <h3 className={styles.subtitulo}>Publicidad · inversión por cuenta (sin IVA)</h3>
-            <InversionPublicidad publicidad={periodo.publicidad.mes} />
-          </Tarjeta>
         </div>
+        {/* A todo el ancho de la sección (antes: barras al lado de la torta). */}
+        <TablaPublicidad datos={props.tablaPublicidad} />
         <Tarjeta className={styles.panel}>
           <h3 className={styles.subtitulo}>Comparativo por cuenta (equipo)</h3>
           <Comparativo filas={periodo.porCuenta} />

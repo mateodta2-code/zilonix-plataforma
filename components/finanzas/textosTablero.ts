@@ -58,3 +58,32 @@ export function detalleUtilidadMes(tablero: TableroMes, utilidad: UtilidadMes): 
     ...avisoFaltanVentas(tablero),
   ];
 }
+
+// Issue #809 — notas de Falabella en la utilidad de Inicio. Solo salen las
+// que aplican (con 0 no hay ruido); las estimadas nunca suman. `fmt`
+// formatea un monto con la moneda de los datos.
+export function notasUtilidadFalabella(utilidad: UtilidadMes, fmt: (monto: string) => string): string[] {
+  const f = utilidad.falabella;
+  if (!f) return [];
+  const notas: string[] = [];
+  if (f.error !== null) {
+    notas.push(`Falabella no entra en la utilidad: ${f.error}`);
+    return notas;
+  }
+  if (f.incluida && utilidad.utilidadMl !== undefined && f.utilidad !== null) {
+    notas.push(`Mercado Libre ${utilidad.utilidadMl === null ? "—" : fmt(utilidad.utilidadMl)} · Falabella ${fmt(f.utilidad)}`);
+  } else if (!f.incluida) {
+    notas.push("Falabella aún no tiene reporte de transacciones en este período: su utilidad no está incluida");
+  }
+  if (f.recortado) notas.push("Falabella: hay más órdenes de las que se pueden leer, su utilidad entra incompleta");
+  const noEntran = [
+    f.ordenesSinReporte > 0 ? `${plural(f.ordenesSinReporte, "orden sin reporte", "órdenes sin reporte")}` : null,
+    f.ordenesFaltaCosto > 0 ? `${f.ordenesFaltaCosto} sin costo` : null,
+    f.ordenesConflicto > 0 ? `${plural(f.ordenesConflicto, "en conflicto", "en conflicto")}` : null,
+  ].filter((x): x is string => x !== null);
+  if (noEntran.length > 0 && f.incluida) notas.push(`Falabella: ${noEntran.join(" y ")} no entran`);
+  if (f.ordenesEstimadas > 0) {
+    notas.push(`Falabella: ${plural(f.ordenesEstimadas, "orden estimada", "órdenes estimadas")}, ≈ ${fmt(f.utilidadEstimadas)}, no incluidas`);
+  }
+  return notas;
+}

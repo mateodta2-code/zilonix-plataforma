@@ -790,6 +790,57 @@ export const publicacionesFalabella = pgTable(
   })
 );
 
+// Fase A1 de stock en Falabella (2-dic-2026, Refs #847): el 2-dic se vendió
+// en Falabella una pistola láser sin inventario porque Seller no guardaba lo
+// publicado allá. Una fila por (cuenta, SKU del vendedor), importada con
+// GetProducts (solo lectura). Nunca se borran filas: lo que ya no vino en la
+// última importación COMPLETA queda con vigente = false.
+export const listadosFalabella = pgTable(
+  "listados_falabella",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    cuentaFalabellaId: uuid("cuenta_falabella_id").notNull(),
+    // SellerSku tal cual lo devuelve Falabella (ej. «FULKit6027fulfy»).
+    skuVendedor: text("sku_vendedor").notNull(),
+    // Para cruzar con la maestra (costos_sku.sku_codigo, upper(btrim)).
+    skuNormalizado: text("sku_normalizado").notNull(),
+    nombre: text("nombre"),
+    estadoVenta: text("estado_venta").notNull().default("desconocido"),
+    publicado: boolean("publicado"),
+    qcStatus: text("qc_status"),
+    // BusinessUnit.Stock de la bodega por defecto (OperatorCode faco).
+    stockFalabella: integer("stock_falabella"),
+    // Reservado para la Fase A2 (stock en Fulfillment by Falabella): hoy siempre null.
+    stockFbf: integer("stock_fbf"),
+    precio: numeric("precio", { precision: 14, scale: 2 }),
+    precioOferta: numeric("precio_oferta", { precision: 14, scale: 2 }),
+    url: text("url"),
+    imagenUrl: text("imagen_url"),
+    vigente: boolean("vigente").notNull().default(true),
+    vistoTs: timestamp("visto_ts", { withTimezone: true }).notNull().defaultNow(),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    // FK compuesta, mismo criterio que publicaciones_falabella: el chequeo
+    // de FK no pasa por RLS.
+    cuentaDeLaEmpresa: foreignKey({
+      columns: [t.empresaId, t.cuentaFalabellaId],
+      foreignColumns: [cuentasFalabella.empresaId, cuentasFalabella.id],
+      name: "listados_falabella_cuenta_empresa_fk",
+    }),
+    skuUnico: unique("listados_falabella_cuenta_sku_unico").on(t.cuentaFalabellaId, t.skuVendedor),
+    skuNormalizadoValido: check(
+      "listados_falabella_sku_normalizado",
+      sql`${t.skuNormalizado} = upper(btrim(${t.skuNormalizado})) AND ${t.skuNormalizado} <> ''`
+    ),
+    estadoValido: check("listados_falabella_estado_valido", sql`${t.estadoVenta} IN ('active', 'inactive', 'deleted', 'desconocido')`),
+    urlHttps: check("listados_falabella_url_https", sql`${t.url} IS NULL OR ${t.url} LIKE 'https://%'`),
+    imagenHttps: check("listados_falabella_imagen_url_https", sql`${t.imagenUrl} IS NULL OR ${t.imagenUrl} LIKE 'https://%'`),
+    porEstado: index("listados_falabella_empresa_cuenta_estado_idx").on(t.empresaId, t.cuentaFalabellaId, t.estadoVenta),
+  })
+);
+
 // Issue #422 (Bloque 1) — una cuenta de Mercado Pago conectada a una
 // empresa por OAuth. Mismo molde que cuentasMl: tokens cifrados con
 // lib/cifrado.ts (misma clave ML_TOKEN_KEY_Vn que Canva, para no pedir
@@ -2358,6 +2409,10 @@ export const syncStockMl = pgTable(
     ultimaCantidadEnviada: integer("ultima_cantidad_enviada"),
     // Texto corto para la pantalla. Nunca un token ni el cuerpo crudo de ML.
     ultimoResultado: text("ultimo_resultado"),
+    // Reintentos con espera creciente (Refs #855): si ML falla, el SKU sigue
+    // pendiente y no se vuelve a intentar antes de proximo_intento_ts.
+    intentos: integer("intentos").notNull().default(0),
+    proximoIntentoTs: timestamp("proximo_intento_ts", { withTimezone: true }),
   },
   (t) => ({
     skuUnico: unique("sync_stock_ml_empresa_sku_unico").on(t.empresaId, t.skuId),
@@ -3511,6 +3566,10 @@ export const despachosConvenio = pgTable(
     tipoEnvio: text("tipo_envio"),
     vendedoraNombre: text("vendedora_nombre").notNull(),
     estado: text("estado").notNull().default("pendiente"),
+    // Reserva de stock en la bodega de la dueña (Refs #855). Solo la tocan
+    // reservar_stock_convenio / liberar_stock_convenio y marcarDespachadoConvenio:
+    // sin_reserva (legado o proveedor) → reservado → confirmado (salió) | liberado (se canceló).
+    stockReserva: text("stock_reserva").notNull().default("sin_reserva"),
     guia: text("guia"),
     creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
     despachadoPor: uuid("despachado_por").references(() => usuarios.id, { onDelete: "set null" }),
@@ -3521,7 +3580,8 @@ export const despachosConvenio = pgTable(
     pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.pedidoId),
     porDuena: index("despachos_convenio_duena_idx").on(t.empresaDuenaId, t.estado, t.creadoTs),
     porVendedora: index("despachos_convenio_vendedora_idx").on(t.empresaVendedoraId, t.creadoTs),
-    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado')`),
+    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado')`),
+    reservaValida: check("despachos_convenio_stock_reserva_valida", sql`${t.stockReserva} in ('sin_reserva', 'reservado', 'confirmado', 'liberado')`),
   })
 );
 
