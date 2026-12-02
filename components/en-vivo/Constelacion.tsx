@@ -110,6 +110,9 @@ export function posicionNombre(nodo: Punto, nucleo: Punto): Punto {
 // caen encima de un hexágono, una burbuja, su texto, un nombre, una línea
 // o ZIX. Luego se reparten parejo por ángulo, así rodean todo el dibujo.
 export const RADIO_FLOTANTE = 15;
+// Radio alrededor de cada tienda grande donde no puede caer una flotante:
+// su órbita de burbujas, la burbuja y su etiqueta, y aire de sobra.
+export const ORBITA_LIBRE = RADIO_ORBITA + RADIO_BURBUJA + 30;
 const PASO_REJILLA = 38;
 const MARGEN = 6;
 
@@ -129,7 +132,10 @@ export function huecosFlotantes(): Punto[] {
     // ZIX, su plataforma y «N movimientos hoy».
     if (Math.abs(p.x - nucleo.x) < 95 + r && p.y > nucleo.y - 125 - r && p.y < nucleo.y + 108 + r) return false;
     for (const nodo of nodos) {
-      if (Math.hypot(p.x - nodo.x, p.y - nodo.y) < RADIO_NODO + 10 + r) return false;
+      // Nada dentro de la órbita de una tienda grande (sus burbujas y
+      // textos): una flotante pegada a «En camino» se confundía con una
+      // burbuja más (captura del usuario en staging, 2-dic-2026).
+      if (Math.hypot(p.x - nodo.x, p.y - nodo.y) < ORBITA_LIBRE + r) return false;
       if (distanciaASegmento(p, nucleo, nodo) < r) return false;
       const nombre = posicionNombre(nodo, nucleo);
       if (Math.abs(p.x - nombre.x) < 85 + r && Math.abs(p.y - nombre.y + 4) < 8 + r) return false;
