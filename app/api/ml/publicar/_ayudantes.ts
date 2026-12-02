@@ -91,3 +91,13 @@ export function respuestaSiSinPermiso(error: unknown): NextResponse | null {
   }
   return null;
 }
+
+// Issue #842: el cliente manda en `x-empresa-esperada` la empresa con la que
+// se pintó la pantalla. Si la cookie ya apunta a otra, no se toca nada.
+export function respuestaSiEmpresaCambio(request: Request, empresaIdActiva: string): NextResponse | null {
+  const esperada = request.headers.get("x-empresa-esperada");
+  if (esperada && esperada !== empresaIdActiva) {
+    return NextResponse.json({ error: "La empresa activa cambió; recarga la pantalla.", cambioEmpresa: true }, { status: 409 });
+  }
+  return null;
+}
