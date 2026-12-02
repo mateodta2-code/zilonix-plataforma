@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("@/app/panel/actions", () => ({ cambiarEmpresaActiva: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 import { SelectorEmpresa } from "./SelectorEmpresa";
 
 afterEach(cleanup);
