@@ -1,14 +1,12 @@
-import Link from "next/link";
-import { aCentavos } from "@/lib/finanzas/utilidad-venta";
-import { MONEDA_PUBLICIDAD, participacion, type FilaCuentaTablero, type PublicidadMes } from "@/lib/finanzas/tablero";
+import { MONEDA_PUBLICIDAD, participacion, type FilaCuentaTablero } from "@/lib/finanzas/tablero";
 import { formatearMonto } from "@/lib/panel-kpis";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { montosPorMoneda } from "./textosTablero";
 import styles from "./inicio.module.css";
 
-// Issue #143 — gráficas por cuenta de Inicio (participación, publicidad
-// y comparativo), para cualquier período. En SVG y CSS, sin librería;
+// Issue #143 — gráficas por cuenta de Inicio (participación y
+// comparativo; la publicidad pasó a TablaPublicidad.tsx), para cualquier período. En SVG y CSS, sin librería;
 // colores de tokens existentes (.serie0 … .serie5 en inicio.module.css).
 
 const SERIES = 6;
@@ -65,42 +63,6 @@ export function Participacion({ filas }: { filas: FilaCuentaTablero[] }) {
         ))}
       </ul>
     </div>
-  );
-}
-
-// Barras horizontales: ancho relativo al mayor gasto (centavos BigInt,
-// en décimas de %).
-export function InversionPublicidad({ publicidad }: { publicidad: PublicidadMes }) {
-  const conGasto = publicidad.porCuenta.filter((c) => aCentavos(c.monto) > BigInt(0));
-  if (publicidad.totalPorMoneda === null || conGasto.length === 0) {
-    return (
-      <EstadoVacio>
-        No hay publicidad sincronizada en este período · actualiza en{" "}
-        <Link href="/panel/publicidad" className={styles.enlace}>
-          Publicidad
-        </Link>
-        .
-      </EstadoVacio>
-    );
-  }
-  const maximo = aCentavos(conGasto[0].monto);
-  return (
-    <ul className={styles.barras}>
-      {conGasto.map((c, i) => {
-        const decimas = (aCentavos(c.monto) * BigInt(1000)) / maximo;
-        return (
-          <li key={c.cuentaMlId} className={styles.barraFila}>
-            <span className={styles.leyendaNombre}>{c.nickname}</span>
-            <span className={styles.barraPista}>
-              <span className={`${styles.barra} ${serie(i)}`} style={{ width: `${decimas / BigInt(10)}.${decimas % BigInt(10)}%` }} />
-            </span>
-            <span className={styles.numero}>
-              {c.moneda} {formatearMonto(c.monto)}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
