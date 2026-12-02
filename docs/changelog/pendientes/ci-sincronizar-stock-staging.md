@@ -1,0 +1,1 @@
+- CI: el stock pendiente ahora se envía solo a Mercado Libre cada 5 minutos, únicamente en staging; producción queda apagada hasta nuevo aviso. Las pruebas de CI incluyen la conexión del rol del cron de stock (Refs #855).
