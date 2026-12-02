@@ -25,13 +25,17 @@ const CHIP = { ok: "exito", aviso: "advertencia", error: "peligro" } as const;
 
 export function FormularioActualizarListados({
   accion,
+  empresaId,
 }: {
   accion: (previo: EstadoActualizarListados, datos: FormData) => Promise<EstadoActualizarListados>;
+  // Empresa con la que se pintó la pantalla (Issue #842).
+  empresaId: string;
 }) {
   const inicial: EstadoActualizarListados = { tipo: "inicial", mensaje: "" };
   const [estado, enviar] = useFormState(accion, inicial);
   return (
     <form action={enviar}>
+      <input type="hidden" name="empresaEsperada" value={empresaId} />
       <Contenido />
       {estado.tipo !== "inicial" && (
         <p role="status">

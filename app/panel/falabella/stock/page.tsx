@@ -64,7 +64,7 @@ export default async function PaginaStockFalabella() {
       <EncabezadoPagina
         titulo={titulo}
         descripcion="Lo que tienes publicado en Falabella frente al stock real en Seller. Solo lectura: esta pantalla no cambia nada en Falabella."
-        accion={hayCuentas && puedeActualizar ? <FormularioActualizarListados accion={actualizarListadosFalabella} /> : undefined}
+        accion={hayCuentas && puedeActualizar ? <FormularioActualizarListados accion={actualizarListadosFalabella} empresaId={empresa.id} /> : undefined}
       />
 
       {!hayCuentas ? (

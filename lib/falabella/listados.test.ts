@@ -101,22 +101,50 @@ describe("importarListados", () => {
     escrituras.updates = 0;
   });
 
-  const paginaLlena = (n: number) => ({ Products: { Product: Array.from({ length: LIMITE_POR_PAGINA }, (_, i) => producto({ SellerSku: `P${n}-${i}` })) } });
+  const pagina = (n: number, filas: number) => ({ Products: { Product: Array.from({ length: filas }, (_, i) => producto({ SellerSku: `P${n}-${i}` })) } });
+  const paginaLlena = (n: number) => pagina(n, LIMITE_POR_PAGINA);
+  const VACIA = { Products: {} };
+  const offsets = () => llamadas.map((l) => (l.parametros as Record<string, string>).Offset);
 
   it("solo llama GetProducts, con GET (sin cuerpoXml), y pagina con Offset", async () => {
-    paginas.respuestas = [paginaLlena(0), { Products: { Product: [producto()] } }];
+    paginas.respuestas = [paginaLlena(0), { Products: { Product: [producto()] } }, VACIA];
     const r = await importarListados("empresa-1", "cuenta-1");
-    expect(llamadas.map((l) => l.action)).toEqual(["GetProducts", "GetProducts"]);
+    expect(llamadas.map((l) => l.action)).toEqual(["GetProducts", "GetProducts", "GetProducts"]);
     for (const l of llamadas) {
       expect(l.cuerpoXml).toBeUndefined();
       expect(l.version).toBe("1.0");
       expect(["ProductUpdate", "UpdateStock", "ProductCreate", "ProductRemove", "Image", "FeedCancel"]).not.toContain(l.action);
     }
-    expect(llamadas.map((l) => (l.parametros as Record<string, string>).Offset)).toEqual(["0", String(LIMITE_POR_PAGINA)]);
+    expect(offsets()).toEqual(["0", String(LIMITE_POR_PAGINA), String(LIMITE_POR_PAGINA + 1)]);
     expect((llamadas[0].parametros as Record<string, string>).Filter).toBe("all");
-    expect(r).toMatchObject({ vistos: LIMITE_POR_PAGINA + 1, paginas: 2, truncada: false });
+    expect(r).toMatchObject({ vistos: LIMITE_POR_PAGINA + 1, paginas: 3, truncada: false });
     // Corrida completa: sí marca no vigentes.
     expect(escrituras.updates).toBe(1);
+  });
+
+  it("página parcial seguida de página vacía: corrida completa y desactiva", async () => {
+    paginas.respuestas = [pagina(0, 30), VACIA];
+    const r = await importarListados("empresa-1", "cuenta-1");
+    expect(offsets()).toEqual(["0", "30"]);
+    expect(r).toMatchObject({ vistos: 30, paginas: 2, truncada: false });
+    expect(escrituras.updates).toBe(1);
+  });
+
+  it("página parcial seguida de otra con filas: sigue paginando (Falabella limita la página)", async () => {
+    paginas.respuestas = [pagina(0, 50), pagina(1, 50), pagina(2, 10), VACIA];
+    const r = await importarListados("empresa-1", "cuenta-1");
+    expect(offsets()).toEqual(["0", "50", "100", "110"]);
+    expect(r).toMatchObject({ vistos: 110, paginas: 4, truncada: false });
+    expect(escrituras.inserts).toBe(3);
+    expect(escrituras.updates).toBe(1);
+  });
+
+  it("página repetida (Falabella ignora Offset): queda truncada y no desactiva a nadie", async () => {
+    paginas.respuestas = [paginaLlena(0), paginaLlena(0), paginaLlena(0)];
+    const r = await importarListados("empresa-1", "cuenta-1");
+    expect(r).toMatchObject({ vistos: LIMITE_POR_PAGINA, paginas: 2, truncada: true, desactivados: 0 });
+    expect(escrituras.inserts).toBe(1);
+    expect(escrituras.updates).toBe(0);
   });
 
   it("al llegar al tope de páginas queda truncada y no desactiva a nadie", async () => {

@@ -14,16 +14,22 @@ import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 //
 // NO CONFIRMADO con una cuenta real (no adivinar, revisar con la primera
 // importación en staging):
-// - El máximo que acepta Limit en GetProducts. Se pide 100. Si Falabella
-//   devolviera menos filas por página que el Limit pedido, la paginación
-//   se detendría antes y se marcarían como no vigentes listados que sí
-//   existen: revisar el conteo contra Seller Center la primera vez.
+// - El máximo que acepta Limit en GetProducts. Se pide 100, pero Falabella
+//   podría devolver menos filas por página. Por eso la lista se da por
+//   completa SOLO con una página de 0 filas crudas (no con una «corta»), y
+//   el Offset avanza por las filas que llegaron, no por el Limit pedido.
+//   Revisar el conteo contra Seller Center la primera vez.
 // - La forma exacta del JSON (objeto suelto vs lista en Products.Product y
 //   en BusinessUnits.BusinessUnit, dónde viene Status). Por eso el lector
 //   es defensivo, con el mismo criterio que lib/falabella/producto.ts.
 
 export const LIMITE_POR_PAGINA = 100;
 export const TOPE_PAGINAS = 100;
+
+// «Actualizar desde Falabella» no vuelve a pedir una cuenta antes de esto.
+// Vive aquí y no en app/panel/falabella/stock/actions.ts: un archivo
+// "use server" solo puede exportar funciones async (el build falla).
+export const ESPERA_ENTRE_ACTUALIZACIONES_MS = 2 * 60 * 1000;
 
 export type EstadoVentaListado = "active" | "inactive" | "deleted" | "desconocido";
 
@@ -120,8 +126,9 @@ export async function importarListados(empresaId: string, cuentaId: string): Pro
   // Todas las filas vistas en esta corrida quedan con este mismo visto_ts:
   // así, al final, «no se vio» es simplemente visto_ts < inicio.
   const inicio = new Date();
-  let vistos = 0;
+  const vistosEnCorrida = new Set<string>();
   let paginas = 0;
+  let offset = 0;
   let completa = false;
 
   while (paginas < TOPE_PAGINAS) {
@@ -129,63 +136,67 @@ export async function importarListados(empresaId: string, cuentaId: string): Pro
       ...cred,
       action: "GetProducts",
       version: "1.0",
-      parametros: { Filter: "all", Limit: String(LIMITE_POR_PAGINA), Offset: String(paginas * LIMITE_POR_PAGINA) },
+      parametros: { Filter: "all", Limit: String(LIMITE_POR_PAGINA), Offset: String(offset) },
     });
     paginas += 1;
+    const crudas = filasCrudas(body);
+    // Solo una página VACÍA prueba que se acabó la lista: una página corta
+    // puede ser el tope de Falabella por página, no el final.
+    if (crudas === 0) {
+      completa = true;
+      break;
+    }
+    offset += crudas;
     const leidos = leerListados(body);
     // Un SKU repetido en la misma página rompería el upsert («cannot
     // affect row a second time»): gana el último.
     const porSku = new Map<string, ListadoLeido>();
     for (const l of leidos) porSku.set(l.skuVendedor, l);
-    if (porSku.size > 0) {
-      const filas = [...porSku.values()].map((l) => ({
-        empresaId,
-        cuentaFalabellaId: cuentaId,
-        skuVendedor: l.skuVendedor,
-        skuNormalizado: normalizarSkuCodigo(l.skuVendedor),
-        nombre: l.nombre,
-        estadoVenta: l.estadoVenta,
-        publicado: l.publicado,
-        qcStatus: l.qcStatus,
-        stockFalabella: l.stock,
-        precio: aNumeric(l.precio),
-        precioOferta: aNumeric(l.precioOferta),
-        url: l.url,
-        imagenUrl: l.imagenUrl,
-        vigente: true,
-        vistoTs: inicio,
-      }));
-      await dbComoEmpresa(empresaId, (tx) =>
-        tx
-          .insert(listadosFalabella)
-          .values(filas)
-          .onConflictDoUpdate({
-            target: [listadosFalabella.cuentaFalabellaId, listadosFalabella.skuVendedor],
-            set: {
-              skuNormalizado: sql`excluded.sku_normalizado`,
-              nombre: sql`excluded.nombre`,
-              estadoVenta: sql`excluded.estado_venta`,
-              publicado: sql`excluded.publicado`,
-              qcStatus: sql`excluded.qc_status`,
-              stockFalabella: sql`excluded.stock_falabella`,
-              precio: sql`excluded.precio`,
-              precioOferta: sql`excluded.precio_oferta`,
-              url: sql`excluded.url`,
-              imagenUrl: sql`excluded.imagen_url`,
-              vigente: true,
-              vistoTs: inicio,
-            },
-            setWhere: eq(listadosFalabella.empresaId, empresaId),
-          })
-      );
-    }
-    vistos += porSku.size;
-    // Se corta por las filas CRUDAS de la página, no por las que pasaron
-    // el lector: una fila descartada no significa que se acabó la lista.
-    if (filasCrudas(body) < LIMITE_POR_PAGINA) {
-      completa = true;
-      break;
-    }
+    // Si Falabella ignorara Offset devolvería siempre la misma página: sin
+    // ningún SKU nuevo se corta y la corrida queda truncada (no desactiva).
+    const nuevos = [...porSku.keys()].filter((sku) => !vistosEnCorrida.has(sku));
+    if (nuevos.length === 0) break;
+    for (const sku of nuevos) vistosEnCorrida.add(sku);
+    const filas = [...porSku.values()].map((l) => ({
+      empresaId,
+      cuentaFalabellaId: cuentaId,
+      skuVendedor: l.skuVendedor,
+      skuNormalizado: normalizarSkuCodigo(l.skuVendedor),
+      nombre: l.nombre,
+      estadoVenta: l.estadoVenta,
+      publicado: l.publicado,
+      qcStatus: l.qcStatus,
+      stockFalabella: l.stock,
+      precio: aNumeric(l.precio),
+      precioOferta: aNumeric(l.precioOferta),
+      url: l.url,
+      imagenUrl: l.imagenUrl,
+      vigente: true,
+      vistoTs: inicio,
+    }));
+    await dbComoEmpresa(empresaId, (tx) =>
+      tx
+        .insert(listadosFalabella)
+        .values(filas)
+        .onConflictDoUpdate({
+          target: [listadosFalabella.cuentaFalabellaId, listadosFalabella.skuVendedor],
+          set: {
+            skuNormalizado: sql`excluded.sku_normalizado`,
+            nombre: sql`excluded.nombre`,
+            estadoVenta: sql`excluded.estado_venta`,
+            publicado: sql`excluded.publicado`,
+            qcStatus: sql`excluded.qc_status`,
+            stockFalabella: sql`excluded.stock_falabella`,
+            precio: sql`excluded.precio`,
+            precioOferta: sql`excluded.precio_oferta`,
+            url: sql`excluded.url`,
+            imagenUrl: sql`excluded.imagen_url`,
+            vigente: true,
+            vistoTs: inicio,
+          },
+          setWhere: eq(listadosFalabella.empresaId, empresaId),
+        })
+    );
   }
 
   // Con la corrida truncada no se sabe qué faltó: no se desactiva a nadie.
@@ -207,7 +218,7 @@ export async function importarListados(empresaId: string, cuentaId: string): Pro
     );
     desactivados = r.length;
   }
-  return { vistos, paginas, truncada: !completa, desactivados };
+  return { vistos: vistosEnCorrida.size, paginas, truncada: !completa, desactivados };
 }
 
 export type CuentaParaActualizar = { id: string; nickname: string; ultimoVisto: Date | null };
