@@ -7,10 +7,10 @@ import { itemsAdministracion } from "./menuAdministracion";
 
 const etiquetas = (permisos: { modulo: string; accion: string }[]) => itemsAdministracion(permisos).map((i) => i.etiqueta);
 
-const TODAS = ["Invitar persona", "Ajustar roles", "Acceso de soporte", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"];
+const TODAS = ["Personas", "Acceso de soporte", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"];
 
 describe("itemsAdministracion", () => {
-  it("el Dueño y el Gerente (plantilla nueva) ven las 7 opciones", () => {
+  it("el Dueño y el Gerente (plantilla nueva) ven las 6 opciones", () => {
     expect(etiquetas(permisosDeDueno())).toEqual(TODAS);
     expect(etiquetas(PLANTILLAS.Gerente)).toEqual(TODAS);
   });
@@ -22,13 +22,28 @@ describe("itemsAdministracion", () => {
       { modulo: "configuracion", accion: "consultar" },
       { modulo: "configuracion", accion: "modificar" },
     ];
-    expect(etiquetas(gerenteViejo)).toEqual(["Invitar persona", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"]);
-    expect(etiquetas([{ modulo: "configuracion", accion: "autorizar" }])).toEqual(["Ajustar roles", "Acceso de soporte"]);
+    expect(etiquetas(gerenteViejo)).toEqual(["Personas", "Conectar marketplaces", "Conectar IA", "Avisos de Mercado Libre", "Configuración"]);
+    expect(etiquetas([{ modulo: "configuracion", accion: "autorizar" }])).toEqual(["Personas", "Acceso de soporte"]);
   });
 
   it("sin ninguno de esos permisos no sale nada (el grupo no se pinta)", () => {
     expect(etiquetas(PLANTILLAS.Operador)).toEqual([]);
     expect(etiquetas(PLANTILLAS.Auxiliar)).toEqual([]);
+  });
+});
+
+describe("itemsAdministracion — Personas", () => {
+  it("un solo ítem «Personas» (/panel/personas) con cualquiera de sus tres permisos", () => {
+    for (const p of [
+      { modulo: "personas", accion: "consultar" },
+      { modulo: "personas", accion: "crear" },
+      { modulo: "configuracion", accion: "autorizar" },
+    ]) {
+      expect(itemsAdministracion([p]).find((i) => i.etiqueta === "Personas")).toMatchObject({ href: "/panel/personas", icono: "personas" });
+    }
+    const todas = etiquetas(permisosDeDueno());
+    expect(todas).not.toContain("Invitar persona");
+    expect(todas).not.toContain("Ajustar roles");
   });
 });
 

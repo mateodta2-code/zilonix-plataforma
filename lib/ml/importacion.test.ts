@@ -69,10 +69,11 @@ describe("importación inicial de Mercado Libre (tarea 2.5)", () => {
         if (offset > 0) return respuestaJson({ results: [] });
         return respuestaJson({ results: ["MCO1", "MCO2"] });
       }
-      if (url.startsWith("https://api.mercadolibre.com/items?ids=")) {
+      // Issue #828 — el SKU se lee con GET /items/bulk (status_code, id en la raíz).
+      if (url.includes("/items/bulk")) {
         return respuestaJson([
-          { code: 200, body: { id: "MCO1", title: "Camiseta", price: 50000, available_quantity: 10 } },
-          { code: 200, body: { id: "MCO2", title: "Taza", price: 20000, available_quantity: 5 } },
+          { status_code: 200, id: "MCO1", body: { id: "MCO1", title: "Camiseta", price: 50000, available_quantity: 10 } },
+          { status_code: 200, id: "MCO2", body: { id: "MCO2", title: "Taza", price: 20000, available_quantity: 5 } },
         ]);
       }
       throw new Error(`fetch no esperado: ${url}`);
