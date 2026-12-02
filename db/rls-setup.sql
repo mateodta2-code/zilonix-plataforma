@@ -2069,6 +2069,55 @@ $fn$;
 REVOKE ALL ON FUNCTION catalogo_bodega_publica(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION catalogo_bodega_publica(uuid) TO app_user;
 
+-- Stock de la bodega con convenio, visto por la VENDEDORA (1-dic, Refs #830).
+-- En modo 'bodega' el despacho descuenta stock de la dueña y, si no alcanza,
+-- la dueña ve «No alcanza el stock…»; la vendedora no tenía cómo ver ese
+-- saldo antes de vender. Solo convenios ACTIVOS en modo 'bodega' de la
+-- empresa de la sesión (en modo proveedor no se controla stock: nada).
+-- Solo SUS SKU: los códigos de su maestra (costos_sku, ya en upper(btrim))
+-- más los que ya mandó en despachos de ESE convenio, cruzados por
+-- upper(skus.codigo) de la dueña como hace el despacho. Así lo ve ANTES del
+-- primer envío. Si la dueña tiene el SKU pero no hay saldo en esa bodega,
+-- sale con 0. Sin kits (no se despachan por convenio) ni archivados.
+-- Devuelve solo bodega, dueña, SKU, nombre, disponible y foto: nunca costos,
+-- reservado, en tránsito, kardex, otras bodegas ni otros vendedores. NO
+-- afloja aislamiento_stock_bodega: la vendedora sigue sin leer stock_bodega
+-- de la dueña por SELECT directo.
+CREATE OR REPLACE FUNCTION stock_bodega_convenio()
+RETURNS TABLE (bodega_id uuid, bodega_nombre text, duena_nombre text, sku text, nombre text, disponible integer, foto_url text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  WITH conv AS (
+    SELECT c.id, c.bodega_id, c.empresa_duena_id, c.empresa_vendedora_id
+    FROM convenios_bodega c
+    WHERE c.empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+      AND c.estado = 'activo'
+      AND c.modo = 'bodega'
+  ),
+  codigos AS (
+    SELECT cv.id AS convenio_id, cs.sku_codigo AS codigo
+    FROM conv cv
+    JOIN costos_sku cs ON cs.empresa_id = cv.empresa_vendedora_id
+    UNION
+    SELECT cv.id, upper(btrim(i.sku))
+    FROM conv cv
+    JOIN despachos_convenio d ON d.convenio_id = cv.id AND d.empresa_vendedora_id = cv.empresa_vendedora_id
+    JOIN despacho_convenio_items i ON i.despacho_id = d.id AND i.empresa_vendedora_id = cv.empresa_vendedora_id
+  )
+  SELECT b.id, b.nombre, e.nombre, k.codigo, k.nombre, COALESCE(s.disponible, 0), k.foto_url
+  FROM conv cv
+  JOIN bodegas b ON b.id = cv.bodega_id AND b.empresa_id = cv.empresa_duena_id
+  JOIN empresas e ON e.id = cv.empresa_duena_id
+  JOIN codigos co ON co.convenio_id = cv.id
+  JOIN skus k ON k.empresa_id = cv.empresa_duena_id AND upper(k.codigo) = co.codigo
+    AND NOT k.es_kit AND k.archivado_en IS NULL
+  LEFT JOIN stock_bodega s ON s.empresa_id = cv.empresa_duena_id AND s.bodega_id = cv.bodega_id AND s.sku_id = k.id
+  ORDER BY b.nombre, k.nombre, k.codigo
+  LIMIT 2000
+$fn$;
+REVOKE ALL ON FUNCTION stock_bodega_convenio() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION stock_bodega_convenio() TO app_user;
+
 -- Notificaciones de venta nueva (28-nov). El envío corre dentro de los
 -- procesos de ventas (avisos de ML, importación de Falabella), sin sesión
 -- de una persona: esta función devuelve las suscripciones de UNA empresa
