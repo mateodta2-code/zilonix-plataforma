@@ -2,6 +2,22 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.10 — 2026-12-02
+
+Solo lo de Franky (Inventario): archivar con stock, pestañas «Vigentes» y «Archivados» y confirmaciones en ventana emergente (#833), descarga del kardex más clara (#840) y actualización masiva de productos por archivo (#851). Sin migraciones.
+
+### franky-fix-sku-archivar-modal
+
+- **2026-11-29** — **Archivar sin exigir stock 0** en `/panel/sku`: el stock no se mueve (ni kardex ni reservas) y vuelve igual al desarchivar; un pedido o despacho de un SKU archivado se aplica normal. Sigue sin poder archivarse un componente de un kit vigente. Mientras está archivado no sale en Inventario (pantalla, CSV y Excel) ni en los selectores; su stock se ve en la pestaña Archivados. Pestañas **«Vigentes (N)» / «Archivados (N)»** arriba de la lista (reemplazan el checkbox «Ver archivados»; buscar, filtrar, paginar y Limpiar no te sacan de la pestaña). Las confirmaciones de **Archivar** y **Eliminar** salen en ventana emergente (la misma de «Historial ingresos»): Archivar avisa cuántas unidades conserva; Eliminar lista los motivos uno por línea y ofrece «Archivar en su lugar», o pide dos pasos y escribir el código exacto. Las reglas de Eliminar no cambian. Sin migración. Refs #280
+
+### franky-fix-kardex-descarga-columnas
+
+- **2026-12-01** — La descarga de `/panel/inventario/kardex` (CSV y Excel, mismos filtros, permiso, tope y aviso de recorte) deja de traer `delta_disponible`, `delta_reservado`, `saldo_disponible`, `saldo_reservado`, `actor`, `referencia` (era un UUID interno; Origen + Nota ya dicen de dónde viene) y `responsable_email`. Ahora son 11 columnas en español: Fecha (solo el día, en Bogotá), Tipo, Origen (con las mismas etiquetas de la pantalla), SKU, Producto, Bodega, Cantidad, Saldo antes, Saldo después, Nota y Responsable (el nombre, «Sistema» o «Persona», al final y sin correo). Las arma una función pura (`lib/inventario/exportar-kardex.ts`), de donde la pantalla también toma las etiquetas. Los números salen como número, sin punto de miles. En la descarga de `/panel/inventario`, costo y venta también salen como número en Excel (antes eran texto con punto decimal). Sin migración. Refs #280
+
+### franky-feat-sku-actualizacion-masiva
+
+- **2026-12-02** — Nueva tarjeta «Actualización masiva» en `/panel/sku`: subes un Excel o CSV con la columna `sku` y las columnas que quieras cambiar (`nombre`, `producto_base`, `categoria`, `foto`, `costo`, `precio`) y, después de una vista previa, se actualizan los productos que ya existen en una sola transacción. Celda vacía = no cambia (nunca borra), un SKU que no existe sale como error (no crea nada), el código del SKU y el stock nunca cambian (una columna de stock se ignora con aviso) y los archivados se actualizan y siguen archivados. Costo y precio piden además `finanzas.modificar`. Botón «Descargar productos para editar» (ruta nueva `/api/sku/exportar-para-editar`, inventario.modificar): baja tus productos en el mismo formato para editarlos y volver a subirlos, por partes de 1000. Sin migración. Refs #280
+
 ## v0.5.9 — 2026-12-02
 
 Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862), cuentas de Falabella en «Ventas por cuenta» de Inicio (#858) y filtros de fechas hasta un año (#863). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Como 0.5.8 ya trajo el selector de empresa (#848) y la utilidad con Falabella (#816), `components/en-vivo/Constelacion.tsx` y `lib/finanzas/tablero.ts` quedan iguales a main.

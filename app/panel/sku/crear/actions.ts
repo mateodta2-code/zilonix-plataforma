@@ -1,6 +1,7 @@
 "use server";
 
 import { randomUUID } from "crypto";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { leerMonto, type FilaArchivo } from "@/lib/importar-archivo";
@@ -16,9 +17,17 @@ import {
   type VistaPreviaCarga,
 } from "@/lib/inventario/carga-masiva-productos";
 import { archivarProducto, desarchivarProducto, eliminarProducto } from "@/lib/inventario/archivar-sku";
+import {
+  ActualizacionInvalidaError,
+  confirmarActualizacionMasiva,
+  previsualizarActualizacionMasiva,
+  type ResultadoActualizacion,
+  type VistaActualizacion,
+} from "@/lib/inventario/actualizacion-masiva-productos";
 
 // Issue #280 — «Crear producto (SKU)». Cada acción revisa su permiso
-// acá (crear / crear / modificar / crear / crear), además de la página.
+// acá (crear / crear / modificar / crear / crear; actualización masiva,
+// modificar), además de la página.
 // La pantalla es el módulo unificado /panel/sku (/panel/sku/crear solo
 // redirige ahí); estas acciones siguen en esta carpeta.
 const RUTA = "/panel/sku";
@@ -26,7 +35,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 // Errores de la persona → aviso; cualquier otro sube tal cual.
 function avisoDeError(error: unknown): string | null {
-  if (esErrorDeProducto(error) || error instanceof CargaMasivaInvalidaError) return error.message;
+  if (esErrorDeProducto(error) || error instanceof CargaMasivaInvalidaError || error instanceof ActualizacionInvalidaError) return error.message;
   return mensajeParaPersona(error);
 }
 
@@ -189,6 +198,59 @@ export async function confirmarCargaMasivaAction(formData: FormData): Promise<Es
   }
 }
 
+// Refs #280 — «Actualización masiva»: actualiza productos que ya existen
+// desde un .csv/.xlsx (inventario.modificar; costo y precio, además
+// finanzas.modificar, que revisa lib). Solo archivo, nunca texto pegado:
+// el navegador reenvía el MISMO archivo al confirmar y el servidor lo
+// vuelve a leer y planificar desde cero.
+export type EstadoActualizacionMasiva =
+  | { paso: "inicial" }
+  | { paso: "error"; mensaje: string }
+  | { paso: "revisar"; vista: VistaActualizacion }
+  | { paso: "confirmado"; resultado: ResultadoActualizacion };
+
+async function filasDeLaActualizacion(formData: FormData): Promise<{ ok: true; filas: FilaArchivo[] } | { ok: false; mensaje: string }> {
+  const archivo = formData.get("archivo");
+  if (!(archivo instanceof File) || archivo.size === 0) return { ok: false, mensaje: "Elige un archivo .csv o .xlsx." };
+  return filasDeArchivo(archivo.name, Buffer.from(await archivo.arrayBuffer()));
+}
+
+export async function previsualizarActualizacionMasivaAction(formData: FormData): Promise<EstadoActualizacionMasiva> {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  try {
+    await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+    const leidas = await filasDeLaActualizacion(formData);
+    if (!leidas.ok) return { paso: "error", mensaje: leidas.mensaje };
+    const vista = await previsualizarActualizacionMasiva(empresaId, usuarioId, leidas.filas);
+    if (vista.rechazo) return { paso: "error", mensaje: vista.rechazo };
+    return { paso: "revisar", vista };
+  } catch (error) {
+    if (error instanceof SinPermisoError) return { paso: "error", mensaje: "Tu rol no puede modificar SKU." };
+    const mensaje = avisoDeError(error);
+    if (!mensaje) throw error;
+    return { paso: "error", mensaje };
+  }
+}
+
+export async function confirmarActualizacionMasivaAction(formData: FormData): Promise<EstadoActualizacionMasiva> {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  let resultado: ResultadoActualizacion;
+  try {
+    await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+    const leidas = await filasDeLaActualizacion(formData);
+    if (!leidas.ok) return { paso: "error", mensaje: leidas.mensaje };
+    resultado = await confirmarActualizacionMasiva(empresaId, usuarioId, leidas.filas);
+  } catch (error) {
+    if (error instanceof SinPermisoError) return { paso: "error", mensaje: "Tu rol no puede modificar SKU." };
+    const mensaje = avisoDeError(error);
+    if (!mensaje) throw error;
+    return { paso: "error", mensaje };
+  }
+  // La lista de /panel/sku queda al día sin recargar a mano.
+  revalidatePath(RUTA);
+  return { paso: "confirmado", resultado };
+}
+
 // Refs #280 — Archivar / Desarchivar (reversible: inventario.modificar) y
 // Eliminar (destructivo: inventario.anular). Cada acción vuelve a revisar
 // permiso, empresa y, al eliminar, el código escrito y evaluarSku.
@@ -212,7 +274,7 @@ export async function archivarProductoAction(formData: FormData) {
     conAviso(
       RUTA,
       "ok",
-      resultado.yaEstaba ? `${resultado.codigo} ya estaba archivado.` : `${resultado.codigo} archivado. Lo ves en «Ver archivados»; su historial se conserva.`
+      resultado.yaEstaba ? `${resultado.codigo} ya estaba archivado.` : `${resultado.codigo} archivado. Lo ves en la pestaña «Archivados»; su stock y su historial se conservan.`
     )
   );
 }

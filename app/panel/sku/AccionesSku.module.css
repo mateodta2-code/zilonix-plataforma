@@ -1,13 +1,7 @@
-/* Refs #280 — acciones Archivar / Eliminar de cada SKU. Solo tokens de
-   app/globals.css: el panel de aviso usa el mismo fondo translúcido que
+/* Refs #280 — botones Archivar / Eliminar de cada SKU y el contenido de
+   sus ventanas emergentes (ModalInventario). Solo tokens de
+   app/globals.css; el aviso de stock usa el mismo fondo translúcido que
    .avisoSinVincular de ./page.module.css, legible en claro y oscuro. */
-
-.contenedor {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
 
 .botones {
   display: flex;
@@ -17,20 +11,49 @@
   --alinear-boton: flex-start;
 }
 
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 340px;
-  padding: 10px 12px;
+.texto {
+  display: block;
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--texto);
+}
+
+.lista {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--texto);
+}
+
+.aviso {
+  margin: 0 0 12px;
+  padding: 8px 12px;
   background: var(--acento-suave);
   border: 1px solid var(--acento);
   border-radius: var(--radio-boton);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--texto);
 }
 
-.texto {
-  margin: 0;
+.nota {
+  margin: 0 0 12px;
   font-size: 12.5px;
-  line-height: 1.4;
-  white-space: normal;
+  color: var(--texto-suave);
+}
+
+.campo {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
 }
