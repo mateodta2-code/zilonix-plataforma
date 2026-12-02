@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { despachosConvenio, pedidos, skus, stockBodega } from "./schema";
+import { costosSku, despachosConvenio, pedidos, skus, stockBodega } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
 import { crearVentaDePrueba } from "./test-utils/venta";
 import { crearBodega } from "../lib/inventario/bodegas";
@@ -48,6 +48,9 @@ describe("despacho automático al convenio", () => {
       lineas: [{ tipo: "entrada", bodegaId: bodegaA, skuId, cantidad: 3 }],
     });
     await cambiarVisibilidadBodega(A, usuarioA, bodegaA, "publica", "Medellín");
+    // stock_bodega_convenio() solo expone los SKU que la vendedora tiene en su
+    // maestra (costos_sku) o ya despachó: sin esta fila B no vería REF-1.
+    await dbComoEmpresa(B, (tx) => tx.insert(costosSku).values({ empresaId: B, skuCodigo: "REF-1", costo: "1234" }));
     await solicitarConvenio(B, usuarioB, bodegaA);
     convenioId = (await listarConvenios(B)).comoVendedora[0].id;
   });
@@ -62,7 +65,8 @@ describe("despacho automático al convenio", () => {
 
   it("coincide + stock → un despacho automático; el aviso duplicado no crea otro; el stock no se toca", async () => {
     const pedidoId = await ventaDeB();
-    expect((await despacharAutomaticoAConvenio(B, pedidoId)).creado).toBe(true);
+    const primero = await despacharAutomaticoAConvenio(B, pedidoId);
+    expect(primero, JSON.stringify(primero)).toMatchObject({ creado: true });
     expect((await despacharAutomaticoAConvenio(B, pedidoId)).creado).toBe(false);
     const filas = await despachosDeB();
     expect(filas).toHaveLength(1);
