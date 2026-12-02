@@ -2,10 +2,7 @@ import Link from "next/link";
 import { listarBodegasPublicas, listarConvenios } from "@/lib/convenios/bodegas";
 import { listarDespachosConvenioComoDuena } from "@/lib/convenios/despachos";
 import { stockEnBodegasConConvenio } from "@/lib/convenios/stock";
-import { formatearMonedaIso } from "@/lib/ml/sitios";
-import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
-import { FotoConZoom } from "@/components/marco/FotoConZoom";
-import { SkuCopiable } from "@/components/marco/SkuCopiable";
+import { TablaStockConvenio } from "@/components/convenios/TablaStockConvenio";
 import { listarTerceros } from "@/lib/terceros";
 import { ETIQUETA_ESTADO_CONVENIO, transicionesPermitidas, type EstadoConvenio } from "@/lib/convenios/reglas";
 import { decidirConvenioAction, solicitarConvenioAction } from "@/app/panel/configuracion/actions";
@@ -104,38 +101,7 @@ export async function SeccionConvenios({ empresaId, usuarioId, puedeDecidir }: {
         ) : (
           <>
             <p className={styles.detalle}>Solo lectura: unidades disponibles hoy de tus SKU. «Mi costo» es el de tu maestra, no el de la dueña.</p>
-            <Tabla
-              encabezados={[
-                "Foto",
-                "Bodega",
-                "SKU",
-                "Producto",
-                { clave: "costo", contenido: "Mi costo", numerica: true },
-                { clave: "disponible", contenido: "Disponible", numerica: true },
-              ]}
-            >
-              {stockConvenio.map((f) => (
-                <FilaTabla key={`${f.bodegaId}-${f.sku}`}>
-                  <CeldaTabla>
-                    {f.fotoUrl ? (
-                      <FotoConZoom src={f.fotoUrl} alt={f.nombre} claseMiniatura={styles.miniatura} />
-                    ) : (
-                      <div className={`${styles.miniatura} ${styles.miniaturaVacia} ${styles.detalle}`}>Sin foto</div>
-                    )}
-                  </CeldaTabla>
-                  <CeldaTabla>
-                    {f.bodegaNombre}
-                    <span className={styles.detalle}> · de {f.duenaNombre}</span>
-                  </CeldaTabla>
-                  <CeldaTabla>
-                    <SkuCopiable sku={f.sku} />
-                  </CeldaTabla>
-                  <CeldaTabla>{f.nombre}</CeldaTabla>
-                  <CeldaTabla numerica>{f.miCosto === null ? <span className={styles.detalle}>Sin costo</span> : formatearMonedaIso(f.miCosto, "COP")}</CeldaTabla>
-                  <CeldaTabla numerica>{f.disponible === 0 ? <Chip estado="peligro">0</Chip> : f.disponible}</CeldaTabla>
-                </FilaTabla>
-              ))}
-            </Tabla>
+            <TablaStockConvenio filas={stockConvenio} />
           </>
         )}
       </Tarjeta>
