@@ -39,6 +39,7 @@ import { cuentasMl, pedidos, pedidosFinanzas, publicidadMetricasDiarias } from "
 import { ESTADOS_QUE_NO_SON_VENTA } from "@/lib/estados-venta";
 import { limitesDiaBogota } from "@/lib/filtros-listado";
 import { requierePermiso } from "@/lib/permisos";
+import { ventasFalabellaSql } from "@/lib/ventas/ventas-del-dia";
 import type { TotalesDetalle } from "./detalle-ventas";
 import { listarUtilidadFalabella, type ResultadoConsultaUtilidadFalabella } from "./utilidad-falabella-consulta";
 import { aCentavos, desdeCentavos, porcentaje } from "./utilidad-venta";
@@ -485,8 +486,9 @@ export async function leerPublicidadTramo(empresaId: string, usuarioId: string, 
 }
 
 // Ventas (cantidad, de pedidos) y recaudo (valor_venta) por cuenta del
-// tramo actual, con el mismo criterio de venta que leerTableroMes. Una
-// sola consulta, sin importar cuántas cuentas haya. `publicidad` se pasa
+// tramo actual, con el mismo criterio de venta que leerTableroMes, más las
+// cuentas de Falabella. Una consulta por marketplace, sin importar cuántas
+// cuentas haya. `publicidad` se pasa
 // si ya se leyó (Inicio), para no consultarla dos veces.
 export async function leerTableroPorCuenta(
   empresaId: string,
@@ -530,7 +532,30 @@ export async function leerPorCuentaTramo(
       )
       .groupBy(pedidos.cuentaMlId, cuentasMl.nickname, pedidos.moneda)
   );
-  return armarTableroPorCuenta(ventas, publicidad ?? (await leerPublicidadTramo(empresaId, usuarioId, actual)));
+  const falabella = await leerVentasFalabellaPorCuenta(empresaId, actual);
+  return armarTableroPorCuenta([...ventas, ...falabella], publicidad ?? (await leerPublicidadTramo(empresaId, usuarioId, actual)));
+}
+
+// Sufijo del nombre de las cuentas de Falabella en «Ventas por cuenta» y
+// en las gráficas por cuenta: un vendedor suele usar el mismo nombre en
+// los dos marketplaces y sin esto saldrían dos filas idénticas.
+export const SUFIJO_CUENTA_FALABELLA = " (Falabella)";
+
+// Bug real (2-dic): «Número de ventas» ya sumaba Falabella, pero «Ventas por
+// cuenta» solo leía cuentas de Mercado Libre, así que las cuentas de
+// Falabella no salían nunca. Se usa la MISMA regla de venta de Falabella que
+// el contador (ventasFalabellaSql), para que la suma por cuenta cuadre con el
+// total. Falabella no tiene publicidad en Zilonix: su columna queda en null.
+// El id es el de cuentas_falabella (uuid distinto de cualquier cuenta de ML).
+async function leerVentasFalabellaPorCuenta(empresaId: string, actual: Tramo): Promise<FilaVentasCuenta[]> {
+  const filas = (await dbComoEmpresa(empresaId, (tx) =>
+    tx.execute(sql`
+      select c.id::text as "cuentaMlId", c.nickname, v.moneda, count(*)::int as ventas, coalesce(sum(v.total), 0)::text as recaudo
+        from (${ventasFalabellaSql(empresaId, actual)}) v
+        join cuentas_falabella c on c.id = v.cuenta_id::uuid and c.empresa_id = ${empresaId}::uuid
+       group by c.id, c.nickname, v.moneda`)
+  )) as unknown as FilaVentasCuenta[];
+  return filas.map((f) => ({ ...f, nickname: `${f.nickname}${SUFIJO_CUENTA_FALABELLA}`, ventas: Number(f.ventas) }));
 }
 
 // ---------------------------------------------------------------------------
