@@ -29,6 +29,8 @@ GRANT USAGE ON SCHEMA public TO app_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   empresas, usuarios, roles, membresias, permisos_rol, invitaciones, accesos_temporales, cuentas_ml, avisos_ml,
   cuentas_falabella, pedidos_falabella, publicaciones_falabella,
+  -- Fase A1 de stock en Falabella (2-dic-2026, Refs #847) — listados importados con GetProducts.
+  listados_falabella,
   -- Constelación de En vivo (1-dic-2026) — historial de estados de Falabella.
   pedidos_falabella_eventos,
   -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago.
@@ -384,6 +386,9 @@ ALTER TABLE pedidos_falabella_eventos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pedidos_falabella_eventos FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones_falabella ENABLE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones_falabella FORCE ROW LEVEL SECURITY;
+-- Fase A1 de stock en Falabella (2-dic-2026, Refs #847) — mismo patrón que pedidos_falabella.
+ALTER TABLE listados_falabella ENABLE ROW LEVEL SECURITY;
+ALTER TABLE listados_falabella FORCE ROW LEVEL SECURITY;
 -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago, mismo criterio
 -- simple que cuentas_falabella.
 ALTER TABLE cuentas_mp ENABLE ROW LEVEL SECURITY;
@@ -787,6 +792,11 @@ CREATE POLICY aislamiento_pagos_mp_por_cobrar ON pagos_mp_por_cobrar
 
 DROP POLICY IF EXISTS aislamiento_pedidos_falabella ON pedidos_falabella;
 CREATE POLICY aislamiento_pedidos_falabella ON pedidos_falabella
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+-- Fase A1 de stock en Falabella (2-dic-2026, Refs #847) — mismo patrón que pedidos_falabella.
+DROP POLICY IF EXISTS aislamiento_listados_falabella ON listados_falabella;
+CREATE POLICY aislamiento_listados_falabella ON listados_falabella
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 -- Constelación de En vivo (1-dic-2026) — mismo patrón que pedidos_falabella.
