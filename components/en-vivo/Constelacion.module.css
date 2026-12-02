@@ -638,33 +638,42 @@
   color: var(--texto-suave-zona-oscura);
 }
 
-/* Modo agrupado (más de 4 tiendas, 2-dic-2026): anillo de puntos alrededor
-   de ZIX, uno por tienda, azul ML o verde Falabella como los hexágonos. */
-.anilloGuia {
-  fill: none;
-  stroke: var(--texto-suave-zona-oscura);
-  stroke-width: 1;
-  stroke-dasharray: 3 7;
-  opacity: 0.35;
+/* Tiendas flotantes (más de 4, 2-dic-2026): las que no están entre las 4
+   que más venden flotan en pequeño, azul ML o verde Falabella como los
+   hexágonos grandes. Se tocan para verlas en grande. */
+.flotante {
+  --color-flotante: var(--acento-zona-oscura);
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flota 3s ease-in-out infinite alternate;
+  outline: none;
 }
 
-.punto {
-  --color-punto: var(--acento-zona-oscura);
-  cursor: default;
+@keyframes flota {
+  from {
+    transform: translateY(-3px);
+  }
+  to {
+    transform: translateY(3px);
+  }
 }
 
-.punto circle {
+.flotante polygon {
   fill: var(--superficie-2-zona-oscura);
-  stroke: var(--color-punto);
+  stroke: var(--color-flotante);
   stroke-width: 1.8;
-  transition: r 0.3s ease;
+  opacity: 0.85;
+  transition:
+    opacity 0.2s ease,
+    stroke-width 0.2s ease;
 }
 
-.puntoFalabella {
-  --color-punto: var(--kpi-exito-texto);
+.flotanteFalabella {
+  --color-flotante: var(--kpi-exito-texto);
 }
 
-.puntoIniciales {
+.flotanteIniciales {
   text-anchor: middle;
   font-size: 9px;
   font-weight: 800;
@@ -672,25 +681,50 @@
   pointer-events: none;
 }
 
-.punto:hover circle {
-  stroke-width: 2.6;
-  filter: drop-shadow(0 0 6px var(--color-punto));
+.flotante:hover polygon,
+.flotante:focus-visible polygon {
+  opacity: 1;
+  stroke-width: 2.8;
+  filter: drop-shadow(0 0 7px var(--color-flotante));
 }
 
 /* Algo de esta tienda subió (una venta, un despacho…): brilla unos segundos. */
-.puntoEncendido circle {
-  fill: color-mix(in srgb, var(--color-punto) 35%, var(--superficie-2-zona-oscura));
+.flotanteEncendida polygon {
+  opacity: 1;
+  fill: color-mix(in srgb, var(--color-flotante) 35%, var(--superficie-2-zona-oscura));
   stroke-width: 2.6;
-  animation: puntoLate 0.9s ease-in-out 5 alternate;
+  animation: flotanteLate 0.9s ease-in-out 5 alternate;
 }
 
-@keyframes puntoLate {
+@keyframes flotanteLate {
   from {
-    filter: drop-shadow(0 0 2px var(--color-punto));
+    filter: drop-shadow(0 0 2px var(--color-flotante));
   }
   to {
-    filter: drop-shadow(0 0 12px var(--color-punto));
+    filter: drop-shadow(0 0 12px var(--color-flotante));
   }
+}
+
+/* Al cambiar de lugar, la tienda grande entra suave. */
+.nodoGrupo {
+  animation: nodoEntra 0.45s ease-out both;
+}
+
+@keyframes nodoEntra {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* La tienda que se pasó a grande: borde punteado y se puede tocar para
+   volver al orden normal. */
+.nodoElegido {
+  cursor: pointer;
+  stroke-dasharray: 7 4;
+  outline: none;
 }
 
 @media (max-width: 1100px) {
@@ -715,7 +749,9 @@
   .plataformaAro,
   .zixGlobo,
   .arcoGiratorio,
-  .puntoEncendido circle,
+  .flotante,
+  .flotanteEncendida polygon,
+  .nodoGrupo,
   .burbujaLlega polygon {
     animation: none;
   }
