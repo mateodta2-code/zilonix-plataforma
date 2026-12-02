@@ -638,6 +638,95 @@
   color: var(--texto-suave-zona-oscura);
 }
 
+/* Tiendas flotantes (más de 4, 2-dic-2026): las que no están entre las 4
+   que más venden flotan en pequeño, azul ML o verde Falabella como los
+   hexágonos grandes. Se tocan para verlas en grande. */
+.flotante {
+  --color-flotante: var(--acento-zona-oscura);
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flota 3s ease-in-out infinite alternate;
+  outline: none;
+}
+
+@keyframes flota {
+  from {
+    transform: translateY(-3px);
+  }
+  to {
+    transform: translateY(3px);
+  }
+}
+
+.flotante polygon {
+  fill: var(--superficie-2-zona-oscura);
+  stroke: var(--color-flotante);
+  stroke-width: 1.8;
+  opacity: 0.85;
+  transition:
+    opacity 0.2s ease,
+    stroke-width 0.2s ease;
+}
+
+.flotanteFalabella {
+  --color-flotante: var(--kpi-exito-texto);
+}
+
+.flotanteIniciales {
+  text-anchor: middle;
+  font-size: 9px;
+  font-weight: 800;
+  fill: var(--texto-zona-oscura);
+  pointer-events: none;
+}
+
+.flotante:hover polygon,
+.flotante:focus-visible polygon {
+  opacity: 1;
+  stroke-width: 2.8;
+  filter: drop-shadow(0 0 7px var(--color-flotante));
+}
+
+/* Algo de esta tienda subió (una venta, un despacho…): brilla unos segundos. */
+.flotanteEncendida polygon {
+  opacity: 1;
+  fill: color-mix(in srgb, var(--color-flotante) 35%, var(--superficie-2-zona-oscura));
+  stroke-width: 2.6;
+  animation: flotanteLate 0.9s ease-in-out 5 alternate;
+}
+
+@keyframes flotanteLate {
+  from {
+    filter: drop-shadow(0 0 2px var(--color-flotante));
+  }
+  to {
+    filter: drop-shadow(0 0 12px var(--color-flotante));
+  }
+}
+
+/* Al cambiar de lugar, la tienda grande entra suave. */
+.nodoGrupo {
+  animation: nodoEntra 0.45s ease-out both;
+}
+
+@keyframes nodoEntra {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* La tienda que se pasó a grande: borde punteado y se puede tocar para
+   volver al orden normal. */
+.nodoElegido {
+  cursor: pointer;
+  stroke-dasharray: 7 4;
+  outline: none;
+}
+
 @media (max-width: 1100px) {
   .tarjetas {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -660,6 +749,9 @@
   .plataformaAro,
   .zixGlobo,
   .arcoGiratorio,
+  .flotante,
+  .flotanteEncendida polygon,
+  .nodoGrupo,
   .burbujaLlega polygon {
     animation: none;
   }
