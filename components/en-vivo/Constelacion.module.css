@@ -131,10 +131,9 @@
   }
 }
 
-/* ZIX de cuerpo completo (2-dic-2026), efecto 3D con CSS: flota, se
-   balancea con perspectiva (rotateY), un brillo le recorre el cuerpo y la
-   sombra acompaña. Salta (squash y stretch) solo con ventas nuevas. Solo
-   transform/opacity: barato para el TV. */
+/* ZIX (2-dic-2026): animación del GIF «zix giro 360», pintada desde dos
+   tiras de cuadros. background-size N×100 % y background-position de 0 a
+   100 % con steps(N, jump-none): cada paso es un cuadro. 70 ms por cuadro. */
 .zixLienzo {
   overflow: visible;
 }
@@ -145,81 +144,53 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  perspective: 700px;
 }
 
-.zixCuerpo {
-  position: relative;
+.zixSprite {
   height: calc(100% - 44px);
+  aspect-ratio: 148 / 220;
   margin-bottom: 4px;
-  transform-origin: 50% 100%;
-  transform-style: preserve-3d;
-  animation: zixFlota 4s ease-in-out infinite;
-}
-
-.zixImagen {
-  display: block;
-  height: 100%;
-  width: auto;
-  user-select: none;
-  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 55%, transparent));
-}
-
-/* Brillo que cruza el cuerpo, recortado a la silueta de ZIX. */
-.zixBrillo {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%) no-repeat;
-  background-size: 250% 100%;
-  -webkit-mask: url("/marca/zix-cuerpo.webp") center / contain no-repeat;
-  mask: url("/marca/zix-cuerpo.webp") center / contain no-repeat;
-  mix-blend-mode: soft-light;
-  animation: zixBrillo 5.5s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes zixFlota {
-  0%,
-  100% {
-    transform: translateY(0) rotateY(-12deg) rotateZ(-1deg);
-  }
-  50% {
-    transform: translateY(-8px) rotateY(12deg) rotateZ(1deg);
-  }
-}
-
-@keyframes zixBrillo {
-  0%,
-  55% {
-    background-position: 130% 0;
-  }
-  100% {
-    background-position: -40% 0;
-  }
-}
-
-.zixSalta {
-  animation: zixSalta 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 3;
-}
-
-@keyframes zixSalta {
-  0%,
-  100% {
-    transform: translateY(0) scale(1, 1) rotateY(0);
-  }
-  12% {
-    transform: translateY(0) scale(1.08, 0.9) rotateY(0);
-  }
-  50% {
-    transform: translateY(-34px) scale(0.95, 1.07) rotateY(20deg);
-  }
-  80% {
-    transform: translateY(0) scale(1.04, 0.95) rotateY(0);
-  }
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 50%, transparent));
 }
 
 .zixQuieto {
+  background-image: url("/marca/zix-quieto.webp");
+  background-size: 1300% 100%;
+  animation: zixQuieto 0.91s steps(13, jump-none) infinite alternate;
+}
+
+.zixCelebra {
+  background-image: url("/marca/zix-celebra.webp");
+  background-size: 6300% 100%;
+  animation: zixCuadros 4.41s steps(63, jump-none) 1 both;
+}
+
+@keyframes zixQuieto {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+
+@keyframes zixCuadros {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+
+/* «Reducir movimiento»: ZIX de pie, sin animación. */
+.zixSinMovimiento {
   animation: none;
+  background-image: url("/marca/zix-quieto.webp");
+  background-size: 1300% 100%;
+  background-position: 0 0;
 }
 
 .zixSombra {
@@ -238,14 +209,27 @@
   }
 }
 
+/* Durante la celebración la sombra se achica mientras ZIX está en el aire
+   (cuadros ~5 a 34 de los 63 de la tira). */
 .zixSombraSalta {
-  animation: zixSombraSalta 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 3;
+  animation: zixSombraSalta 4.41s linear 1 both;
 }
 
 @keyframes zixSombraSalta {
-  50% {
-    transform: scale(0.55);
-    opacity: 0.18;
+  0%,
+  7% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  20%,
+  45% {
+    transform: scale(0.5);
+    opacity: 0.15;
+  }
+  56%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
   }
 }
 
@@ -425,6 +409,83 @@
   animation: viaja 1.1s cubic-bezier(0.4, 0, 0.6, 1) both;
 }
 
+/* Destello de una venta (2-dic-2026): sale de ZIX, más largo y brillante,
+   y estalla en un brillo con anillo al llegar a la burbuja «Ventas». */
+.particulaVenta {
+  stroke-width: 6;
+  stroke-dasharray: 0.22 2;
+  stroke-dashoffset: 0.22;
+  filter: drop-shadow(0 0 6px var(--color-estado)) drop-shadow(0 0 12px var(--color-estado));
+  animation: viajaVenta 1.1s cubic-bezier(0.25, 0.1, 0.4, 1) both;
+}
+
+@keyframes viajaVenta {
+  0% {
+    stroke-dashoffset: 0.22;
+    opacity: 1;
+  }
+  90% {
+    stroke-dashoffset: -0.78;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -0.78;
+    opacity: 0;
+  }
+}
+
+.impactoVenta,
+.anilloVenta {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.impactoVenta {
+  fill: var(--texto-zona-oscura);
+  filter: drop-shadow(0 0 6px var(--color-estado)) drop-shadow(0 0 14px var(--color-estado));
+  animation: estallaVenta 0.9s ease-out both;
+}
+
+@keyframes estallaVenta {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  30% {
+    transform: scale(1.4);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
+.anilloVenta {
+  fill: none;
+  stroke: var(--color-estado);
+  stroke-width: 2;
+  animation: anilloVenta 1.1s ease-out both;
+}
+
+@keyframes anilloVenta {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+
 @keyframes viaja {
   0% {
     stroke-dashoffset: 0.12;
@@ -592,9 +653,8 @@
 @media (prefers-reduced-motion: reduce) {
   .estrella,
   .halo,
-  .zixCuerpo,
-  .zixBrillo,
-  .zixSalta,
+  .zixQuieto,
+  .zixCelebra,
   .zixSombra,
   .zixSombraSalta,
   .plataformaAro,
@@ -603,7 +663,9 @@
   .burbujaLlega polygon {
     animation: none;
   }
-  .particula {
+  .particula,
+  .impactoVenta,
+  .anilloVenta {
     display: none;
   }
 }
