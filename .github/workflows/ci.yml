@@ -73,6 +73,11 @@ jobs:
       # desconectada_ts de cuentas_falabella. Contraseña fija solo
       # porque este Postgres es efímero.
       DATABASE_URL_FALABELLA: postgresql://falabella_trabajador_user:falabella_trabajador_user_ci@localhost:5432/railway
+      # Refs #855: séptimo usuario de base, solo lee (empresa_id,
+      # pendiente_desde_ts, proximo_intento_ts) de sync_stock_ml. Comparte
+      # la contraseña de CI con Falabella. Contraseña fija solo porque
+      # este Postgres es efímero.
+      DATABASE_URL_STOCK: postgresql://stock_trabajador_user:falabella_trabajador_user_ci@localhost:5432/railway
       # Tarea 2.3: clave de prueba para que las pruebas de cifrado de
       # tokens de Mercado Libre corran en CI — nunca la clave real.
       ML_TOKEN_KEY_V1: "DJLURtqf9klRrWnnPtWUqOgDqgqJ/K8aqMdatfdtzhk="
