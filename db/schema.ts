@@ -3440,8 +3440,8 @@ export const pagosMpPorCobrar = pgTable(
 // Modo «proveedor» (Refs #830): el comercio (vendedora, p. ej. JCR) enlaza
 // el convenio con SU tercero proveedor_producto de la maestra (Infinity), y
 // la dueña despacha sin exigir ni descontar stock de su inventario. Las
-// líneas de esos despachos van sin precio de venta (la dueña no ve el
-// margen del comercio). El tercero SIEMPRE es de la vendedora: la FK
+// líneas de esos despachos llevan el precio de venta, igual que en modo
+// bodega: el proveedor lo usa para controlar precios. El tercero SIEMPRE es de la vendedora: la FK
 // compuesta (empresa_vendedora_id, tercero_id) lo garantiza. Modo y tercero
 // solo los escribe solicitar_convenio(): no están en el GRANT UPDATE.
 export const conveniosBodega = pgTable(
