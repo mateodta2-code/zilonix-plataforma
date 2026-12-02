@@ -100,7 +100,7 @@ async function leerPublicaciones(token: string, itemIds: string[], esperar: Espe
     try {
       const resp = await leerConReintento<unknown>(`/items/${id}`, token, "?attributes=id,secure_thumbnail,thumbnail", esperar);
       const imagen = resp.ok ? imagenDesdeItemMl(resp.data) : null;
-      if (imagen) resultado.set(id, { imagenUrl: imagen, sellerSku: resultado.get(id)?.sellerSku ?? null });
+      if (imagen) resultado.set(id, { ...resultado.get(id), imagenUrl: imagen, sellerSku: resultado.get(id)?.sellerSku ?? null });
     } catch (error) {
       if (!(error instanceof MlSinPermisoAppError || error instanceof MlNoDisponibleError)) throw error;
       console.warn(`[ventas-finanzas] la publicación ${id} sigue sin foto tras el reintento:`, error.message);
