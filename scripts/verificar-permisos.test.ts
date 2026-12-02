@@ -146,6 +146,10 @@ const RUTAS_PROTEGIDAS = new Set([
   // «Descargar plantilla» de la carga masiva de /panel/sku: mismo
   // inventario.crear que la carga (401 sin sesión, 403 sin permiso).
   "app/api/sku/plantilla-carga/route.ts",
+  // «Descargar productos para editar» de la actualización masiva de
+  // /panel/sku: mismo inventario.modificar que la actualización; costo y
+  // precio solo con finanzas.consultar (401 sin sesión, 403 sin permiso).
+  "app/api/sku/exportar-para-editar/route.ts",
   "app/panel/sku/sin-vincular/page.tsx",
   "app/panel/sku/sin-vincular/actions.ts",
   "app/panel/sku/importar/page.tsx",

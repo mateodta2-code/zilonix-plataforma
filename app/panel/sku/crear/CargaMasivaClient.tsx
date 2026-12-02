@@ -173,6 +173,7 @@ export function CargaMasivaClient({ bodegas }: { bodegas: BodegaOpcion[] }) {
       <p className={styles.detalle}>
         Una línea por producto: <code>sku;nombre;costo;precio;stock</code>. SKU vacío = se genera automático. Encabezado opcional (si la primera
         línea dice «nombre»). Hasta 1000 productos por carga. Esta carga no actualiza productos que ya existen.
+        Para actualizar productos que ya existen usa «Actualización masiva».
       </p>
       <p className={styles.detalle}>
         Con encabezado puedes sumar <code>categoria</code> (hogar, salud, belleza, mascotas, moda, tecnología, cocina, deportes, vehículos, juguetes,
