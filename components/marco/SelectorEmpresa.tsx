@@ -1,6 +1,7 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { cambiarEmpresaActiva } from "@/app/panel/actions";
 import type { EmpresaSelector } from "./tipos";
 import styles from "./BarraSuperior.module.css";
@@ -12,7 +13,10 @@ import styles from "./BarraSuperior.module.css";
 // restaure una selección vieja al volver a la pestaña.
 export function SelectorEmpresa({ empresaActivaId, empresas }: { empresaActivaId?: string; empresas: EmpresaSelector[] }) {
   const [pendiente, empezar] = useTransition();
+  const router = useRouter();
+  const [error, setError] = useState(false);
   return (
+    <>
     <select
       key={empresaActivaId}
       name="empresaId"
@@ -24,8 +28,15 @@ export function SelectorEmpresa({ empresaActivaId, empresas }: { empresaActivaId
       onChange={(e) => {
         const formData = new FormData();
         formData.set("empresaId", e.target.value);
+        setError(false);
         empezar(async () => {
-          await cambiarEmpresaActiva(formData);
+          try {
+            await cambiarEmpresaActiva(formData);
+            // Re-renderiza el layout y las páginas con la empresa nueva.
+            router.refresh();
+          } catch {
+            setError(true);
+          }
         });
       }}
     >
@@ -35,5 +46,7 @@ export function SelectorEmpresa({ empresaActivaId, empresas }: { empresaActivaId
         </option>
       ))}
     </select>
+    {error && <span role="alert">No se pudo cambiar de empresa. Intenta de nuevo.</span>}
+    </>
   );
 }
