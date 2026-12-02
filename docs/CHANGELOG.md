@@ -2,6 +2,27 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.7 — 2026-12-02
+
+Solo lo de Sharel: panel de Falabella «Publicado vs stock» de solo lectura (#847, migración 0076 y `db/rls-setup.sql`), tabla de publicidad por cuenta en Inicio (Refs #143, #255) e IVA de publicidad en Finanzas → Configuración (Refs #143, #126; mismo contenido que el borrador #866). Como #847 usa `EmpresaCambiadaError` y `exigirEmpresaEsperada` de `lib/inventario/sesion.ts` (llegaron con #848), ese archivo entra tal cual está en main; el resto de #848 sigue fuera. En `InicioFinanzas.tsx` se dejó el import de `textosTablero` sin `notasUtilidadFalabella` (es de #816, que todavía no está en producción).
+
+### feat-falabella-stock-panel
+
+### 2026-12-02 — Falabella: panel «Publicado vs stock», solo lectura (Refs #847)
+
+- Nuevo panel en `/panel/falabella/stock` (entrada desde la tarjeta de Falabella en Conectar marketplaces): compara lo que está publicado en Falabella con el stock real en Seller. Arriba, conteos de activos sin stock, bajo el mínimo (3 por ahora), sin cruce y desfasados; abajo, la tabla por SKU con foto, SKU de Falabella, SKU de la maestra y cómo se cruzó (código exacto, alias, combo X2/X3 o inventario), estado en Falabella, stock en Falabella, stock propio, stock de convenio, diferencia y estado. Filtros por texto, cuenta, estado y «Solo activos».
+- Botón «Actualizar desde Falabella» (permiso inventario.modificar): lee los listados con GetProducts y los guarda; no vuelve a pedir una cuenta intentada hace menos de 2 minutos (aunque no tuviera listados o el intento fallara) y deja registro en auditoría solo con conteos. Si la empresa activa cambió en otra pestaña, avisa «La empresa activa cambió; recarga la pantalla.» y no consulta nada.
+- Este cambio **no escribe nada en Falabella**: solo lee.
+- Migración `0076_mysterious_invaders`: tabla nueva `listados_falabella` con RLS por empresa (`db/rls-setup.sql`).
+
+### feat-inicio-publicidad-tabla
+
+- **2026-12-02** — Refs #143, Refs #255 (Inicio · publicidad por cuenta): el gráfico de barras «Publicidad · inversión por cuenta (sin IVA)» de Inicio pasa a ser una TABLA a todo el ancho de la sección (`components/finanzas/TablaPublicidad.tsx`, lectura y cálculo en `lib/finanzas/tabla-publicidad.ts`). Una fila por cuenta ML de la empresa — las que no gastaron en el rango ahora salen en cero en vez de ocultarse — con Inv. sin IVA, Inv. con IVA, Ventas pub (cantidad, columna `ventas_publicidad`), Valor ventas ads (`monto_total`), ACOS % en píldora verde/naranja/roja (< 10 %, 10–20 %, ≥ 20 % = `ACOS_MAXIMO`) y ROI «34.5x», más una fila Σ TOTAL en naranja con ACOS y ROI recalculados con los totales. Decisión de Sharel: el ACOS usa la inversión SIN IVA y el ROI la inversión CON IVA (`configuracion_finanzas.iva_publicidad`; sin IVA configurado esas columnas muestran «—» y un aviso, no se asume 19 %). Misma fuente que la publicidad de las tarjetas (`publicidad_metricas_diarias`, solo nivel campaña), mismo rango del filtro de Inicio, todo en centavos BigInt; no llama a Mercado Libre. Se quitó `InversionPublicidad` (nadie más la usaba) y `<Tabla>` del marco acepta un `ariaLabel` opcional. Sin migración.
+
+### feat-finanzas-iva-publicidad
+
+- **2026-12-02** — Refs #143, Refs #126 (IVA de publicidad en Finanzas → Configuración): tarjeta nueva «IVA de publicidad» entre «Forma de entrega» y «Proveedores y transportadores», con el valor actual («sin configurar» o «19 %»), la fecha de actualización y, si falta, el aviso de que en Inicio Inv. con IVA y el ROI salen en — y la utilidad resta solo la inversión sin IVA. `guardarIvaPublicidad` (lib/configuracion-finanzas.ts) pide `finanzas.modificar` primero, valida el texto sin float (0–100, hasta 2 decimales, acepta coma o punto) y guarda solo `iva_publicidad` vía `guardarConfiguracionFinanzas` (con auditoría); sin fila la crea con los mismos defaults que el Flex. Dejar el campo vacío y guardar vuelve a «sin configurar» (`iva_publicidad` en null, sin tocar el Flex); sin fila, el vacío no crea ninguna. La acción revalida Configuración e Inicio. No se asume 19 % por defecto. Sin migración: la columna ya existía (0012). No cambian `conIva`, los indicadores ni la tabla de publicidad.
+
 ## v0.5.6 — 2026-12-02
 
 Solo lo de Sharel pendiente en main: SKU de Mercado Libre y vinculación con la tabla maestra (#828), convenios en modo Proveedor (#832), pedidos de convenio con la tarjeta de Despachos (#838), stock de sus SKU y «Mi costo» para la vendedora en bodegas con convenio (#841) y sus filtros (#843). Migraciones 0073, 0074 y 0075 y `db/rls-setup.sql` (tabla `publicaciones_variaciones`, `solicitar_convenio` con tercero opcional y función nueva `stock_bodega_convenio()`) en producción. Quedan fuera #806, #815, #816, #817, #833 y #840. Como #838 y #841 usan `SinFotoProducto`, la prop `claseSinFoto` de `FotoConZoom` y `lib/pedidos/fotos-sku.ts` (llegaron con #817), esos archivos entran tal cual están en main; el resto de #817 sigue fuera.
