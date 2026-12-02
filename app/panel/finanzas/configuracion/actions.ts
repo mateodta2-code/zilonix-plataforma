@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { guardarValorFlex } from "@/lib/configuracion-finanzas";
+import { guardarIvaPublicidad, guardarValorFlex, IvaPublicidadInvalidoError } from "@/lib/configuracion-finanzas";
 import { conMensaje, usuarioYEmpresaActiva } from "@/lib/finanzas/contexto-accion";
 import { MontoInvalidoError } from "@/lib/finanzas/montos";
 import { leerMonto } from "@/lib/importar-archivo";
@@ -30,6 +30,27 @@ export async function guardarValorFlexAction(formData: FormData) {
     destino = conMensaje(RUTA, "ok", "Valor Flex guardado. Usa «Traer ventas de este mes» para congelar las ventas Flex que salían sin costo.");
   } catch (error) {
     if (!(error instanceof MontoInvalidoError)) throw error;
+    destino = conMensaje(RUTA, "error", error.message);
+  }
+  redirect(destino);
+}
+
+// Issue #126 / #143 — IVA de publicidad (%) de la empresa activa. Pide
+// finanzas.modificar acá y otra vez en guardarIvaPublicidad. Revalida
+// Inicio porque la tabla de publicidad (Inv. con IVA, ROI) y la utilidad
+// después de publicidad lo leen.
+export async function guardarIvaPublicidadAction(formData: FormData) {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  await requierePermiso(usuarioId, empresaId, "finanzas", "modificar");
+
+  let destino: string;
+  try {
+    await guardarIvaPublicidad(empresaId, usuarioId, String(formData.get("ivaPublicidad") ?? ""));
+    revalidatePath(RUTA);
+    revalidatePath("/panel");
+    destino = conMensaje(RUTA, "ok", "IVA de publicidad guardado.");
+  } catch (error) {
+    if (!(error instanceof IvaPublicidadInvalidoError)) throw error;
     destino = conMensaje(RUTA, "error", error.message);
   }
   redirect(destino);

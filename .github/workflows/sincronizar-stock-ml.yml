@@ -1,0 +1,33 @@
+name: Sincronizar stock a Mercado Libre (solo staging)
+
+# Refs #855 — envía a Mercado Libre el stock que quedó pendiente, cada
+# 5 minutos. Ver docs/cron-stock-ml.md.
+#
+# SOLO staging. Producción se agrega después, con el sí de Mateo.
+#
+# Secreto de GitHub, con este nombre exacto: STOCK_TRABAJADOR_SECRET_STAGING.
+# Tiene que coincidir con STOCK_TRABAJADOR_SECRET de Railway en staging.
+# Nunca el valor de un secreto en este archivo.
+#
+# concurrency evita dos corridas a la vez. Se puede repetir sin riesgo:
+# solo un envío aceptado por ML borra la marca de pendiente.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  sincronizar-staging:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: sincronizar-stock-staging
+      cancel-in-progress: false
+    timeout-minutes: 5
+    steps:
+      - name: Sincronizar stock a ML en staging
+        run: |
+          set -euo pipefail
+          cuerpo=$(curl -sf -X POST "https://web-staging-d979.up.railway.app/api/trabajos/stock" \
+            -H "x-stock-trabajador-secret: ${{ secrets.STOCK_TRABAJADOR_SECRET_STAGING }}" \
+            --max-time 120)
+          echo "Resumen: $cuerpo"
