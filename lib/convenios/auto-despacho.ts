@@ -103,6 +103,8 @@ export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: 
   if (!evaluado || evaluado.conDespacho) return { creado: false, motivo: "ya_existia" };
   if (!evaluado.decision.despachar) return { creado: false, motivo: evaluado.decision.motivo };
   const r = await enviarPedidoAConvenio(empresaId, null, evaluado.numero, evaluado.decision.convenioId, { automatico: true });
+  // La reserva bloqueada decide: sin stock no se crea el despacho (la venta sí queda).
+  if (r.sinStock) return { creado: false, motivo: "sin_stock" };
   return { creado: !r.yaExistia, motivo: r.yaExistia ? "ya_existia" : undefined };
 }
 

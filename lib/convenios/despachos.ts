@@ -45,13 +45,19 @@ export type DespachoConvenio = {
 // Dos entradas, una sola lógica (Refs #849): la persona (botón manual: usuarioId
 // y error si ya se envió) y el sistema (despacho automático al confirmarse la
 // venta: usuarioId null, actor «sistema», y «ya existía» en vez de error).
+class SinStockConvenio extends Error {
+  constructor(public motivo: string) {
+    super("Sin stock para el despacho automático.");
+  }
+}
+
 export async function enviarPedidoAConvenio(
   empresaId: string,
   usuarioId: string | null,
   pedidoIdExterno: string,
   convenioId: string,
   opciones: { automatico?: boolean } = {}
-): Promise<{ despachoId: string | null; yaExistia: boolean }> {
+): Promise<{ despachoId: string | null; yaExistia: boolean; sinStock?: string }> {
   const numero = pedidoIdExterno.trim();
   if (!numero) throw new ConvenioError("Falta el número del pedido.");
   if (!esUuid(convenioId)) throw new ConvenioError("Ese convenio no existe.");
@@ -111,18 +117,15 @@ export async function enviarPedidoAConvenio(
       }))
     );
     // Apartar el stock de la dueña AL ENTRAR la orden (Refs #855), en la misma
-    // transacción. La reserva es "lo mejor posible": si no alcanza el stock
-    // ('sin_stock') o la función falla, el despacho y la venta se guardan igual,
-    // sin reserva (stock_reserva = 'sin_reserva'), y la salida se descuenta al
-    // marcar despachado como siempre. El savepoint evita que un error dentro de
-    // la función deje la transacción abortada y revierta el despacho entero.
-    try {
-      await tx.transaction(async (sp) => {
-        await sp.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
-      });
-    } catch (error) {
-      console.error("[convenios] no se pudo apartar el stock; el despacho queda sin reserva", despachoId, error);
-    }
+    // transacción. reservar_stock_convenio bloquea (FOR UPDATE) el saldo antes de
+    // leer el disponible, así dos órdenes simultáneas por la última unidad se
+    // serializan y solo una reserva. En el camino AUTOMÁTICO, si no reservó por
+    // falta de stock no se crea el despacho (se revierte solo esta transacción;
+    // la venta ya está guardada aparte). En el manual el despacho queda sin
+    // reserva y la salida se descuenta al marcar despachado. Cualquier otro
+    // error SQL se propaga: no se esconde.
+    const [{ reservar }] = (await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`)) as unknown as { reservar: string }[];
+    if (opciones.automatico && reservar !== "reservado" && reservar !== "ya_reservado") throw new SinStockConvenio(reservar);
     await registrarAuditoria(tx, {
       empresaId,
       usuarioId,
@@ -135,6 +138,9 @@ export async function enviarPedidoAConvenio(
         : `Pedido ${numero} enviado al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`,
     });
     return { despachoId, yaExistia: false };
+  }).catch((error): { despachoId: null; yaExistia: false; sinStock: string } => {
+    if (error instanceof SinStockConvenio) return { despachoId: null, yaExistia: false, sinStock: error.motivo };
+    throw error;
   });
 }
 
