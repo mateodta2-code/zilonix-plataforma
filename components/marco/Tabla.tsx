@@ -39,15 +39,19 @@ export function Tabla({
   children,
   scroll,
   grupos,
+  ariaLabel,
 }: {
   encabezados: readonly (string | EncabezadoTabla)[];
   children: ReactNode;
   scroll?: boolean;
   grupos?: readonly GrupoEncabezado[];
+  // Nombre de la tabla para el lector de pantalla, cuando el título
+  // visible no está atado a ella.
+  ariaLabel?: string;
 }) {
   return (
     <div className={scroll ? `${styles.envoltura} ${styles.scroll}` : styles.envoltura}>
-      <table className={styles.tabla}>
+      <table className={styles.tabla} aria-label={ariaLabel}>
         <thead>
           {grupos && grupos.length > 0 && (
             <tr>
