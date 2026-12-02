@@ -276,6 +276,7 @@ function DetalleCuentaFila({ fila }: { fila: FilaDetalleCuenta }) {
 // Mercado Libre" — el mensaje exacto que pidió Mateo, para que nadie
 // piense que también pausa/elimina la publicación real.
 export function HistorialPublicaciones({
+  empresaId,
   productos,
   cuentas,
   falabella = [],
@@ -283,6 +284,7 @@ export function HistorialPublicaciones({
   onCargar,
   onDuplicar,
 }: {
+  empresaId?: string;
   productos: ProductoHistorial[];
   // Publicaciones de Falabella: van en la misma tabla, mezcladas por fecha.
   falabella?: PublicacionFalabella[];
@@ -292,7 +294,7 @@ export function HistorialPublicaciones({
   onDuplicar: (producto: ProductoHistorial) => void;
 }) {
   const [expandidoId, setExpandidoId] = useState<string | null>(null);
-  const hf = useHistorialFalabella(falabella);
+  const hf = useHistorialFalabella(falabella, empresaId);
   const filas = [
     ...productos.map((p) => ({ tipo: "ml" as const, p, ts: p.creadoTs })),
     ...falabella.map((p) => ({ tipo: "fb" as const, p, ts: p.creadoTs })),

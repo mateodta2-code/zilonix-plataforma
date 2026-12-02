@@ -92,6 +92,12 @@
   font-weight: 600;
 }
 
+/* Una línea por campo en la columna «Cambios» de la actualización masiva. */
+.lineaCambio {
+  display: block;
+  font-size: 12.5px;
+}
+
 .motivo {
   display: block;
   margin-top: 4px;

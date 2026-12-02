@@ -96,7 +96,7 @@ function CorregirRechazo({ p, onListo }: { p: PublicacionFalabella; onListo: (er
 // Estado compartido de las filas de Falabella dentro del historial único:
 // seguimiento del feed mientras hay algo en proceso, aprobar, descartar y el
 // estado real (link, revisión) traído de Falabella.
-export function useHistorialFalabella(publicaciones: PublicacionFalabella[]) {
+export function useHistorialFalabella(publicaciones: PublicacionFalabella[], empresaId?: string) {
   const router = useRouter();
   const [pendiente, empezar] = useTransition();
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -107,7 +107,9 @@ export function useHistorialFalabella(publicaciones: PublicacionFalabella[]) {
     if (enProceso.length === 0) return;
     const ids = enProceso.map((p) => p.id);
     const t = setInterval(async () => {
-      await Promise.all(ids.map((id) => avanzarFalabellaAction(id)));
+      const resultados = await Promise.all(ids.map((id) => avanzarFalabellaAction(id, empresaId)));
+      // Cambió la empresa activa (issue #842): se repinta con la real.
+      if (resultados.some((r) => !r.ok && r.cambioEmpresa)) clearInterval(t);
       router.refresh();
     }, SEGUNDOS_ENTRE_CONSULTAS * 1000);
     return () => clearInterval(t);

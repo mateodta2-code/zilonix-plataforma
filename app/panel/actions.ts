@@ -23,5 +23,5 @@ export async function cambiarEmpresaActiva(formData: FormData) {
   }
 
   cookies().set("empresa_actual", empresaId, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" });
-  revalidatePath("/panel");
+  revalidatePath("/panel", "layout");
 }
