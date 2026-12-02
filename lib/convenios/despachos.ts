@@ -166,7 +166,9 @@ export type ContextoVentaConvenio = {
   logisticType: string | null;
   status: string | null;
   slaExpectedDate: Date | null;
-  // Por SKU en mayúscula (igual que despacho_convenio_items.sku).
+  // Por SKU en mayúscula (igual que despacho_convenio_items.sku), solo los
+  // SKU que van en el despacho: una línea del pedido que no se mandó al
+  // convenio nunca llega a la dueña.
   items: Map<string, { itemIdExterno: string; imagenUrl: string | null }>;
 };
 
@@ -178,7 +180,9 @@ export async function listarDespachosConvenioComoDuenaConContexto(
   await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
   const despachos = await listarDespachosConvenioComoDuena(empresaId, filtro);
   const pedidosPorVendedora = new Map<string, string[]>();
+  const skusPorPedido = new Map<string, Set<string>>();
   for (const d of despachos) {
+    skusPorPedido.set(`${d.empresaVendedoraId}:${d.pedidoId}`, new Set(d.lineas.map((l) => l.sku.trim().toUpperCase())));
     if (d.empresaDuenaId !== empresaId) continue;
     const lista = pedidosPorVendedora.get(d.empresaVendedoraId) ?? [];
     lista.push(d.pedidoId);
@@ -205,9 +209,10 @@ export async function listarDespachosConvenioComoDuenaConContexto(
         const cab = cabeceras.find((c) => c.pedidoId === pedidoId);
         const envio = envios.find((e) => e.pedidoId === pedidoId);
         const porSku = new Map<string, { itemIdExterno: string; imagenUrl: string | null }>();
+        const delDespacho = skusPorPedido.get(`${vendedoraId}:${pedidoId}`) ?? new Set<string>();
         for (const i of items.filter((x) => x.pedidoId === pedidoId)) {
           const clave = (i.sku ?? "").trim().toUpperCase();
-          if (!clave || porSku.has(clave)) continue;
+          if (!clave || !delDespacho.has(clave) || porSku.has(clave)) continue;
           porSku.set(clave, { itemIdExterno: i.itemIdExterno, imagenUrl: i.imagenUrl ?? fotosSku.get(claveSkuFoto(i.sku) ?? "") ?? null });
         }
         contextos.set(`${vendedoraId}:${pedidoId}`, {

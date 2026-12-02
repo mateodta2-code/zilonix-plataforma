@@ -15,7 +15,7 @@ const ETIQUETA_ACCION: Record<string, string> = { activo: "Aprobar", rechazado: 
 
 // Modo del convenio (Refs #830), para que la dueña sepa qué aprueba.
 function textoModo(c: { modo: string; terceroNombre: string | null }): string {
-  return c.modo === "proveedor" ? `como proveedor «${c.terceroNombre ?? "sin nombre"}» (sin stock ni precio de venta)` : "como bodega (descuenta stock)";
+  return c.modo === "proveedor" ? `como proveedor «${c.terceroNombre ?? "sin nombre"}» (sin descontar stock)` : "como bodega (descuenta stock)";
 }
 
 // Sección «Convenios» al final de Configuración → Bodegas (pedido de Mateo,
@@ -107,7 +107,7 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
                 <Link href={`/panel/configuracion/convenios/${b.bodegaId}`}>Ver productos</Link>
                 {puedePedir && (
                   <select name="terceroId" className="zx-control" aria-label="Tipo de convenio" defaultValue={c?.modo === "proveedor" ? (c.terceroId ?? "") : ""}>
-                    <option value="">Bodega: despacha de su stock (ve el precio de venta)</option>
+                    <option value="">Bodega: despacha de su stock</option>
                     {proveedores.length > 0 && (
                       <optgroup label="Proveedor: no descuenta su stock">
                         {proveedores.map((t) => (
@@ -119,6 +119,7 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
                     )}
                   </select>
                 )}
+                {puedePedir && <span className={styles.detalle}> · En los dos modos se ve el precio de venta.</span>}
                 {puedePedir && <Boton type="submit">{c ? "Volver a pedir convenio" : "Pedir convenio"}</Boton>}
               </form>
             );
