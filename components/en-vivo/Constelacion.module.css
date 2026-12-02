@@ -662,7 +662,7 @@
 .flotante polygon {
   fill: var(--superficie-2-zona-oscura);
   stroke: var(--color-flotante);
-  stroke-width: 1.8;
+  stroke-width: 2;
   opacity: 0.85;
   transition:
     opacity 0.2s ease,
@@ -675,7 +675,7 @@
 
 .flotanteIniciales {
   text-anchor: middle;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   fill: var(--texto-zona-oscura);
   pointer-events: none;
