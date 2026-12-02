@@ -78,6 +78,10 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/finanzas/falabella/corte/page.tsx",
   "app/panel/finanzas/falabella/importar/page.tsx",
   "app/panel/finanzas/falabella/importar/actions.ts",
+  // Fase A1 de stock en Falabella (Refs #847) — ver pide inventario.consultar;
+  // «Actualizar desde Falabella», inventario.modificar (acá y en lib/falabella/panel-stock.ts).
+  "app/panel/falabella/stock/page.tsx",
+  "app/panel/falabella/stock/actions.ts",
   "app/panel/actividad/page.tsx",
   "app/panel/invitar/page.tsx",
   "app/panel/invitar/actions.ts",
