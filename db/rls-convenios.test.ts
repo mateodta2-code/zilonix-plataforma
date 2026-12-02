@@ -106,7 +106,9 @@ describe("convenios entre empresas (RLS + lib)", () => {
     await expect(enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId)).rejects.toBeInstanceOf(ConvenioError);
     await expect(decidirConvenio(empresaB, usuarioB, convenioId, "activo")).rejects.toBeInstanceOf(ConvenioError);
     await decidirConvenio(empresaA, usuarioA, convenioId, "activo");
-    ({ despachoId } = await enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId));
+    const enviado = await enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId);
+    if (!enviado.despachoId) throw new Error("el envío manual debe crear un despacho");
+    despachoId = enviado.despachoId;
     await expect(enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId)).rejects.toBeInstanceOf(ConvenioError);
   });
 
