@@ -30,8 +30,22 @@ const ANCHO = 1000;
 const ALTO = 660;
 const CENTRO = { x: ANCHO / 2, y: ALTO / 2 };
 const RADIO_NODO = 50;
-// ZIX en el núcleo: un círculo con su busto (public/marca/zix-busto.webp).
-const RADIO_ZIX = 64;
+// ZIX en el núcleo (2-dic-2026), animación 3D del GIF «zix giro 360» que
+// trajo el usuario, con el fondo quitado cuadro a cuadro (rembg). Dos tiras
+// de cuadros con transparencia (148×220 cada cuadro, 70 ms por cuadro):
+// - public/marca/zix-quieto.webp: 13 cuadros de pie, en bucle de ida y vuelta.
+// - public/marca/zix-celebra.webp: 63 cuadros (se agacha, salta girando 360°,
+//   cae, saluda y queda de pie). Solo cuando entra una venta.
+// Se pintan con CSS (background-position + steps), así se puede arrancar la
+// celebración justo cuando hace falta.
+const ZIX_PROPORCION = 148 / 220;
+const DURACION_CELEBRACION_MS = 63 * 70;
+// Más chico con 3 o 4 cuentas: así no tapa el nombre de la cuenta de arriba.
+function altoZix(cuentas: number): number {
+  return cuentas >= 3 ? 150 : 205;
+}
+// Distancia del centro del núcleo a los pies de ZIX (la plataforma).
+const PIES_ZIX = 62;
 export const RADIO_ORBITA = 105;
 const RADIO_BURBUJA = 17;
 // Tope de partículas por refresco: en un TV viejo, cientos a la vez pesan.
@@ -39,7 +53,16 @@ const MAX_PARTICULAS = 8;
 const SEPARACION_PARTICULAS_S = 0.35;
 
 type Punto = { x: number; y: number };
-type Particula = { id: string; desde: Punto; hasta: Punto; estado: EstadoConstelacion; retraso: number };
+// venta = la lanza ZIX (sale de su pecho, no del hexágono de la cuenta).
+type Particula = { id: string; desde: Punto; hasta: Punto; estado: EstadoConstelacion; retraso: number; venta: boolean };
+
+// 2-dic-2026 (pedido del usuario): el destello de cada venta sale de ZIX.
+// Se espera a que ZIX despegue en su salto (cuadro ~18 de la celebración,
+// 0,35 s) para que parezca que la lanza.
+const RETRASO_LANZAMIENTO_S = 0.4;
+function pechoZix(nucleo: Punto, cuentas: number): Punto {
+  return { x: nucleo.x, y: nucleo.y + PIES_ZIX - altoZix(cuentas) * 0.55 };
+}
 
 // Dónde va el núcleo y cada cuenta. Con una sola cuenta, núcleo a la
 // izquierda y cuenta a la derecha (centrados); con dos, a los lados del
@@ -109,7 +132,12 @@ export function Constelacion({ prueba }: { prueba: number }) {
   const [datos, setDatos] = useState<DatosConstelacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [particulas, setParticulas] = useState<Particula[]>([]);
-  const [zixSalta, setZixSalta] = useState(false);
+  // ZIX salta feliz solo con ventas nuevas (o «Probar efecto»).
+  const [zixFeliz, setZixFeliz] = useState(false);
+  const [celebracion, setCelebracion] = useState(0);
+  const finCelebracion = useRef<number | null>(null);
+  const [sinMovimiento, setSinMovimiento] = useState(false);
+  const ventasAntes = useRef<number | null>(null);
   const [nuevos, setNuevos] = useState<Set<string>>(new Set());
   const anteriores = useRef<NodoCuenta[] | null>(null);
   const movimientosVistos = useRef<Set<string> | null>(null);
@@ -125,6 +153,21 @@ export function Constelacion({ prueba }: { prueba: number }) {
     };
   }, [datos]);
 
+  const celebrar = useCallback(() => {
+    // Una venta durante otra celebración la vuelve a empezar desde el inicio.
+    if (finCelebracion.current) window.clearTimeout(finCelebracion.current);
+    setCelebracion((n) => n + 1);
+    setZixFeliz(true);
+    finCelebracion.current = window.setTimeout(() => setZixFeliz(false), DURACION_CELEBRACION_MS);
+  }, []);
+
+  useEffect(() => {
+    setSinMovimiento(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    // Precarga la celebración: la primera venta se ve completa, sin esperar.
+    const precarga = new Image();
+    precarga.src = "/marca/zix-celebra.webp";
+  }, []);
+
   const lanzar = useCallback(
     (subidas: { cuentaId: string; estado: EstadoConstelacion }[], cuentas: NodoCuenta[]) => {
       const { nucleo, nodos } = disposicion(cuentas.length);
@@ -132,14 +175,22 @@ export function Constelacion({ prueba }: { prueba: number }) {
         const indice = cuentas.findIndex((c) => c.id === s.cuentaId);
         if (indice < 0) return [];
         const hasta = posicionesBurbujas(nodos[indice], nucleo)[ESTADOS_CONSTELACION.indexOf(s.estado)];
+        const venta = s.estado === "ventas";
         contador.current += 1;
-        return [{ id: `p-${contador.current}`, desde: nodos[indice], hasta, estado: s.estado, retraso: i * SEPARACION_PARTICULAS_S }];
+        return [
+          {
+            id: `p-${contador.current}`,
+            desde: venta ? pechoZix(nucleo, cuentas.length) : nodos[indice],
+            hasta,
+            estado: s.estado,
+            retraso: i * SEPARACION_PARTICULAS_S + (venta ? RETRASO_LANZAMIENTO_S : 0),
+            venta,
+          },
+        ];
       });
       if (lista.length === 0) return;
       setParticulas(lista);
-      setZixSalta(true);
-      window.setTimeout(() => setZixSalta(false), 1600);
-      window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + 2) * 1000);
+      window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + RETRASO_LANZAMIENTO_S + 3) * 1000);
     },
     []
   );
@@ -152,6 +203,9 @@ export function Constelacion({ prueba }: { prueba: number }) {
       setError(null);
       lanzar(burbujasQueSubieron(anteriores.current, d.cuentas), d.cuentas);
       anteriores.current = d.cuentas;
+      // Ventas de hoy (todas las cuentas): si subieron, ZIX celebra.
+      if (ventasAntes.current !== null && d.totales.ventas > ventasAntes.current) celebrar();
+      ventasAntes.current = d.totales.ventas;
       // Movimientos que no estaban en el refresco anterior: se resaltan.
       const ids = d.movimientos.map((m) => m.id);
       if (movimientosVistos.current) {
@@ -165,7 +219,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
     } catch {
       setError("Sin conexión: se reintenta solo.");
     }
-  }, [lanzar]);
+  }, [lanzar, celebrar]);
 
   useEffect(() => {
     void refrescar();
@@ -182,7 +236,8 @@ export function Constelacion({ prueba }: { prueba: number }) {
       ESTADOS_CONSTELACION.map((estado) => ({ cuentaId: d.cuentas[0].id, estado })),
       d.cuentas
     );
-  }, [prueba, lanzar]);
+    celebrar();
+  }, [prueba, lanzar, celebrar]);
 
   const nombreCuenta = useMemo(() => new Map((datos?.cuentas ?? []).map((c) => [c.id, c.nombre])), [datos]);
   const destinos = useMemo(() => new Set(particulas.map((p) => `${p.hasta.x}-${p.hasta.y}`)), [particulas]);
@@ -208,12 +263,6 @@ export function Constelacion({ prueba }: { prueba: number }) {
             <p className={styles.vacio}>Conecta una cuenta de Mercado Libre o Falabella para ver su constelación.</p>
           ) : (
             <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} className={styles.svg} role="img" aria-label="Constelación de envíos por cuenta de Mercado Libre y Falabella">
-              <defs>
-                <clipPath id="zx-zix-circulo">
-                  <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX} />
-                </clipPath>
-              </defs>
-
               {ESTRELLAS.map((e, i) => (
                 <circle key={i} cx={e.x} cy={e.y} r={e.r} className={styles.estrella} style={{ opacity: e.o, animationDelay: `${(i % 9) * 0.6}s` }} />
               ))}
@@ -227,23 +276,33 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 </g>
               ))}
 
-              {/* Núcleo: ZIX, la mascota de Zilonix (2-dic-2026). Flota todo el
-                  tiempo y da un salto cuando salen partículas. */}
-              <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 16} className={styles.halo} />
-              <g className={`${styles.zix} ${zixSalta ? styles.zixSalta : ""}`}>
-                <circle cx={nucleo.x} cy={nucleo.y} r={RADIO_ZIX + 3} className={styles.zixAro} />
-                <image
-                  href="/marca/zix-busto.webp"
-                  x={nucleo.x - RADIO_ZIX}
-                  y={nucleo.y - RADIO_ZIX}
-                  width={RADIO_ZIX * 2}
-                  height={RADIO_ZIX * 2}
-                  clipPath="url(#zx-zix-circulo)"
-                  preserveAspectRatio="xMidYMid slice"
-                />
-                <title>ZIX, el asistente de Zilonix Seller</title>
-              </g>
-              <text x={nucleo.x} y={nucleo.y + RADIO_ZIX + 34} className={styles.nucleoTotal}>
+              {/* Núcleo: ZIX (animación del GIF) sobre una plataforma. De pie
+                  respirando; salta y gira 360° SOLO cuando entra una venta. */}
+              <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={62} ry={15} className={`${styles.plataforma} ${zixFeliz ? styles.plataformaFeliz : ""}`} />
+              <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={74} ry={19} className={styles.plataformaAro} />
+              <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={34} ry={7} className={`${styles.zixSombra} ${zixFeliz ? styles.zixSombraSalta : ""}`} />
+              <foreignObject
+                x={nucleo.x - (altoZix(geometria.length) * ZIX_PROPORCION) / 2 - 20}
+                y={nucleo.y + PIES_ZIX - altoZix(geometria.length) - 40}
+                width={altoZix(geometria.length) * ZIX_PROPORCION + 40}
+                height={altoZix(geometria.length) + 44}
+                className={styles.zixLienzo}
+              >
+                <div className={styles.zixEscena}>
+                  <div
+                    key={zixFeliz ? `celebra-${celebracion}` : "quieto"}
+                    role="img"
+                    aria-label="ZIX, el asistente de Zilonix Seller"
+                    className={`${styles.zixSprite} ${zixFeliz ? styles.zixCelebra : styles.zixQuieto} ${sinMovimiento ? styles.zixSinMovimiento : ""}`}
+                  />
+                </div>
+              </foreignObject>
+              {zixFeliz && (
+                <text key={contador.current} x={nucleo.x} y={nucleo.y + PIES_ZIX - altoZix(geometria.length) - 12} className={styles.zixGlobo}>
+                  ¡Venta! 🎉
+                </text>
+              )}
+              <text x={nucleo.x} y={nucleo.y + PIES_ZIX + 40} className={styles.nucleoTotal}>
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
 
@@ -282,17 +341,24 @@ export function Constelacion({ prueba }: { prueba: number }) {
               ))}
 
               {particulas.map((p) => (
-                <line
-                  key={p.id}
-                  x1={p.desde.x}
-                  y1={p.desde.y}
-                  x2={p.hasta.x}
-                  y2={p.hasta.y}
-                  pathLength={1}
-                  className={`${styles.particula} ${styles[`estado_${p.estado}`]}`}
-                  style={{ animationDelay: `${p.retraso}s` }}
-                  aria-hidden="true"
-                />
+                <g key={p.id} aria-hidden="true" className={styles[`estado_${p.estado}`]}>
+                  <line
+                    x1={p.desde.x}
+                    y1={p.desde.y}
+                    x2={p.hasta.x}
+                    y2={p.hasta.y}
+                    pathLength={1}
+                    className={`${styles.particula} ${p.venta ? styles.particulaVenta : ""}`}
+                    style={{ animationDelay: `${p.retraso}s` }}
+                  />
+                  {/* La venta estalla al llegar a su burbuja. */}
+                  {p.venta && (
+                    <>
+                      <circle cx={p.hasta.x} cy={p.hasta.y} r={10} className={styles.impactoVenta} style={{ animationDelay: `${p.retraso + 1.05}s` }} />
+                      <circle cx={p.hasta.x} cy={p.hasta.y} r={10} className={styles.anilloVenta} style={{ animationDelay: `${p.retraso + 1.05}s` }} />
+                    </>
+                  )}
+                </g>
               ))}
             </svg>
           )}

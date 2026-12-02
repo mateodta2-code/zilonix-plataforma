@@ -2,6 +2,43 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.5 — 2026-12-02
+
+Solo lo de ZIX en la Constelación de «En vivo» que quedó fuera de 0.5.4: ZIX con la animación del GIF «giro 360», salta y gira solo cuando entra una venta, y el destello de la venta sale de él (#831, #836, #837, #839). Los dos primeros son pasos intermedios que el #837 reemplaza; van para que el código quede igual que en main. Sin migraciones.
+
+### feat-zix-video
+
+- **feat-zix-video** — **ZIX en video en el centro de la Constelación, y salta feliz solo con ventas.**
+  - **Video:** el busto fijo se cambia por un bucle de 5 s de ZIX de frente, recortado en círculo. Sale del comercial de ZIX (seg. 45-47,5, ida y vuelta para que no se note el corte). Archivos: `public/marca/zix-loop.webm` (42 KB) y `.mp4` (50 KB, para Safari), más `zix-poster.webp` como cuadro fijo mientras carga. Va sin sonido y en bucle. Se borró `zix-busto.webp`.
+  - **Salto:** ZIX ya no flota ni salta con cada partícula. Salta (tres rebotes) y aparece «¡Venta! 🎉» SOLO cuando suben las ventas de hoy entre un refresco y el siguiente, o con «✨ Probar efecto».
+  - **Reducir movimiento:** con esa opción activa se muestra el cuadro fijo, sin video ni salto.
+  - Guía de Inicio actualizada. Sin migración. La CSP ya permite videos del mismo origen (`default-src 'self'`).
+
+### feat-zix-cuerpo-3d
+
+- **feat-zix-cuerpo-3d** — **ZIX de cuerpo completo y sin círculo en la Constelación, con efecto 3D.**
+  - **Imagen:** `public/marca/zix-cuerpo.webp`, 283×480, ~42 KB, fondo transparente. Es la pose de cuerpo completo de la lámina de la mascota, con el fondo quitado con rembg (`isnet-general-use`) y el interior de la silueta vuelto opaco. Se borraron el video (`zix-loop.*`) y el póster.
+  - **Plataforma:** ZIX está de pie sobre una plataforma holográfica (elipse con brillo y aro punteado que gira) y debajo lleva su sombra.
+  - **Efecto 3D, solo CSS:** flota, se balancea con perspectiva (`rotateY` ±12°) y un brillo le recorre el cuerpo, recortado a su silueta. La sombra crece y se encoge al ritmo.
+  - **Salto:** solo cuando suben las ventas de hoy, o con «Probar efecto». Son tres saltos con squash y stretch y un giro; la sombra se achica, la plataforma se pone verde y aparece «¡Venta! 🎉».
+  - **Tamaño:** más chico con 3 o 4 cuentas, para no tapar la cuenta de arriba.
+  - **Reducir movimiento:** queda quieto.
+  - Guía de Inicio actualizada. Sin migración.
+
+### feat-zix-giro360
+
+- **feat-zix-giro360** — **ZIX con la animación 3D del GIF «zix giro 360»** en el centro de la Constelación. Reemplaza la imagen fija con efecto CSS del #836, que al usuario no le gustó.
+  - **Fondo:** los 76 cuadros del GIF (480×480, 70 ms por cuadro) se pasaron por rembg (`isnet-general-use`) para quitarles el fondo claro. Se recortaron al mismo encuadre para que los pies no salten y se armaron dos tiras con transparencia:
+    - `public/marca/zix-quieto.webp` (13 cuadros, ~170 KB): ZIX de pie respirando, en bucle de ida y vuelta.
+    - `public/marca/zix-celebra.webp` (63 cuadros, ~690 KB): se agacha, salta girando 360°, cae, saluda y queda de pie. Se precarga al abrir la vista.
+  - **Animación:** se pinta con CSS (`background-position` + `steps(N, jump-none)`), así la celebración arranca justo cuando entra una venta, o con «✨ Probar efecto». Dura 4,4 s y una venta durante otra celebración la reinicia. La sombra se achica mientras ZIX está en el aire, la plataforma se pone verde y aparece «¡Venta! 🎉».
+  - **Reducir movimiento:** ZIX queda de pie, quieto.
+  - Se borró `zix-cuerpo.webp`. Guía de Inicio actualizada. Sin migración.
+
+### feat-zix-lanza-ventas
+
+- **feat-zix-lanza-ventas** — **Constelación: el destello de cada venta sale de ZIX.** Antes la partícula de «Ventas» salía del hexágono de la cuenta. Ahora sale del pecho de ZIX, 0,4 s después de que empieza su salto, para que parezca que la lanza, y viaja hasta la burbuja «Ventas» de la cuenta que vendió. Es más larga y brillante, y al llegar estalla en un brillo con un anillo. Los demás estados (en camino, entregado…) siguen saliendo de su cuenta. Con «reducir movimiento» no se dibuja. Guía de Inicio actualizada. Sin migración.
+
 ## v0.5.4 — 2026-12-01
 
 Solo lo de Santiago pendiente en main: Constelación de «En vivo» con Falabella y ZIX (#822, #825, #826, #827, #829), portada (#819, #820), Términos y Cookies (#821), Modo TV (#818) y «Probar conexión» de IA (#812), con el sí de Mateo (1 dic). Migraciones 0071 y 0072 y `db/rls-setup.sql` (permisos y RLS de `pedidos_falabella_eventos`) en producción. El conservar la foto de Falabella de #817 (Refs #805) queda fuera de este release.

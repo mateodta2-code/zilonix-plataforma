@@ -131,49 +131,169 @@
   }
 }
 
-/* ZIX, la mascota (2-dic-2026): flota sin parar y salta cuando salen
-   partículas. Solo transform (barato para el TV). */
-.zix {
+/* ZIX (2-dic-2026): animación del GIF «zix giro 360», pintada desde dos
+   tiras de cuadros. background-size N×100 % y background-position de 0 a
+   100 % con steps(N, jump-none): cada paso es un cuadro. 70 ms por cuadro. */
+.zixLienzo {
+  overflow: visible;
+}
+
+.zixEscena {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.zixSprite {
+  height: calc(100% - 44px);
+  aspect-ratio: 148 / 220;
+  margin-bottom: 4px;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 50%, transparent));
+}
+
+.zixQuieto {
+  background-image: url("/marca/zix-quieto.webp");
+  background-size: 1300% 100%;
+  animation: zixQuieto 0.91s steps(13, jump-none) infinite alternate;
+}
+
+.zixCelebra {
+  background-image: url("/marca/zix-celebra.webp");
+  background-size: 6300% 100%;
+  animation: zixCuadros 4.41s steps(63, jump-none) 1 both;
+}
+
+@keyframes zixQuieto {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+
+@keyframes zixCuadros {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+
+/* «Reducir movimiento»: ZIX de pie, sin animación. */
+.zixSinMovimiento {
+  animation: none;
+  background-image: url("/marca/zix-quieto.webp");
+  background-size: 1300% 100%;
+  background-position: 0 0;
+}
+
+.zixSombra {
+  fill: #000;
+  opacity: 0.45;
+  filter: blur(3px);
   transform-box: fill-box;
   transform-origin: center;
-  animation: flota 3.6s ease-in-out infinite;
+  animation: zixSombra 4s ease-in-out infinite;
 }
 
-@keyframes flota {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-2deg);
-  }
+@keyframes zixSombra {
   50% {
-    transform: translateY(-7px) rotate(2deg);
+    transform: scale(0.85);
+    opacity: 0.3;
   }
 }
 
-.zixSalta {
-  animation: salta 0.8s cubic-bezier(0.3, 1.6, 0.5, 1) 2, flota 3.6s ease-in-out 1.6s infinite;
+/* Durante la celebración la sombra se achica mientras ZIX está en el aire
+   (cuadros ~5 a 34 de los 63 de la tira). */
+.zixSombraSalta {
+  animation: zixSombraSalta 4.41s linear 1 both;
 }
 
-@keyframes salta {
+@keyframes zixSombraSalta {
   0%,
+  7% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  20%,
+  45% {
+    transform: scale(0.5);
+    opacity: 0.15;
+  }
+  56%,
   100% {
-    transform: translateY(0) scale(1);
-  }
-  40% {
-    transform: translateY(-16px) scale(1.07);
+    transform: scale(1);
+    opacity: 0.45;
   }
 }
 
-.zixAro {
-  fill: var(--superficie-2-zona-oscura);
+/* Plataforma holográfica bajo los pies. */
+.plataforma {
+  fill: color-mix(in srgb, var(--acento-zona-oscura) 22%, transparent);
   stroke: var(--acento-fuerte-zona-oscura);
-  stroke-width: 2.5;
+  stroke-width: 1.5;
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--acento-zona-oscura) 80%, transparent));
+  transition: fill 0.3s, stroke 0.3s;
 }
 
-.zixSalta .zixAro {
+.plataformaFeliz {
+  fill: color-mix(in srgb, var(--kpi-exito-texto) 28%, transparent);
   stroke: var(--kpi-exito-texto);
   filter: drop-shadow(0 0 16px var(--kpi-exito-texto));
 }
+
+.plataformaAro {
+  fill: none;
+  stroke: var(--acento-zona-oscura);
+  stroke-width: 1;
+  stroke-dasharray: 6 8;
+  opacity: 0.7;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: aroPlataforma 8s linear infinite;
+}
+
+@keyframes aroPlataforma {
+  to {
+    stroke-dashoffset: -140;
+  }
+}
+
+.zixGlobo {
+  text-anchor: middle;
+  font-family: var(--fuente-titulos);
+  font-size: 18px;
+  font-weight: 800;
+  fill: var(--kpi-exito-texto);
+  stroke: var(--superficie-2-zona-oscura);
+  stroke-width: 4px;
+  paint-order: stroke;
+  animation: globo 2.2s ease-out both;
+}
+
+@keyframes globo {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  15%,
+  70% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+
 
 .nucleoTotal {
   text-anchor: middle;
@@ -287,6 +407,83 @@
   stroke-dashoffset: 0.12;
   filter: drop-shadow(0 0 4px var(--color-estado));
   animation: viaja 1.1s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+
+/* Destello de una venta (2-dic-2026): sale de ZIX, más largo y brillante,
+   y estalla en un brillo con anillo al llegar a la burbuja «Ventas». */
+.particulaVenta {
+  stroke-width: 6;
+  stroke-dasharray: 0.22 2;
+  stroke-dashoffset: 0.22;
+  filter: drop-shadow(0 0 6px var(--color-estado)) drop-shadow(0 0 12px var(--color-estado));
+  animation: viajaVenta 1.1s cubic-bezier(0.25, 0.1, 0.4, 1) both;
+}
+
+@keyframes viajaVenta {
+  0% {
+    stroke-dashoffset: 0.22;
+    opacity: 1;
+  }
+  90% {
+    stroke-dashoffset: -0.78;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -0.78;
+    opacity: 0;
+  }
+}
+
+.impactoVenta,
+.anilloVenta {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.impactoVenta {
+  fill: var(--texto-zona-oscura);
+  filter: drop-shadow(0 0 6px var(--color-estado)) drop-shadow(0 0 14px var(--color-estado));
+  animation: estallaVenta 0.9s ease-out both;
+}
+
+@keyframes estallaVenta {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  30% {
+    transform: scale(1.4);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
+.anilloVenta {
+  fill: none;
+  stroke: var(--color-estado);
+  stroke-width: 2;
+  animation: anilloVenta 1.1s ease-out both;
+}
+
+@keyframes anilloVenta {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
 }
 
 @keyframes viaja {
@@ -456,13 +653,19 @@
 @media (prefers-reduced-motion: reduce) {
   .estrella,
   .halo,
-  .zix,
-  .zixSalta,
+  .zixQuieto,
+  .zixCelebra,
+  .zixSombra,
+  .zixSombraSalta,
+  .plataformaAro,
+  .zixGlobo,
   .arcoGiratorio,
   .burbujaLlega polygon {
     animation: none;
   }
-  .particula {
+  .particula,
+  .impactoVenta,
+  .anilloVenta {
     display: none;
   }
 }
