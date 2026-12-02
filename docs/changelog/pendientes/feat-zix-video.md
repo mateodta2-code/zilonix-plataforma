@@ -1,5 +1,0 @@
-- **feat-zix-video** — **ZIX en video en el centro de la Constelación, y salta feliz solo con ventas.**
-  - **Video:** el busto fijo se cambia por un bucle de 5 s de ZIX de frente, recortado en círculo. Sale del comercial de ZIX (seg. 45-47,5, ida y vuelta para que no se note el corte). Archivos: `public/marca/zix-loop.webm` (42 KB) y `.mp4` (50 KB, para Safari), más `zix-poster.webp` como cuadro fijo mientras carga. Va sin sonido y en bucle. Se borró `zix-busto.webp`.
-  - **Salto:** ZIX ya no flota ni salta con cada partícula. Salta (tres rebotes) y aparece «¡Venta! 🎉» SOLO cuando suben las ventas de hoy entre un refresco y el siguiente, o con «✨ Probar efecto».
-  - **Reducir movimiento:** con esa opción activa se muestra el cuadro fijo, sin video ni salto.
-  - Guía de Inicio actualizada. Sin migración. La CSP ya permite videos del mismo origen (`default-src 'self'`).
