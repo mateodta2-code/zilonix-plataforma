@@ -638,6 +638,61 @@
   color: var(--texto-suave-zona-oscura);
 }
 
+/* Modo agrupado (más de 4 tiendas, 2-dic-2026): anillo de puntos alrededor
+   de ZIX, uno por tienda, azul ML o verde Falabella como los hexágonos. */
+.anilloGuia {
+  fill: none;
+  stroke: var(--texto-suave-zona-oscura);
+  stroke-width: 1;
+  stroke-dasharray: 3 7;
+  opacity: 0.35;
+}
+
+.punto {
+  --color-punto: var(--acento-zona-oscura);
+  cursor: default;
+}
+
+.punto circle {
+  fill: var(--superficie-2-zona-oscura);
+  stroke: var(--color-punto);
+  stroke-width: 1.8;
+  transition: r 0.3s ease;
+}
+
+.puntoFalabella {
+  --color-punto: var(--kpi-exito-texto);
+}
+
+.puntoIniciales {
+  text-anchor: middle;
+  font-size: 9px;
+  font-weight: 800;
+  fill: var(--texto-zona-oscura);
+  pointer-events: none;
+}
+
+.punto:hover circle {
+  stroke-width: 2.6;
+  filter: drop-shadow(0 0 6px var(--color-punto));
+}
+
+/* Algo de esta tienda subió (una venta, un despacho…): brilla unos segundos. */
+.puntoEncendido circle {
+  fill: color-mix(in srgb, var(--color-punto) 35%, var(--superficie-2-zona-oscura));
+  stroke-width: 2.6;
+  animation: puntoLate 0.9s ease-in-out 5 alternate;
+}
+
+@keyframes puntoLate {
+  from {
+    filter: drop-shadow(0 0 2px var(--color-punto));
+  }
+  to {
+    filter: drop-shadow(0 0 12px var(--color-punto));
+  }
+}
+
 @media (max-width: 1100px) {
   .tarjetas {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -660,6 +715,7 @@
   .plataformaAro,
   .zixGlobo,
   .arcoGiratorio,
+  .puntoEncendido circle,
   .burbujaLlega polygon {
     animation: none;
   }

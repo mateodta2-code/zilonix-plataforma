@@ -5,8 +5,20 @@ vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
 vi.mock("@/lib/permisos", () => ({ requierePermiso: vi.fn() }));
 vi.mock("@/app/panel/en-vivo/actions", () => ({ leerConstelacionAction: vi.fn() }));
 
-import { burbujasQueSubieron, clasificarEnvio, clasificarFalabella, conteosVacios, movimientoFalabella, type NodoCuenta } from "./constelacion-reglas";
-import { disposicion, posicionesBurbujas, RADIO_ORBITA } from "@/components/en-vivo/Constelacion";
+import {
+  agruparPorMarketplace,
+  burbujasQueSubieron,
+  clasificarEnvio,
+  clasificarFalabella,
+  conteosVacios,
+  MAX_TIENDAS_ANILLO,
+  modoAgrupado,
+  movimientoFalabella,
+  ordenAnillo,
+  type Marketplace,
+  type NodoCuenta,
+} from "./constelacion-reglas";
+import { disposicion, geometriaConstelacion, posicionesBurbujas, RADIO_ORBITA, RADIO_PUNTO, trayectoParticula } from "@/components/en-vivo/Constelacion";
 
 // Vista «Constelación» de En vivo (1-dic-2026): reglas puras.
 
@@ -98,5 +110,84 @@ describe("geometría", () => {
     for (const b of burbujas) expect(Math.hypot(b.x - nodos[0].x, b.y - nodos[0].y)).toBeCloseTo(RADIO_ORBITA, 5);
     // Cuenta a la derecha del núcleo: el abanico mira a la derecha.
     expect(burbujas.reduce((s, b) => s + b.x, 0) / 6).toBeGreaterThan(nodos[0].x);
+  });
+});
+
+// Modo agrupado (2-dic-2026): vendedores con más de 4 tiendas.
+function tienda(id: string, marketplace: Marketplace, ventas = 0, movimientos = 0): NodoCuenta {
+  return { id, nombre: `Tienda ${id}`, marketplace, movimientos, conteos: { ...conteosVacios(), ventas } };
+}
+function tiendas(ml: number, falabella: number): NodoCuenta[] {
+  return [
+    ...Array.from({ length: ml }, (_, i) => tienda(`ml${String(i).padStart(2, "0")}`, "ml", i, i * 2)),
+    ...Array.from({ length: falabella }, (_, i) => tienda(`fa${String(i).padStart(2, "0")}`, "falabella", 1, 1)),
+  ];
+}
+const distancia = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+describe("modo agrupado", () => {
+  it("se activa solo con más de 4 tiendas", () => {
+    expect(modoAgrupado(4)).toBe(false);
+    expect(modoAgrupado(5)).toBe(true);
+    expect(geometriaConstelacion(tiendas(4, 0)).agrupado).toBe(false);
+    expect(geometriaConstelacion(tiendas(4, 1)).agrupado).toBe(true);
+  });
+
+  it("agrupa por marketplace sumando los conteos de sus tiendas, Mercado Libre primero", () => {
+    const grupos = agruparPorMarketplace(tiendas(3, 2));
+    expect(grupos.map((g) => [g.id, g.tiendas])).toEqual([
+      ["grupo-ml", 3],
+      ["grupo-falabella", 2],
+    ]);
+    expect(grupos[0].conteos.ventas).toBe(0 + 1 + 2);
+    expect(grupos[0].movimientos).toBe(0 + 2 + 4);
+    expect(grupos[1].conteos.ventas).toBe(2);
+    expect(agruparPorMarketplace(tiendas(6, 0)).map((g) => g.id)).toEqual(["grupo-ml"]);
+  });
+
+  it("el anillo va por marketplace y nombre, no por movimiento (los puntos no saltan entre refrescos)", () => {
+    const orden = ordenAnillo([tienda("b", "falabella", 0, 99), tienda("z", "ml", 0, 1), tienda("a", "ml", 0, 50)]).map((c) => c.id);
+    expect(orden).toEqual(["a", "z", "b"]);
+  });
+
+  it.each([
+    [5, 0],
+    [15, 5],
+    [20, 0],
+    [MAX_TIENDAS_ANILLO - 4, 4],
+  ])("con %i de ML y %i de Falabella nada se monta", (ml, fa) => {
+    const geo = geometriaConstelacion(tiendas(ml, fa));
+    expect(geo.anillo).toHaveLength(ml + fa);
+    expect(geo.nodos).toHaveLength(fa > 0 ? 2 : 1);
+    // Puntos entre sí: al menos un punto de aire entre bordes.
+    for (let i = 0; i < geo.anillo.length; i++)
+      for (let j = i + 1; j < geo.anillo.length; j++)
+        expect(distancia(geo.anillo[i].centro, geo.anillo[j].centro)).toBeGreaterThan(RADIO_PUNTO * 2 + 4);
+    // Puntos contra hexágonos grandes (con su arco) y sus burbujas.
+    for (const { centro } of geo.anillo)
+      for (const n of geo.nodos) {
+        expect(distancia(centro, n.centro)).toBeGreaterThan(n.radio + 10 + RADIO_PUNTO);
+        for (const b of n.burbujas) expect(distancia(centro, b)).toBeGreaterThan(17 + RADIO_PUNTO);
+      }
+    // Todo dentro del lienzo de 1000×660.
+    for (const { centro } of geo.anillo) {
+      expect(centro.x).toBeGreaterThan(RADIO_PUNTO);
+      expect(centro.x).toBeLessThan(1000 - RADIO_PUNTO);
+      expect(centro.y).toBeGreaterThan(RADIO_PUNTO);
+      expect(centro.y).toBeLessThan(660 - RADIO_PUNTO);
+    }
+  });
+
+  it("la venta sale de ZIX hacia el punto de la tienda; lo demás va del punto a la burbuja de su marketplace", () => {
+    const geo = geometriaConstelacion(tiendas(10, 3));
+    const punto = geo.anillo.find((p) => p.cuenta.id === "fa01")!;
+    const venta = trayectoParticula(geo, "fa01", "ventas")!;
+    expect(venta.hasta).toEqual(punto.centro);
+    expect(venta.desde.x).toBeCloseTo(geo.nucleo.x, 5);
+    const falabella = geo.nodos.find((n) => n.nodo.marketplace === "falabella")!;
+    const enCamino = trayectoParticula(geo, "fa01", "en_camino")!;
+    expect(enCamino.desde).toEqual(punto.centro);
+    expect(enCamino.hasta).toEqual(falabella.burbujas[3]);
+    expect(trayectoParticula(geo, "no-existe", "ventas")).toBeNull();
   });
 });
