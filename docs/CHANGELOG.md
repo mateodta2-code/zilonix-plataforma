@@ -2,6 +2,28 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.7 — 2026-12-02
+
+Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Fuera de este release: el selector de empresa de #848 (Refs #842), que también toca `Constelacion.tsx`; aquí la Constelación queda con la firma de producción.
+
+### feat-constelacion-tiendas-flotantes
+
+- **feat-constelacion-tiendas-flotantes** — **Constelación para vendedores con más de 4 tiendas: 4 grandes y el resto flotando.** Reemplaza el modo agrupado de #852 (un anillo de puntos y un hexágono por marketplace), que no gustó; ese modo nunca llegó a producción.
+  - **Grandes:** las 4 tiendas que más venden hoy, con sus 6 burbujas, igual que siempre. El servidor ahora ordena por ventas de hoy (antes por movimientos) y, a igualdad, por movimientos y nombre.
+  - **Flotantes:** las demás, hasta 30 en total (`MAX_TIENDAS_CONSTELACION`), en hexágonos pequeños con sus iniciales, azul ML o verde Falabella, que flotan suave en los huecos libres alrededor. Los huecos se calculan sobre una rejilla, quitando lo que cae encima de un hexágono, una burbuja, un texto, una línea o ZIX, y se reparten por ángulo. Al pasar el mouse se ven el nombre, las ventas y los movimientos de hoy.
+  - **Tocar para ver en grande:** al tocar una flotante, cambia de lugar con la 4.ª grande, que pasa a flotar en el sitio que dejó; las demás no se mueven. La elegida lleva borde punteado. Si se toca otra vez, vuelve el orden normal. También funciona con teclado (Enter o espacio).
+  - **Animación:** si una flotante vende, ZIX lanza el destello hasta ella y se enciende unos segundos. Sus otros cambios solo la encienden.
+  - **De 1 a 4 tiendas no cambia nada.** Sin migración. Guía de Inicio actualizada.
+  - **Pruebas** (`lib/en-vivo/constelacion.test.ts`): reparto y cambio de lugar, que nada se monte con 5, 15, 20 y 30 tiendas, que rodeen el dibujo y el trayecto del destello.
+
+### fix-constelacion-flotantes-separadas
+
+- **fix-constelacion-flotantes-separadas** — **Constelación: las tiendas flotantes ya no quedan pegadas a las burbujas de las grandes.** En staging una flotante («JU») quedó al lado de «En camino» y parecía una burbuja más. Ahora ninguna flotante cae dentro de la órbita de una tienda grande (`ORBITA_LIBRE`: órbita + burbuja + 30 px de aire). Siguen cabiendo 30 tiendas. La prueba de que nada se monta exige ahora esa distancia.
+
+### fix-constelacion-flotantes-grandes
+
+- **fix-constelacion-flotantes-grandes** — **Constelación: tiendas flotantes un poco más grandes que las burbujas de estado.** Radio 22 (antes 15; las burbujas son 17), iniciales en 12 px y borde de 2 px. La rejilla de huecos pasa de 38 a 52 px para que no se monten; siguen cabiendo 30 tiendas.
+
 ## v0.5.6 — 2026-12-02
 
 Solo lo de Sharel pendiente en main: SKU de Mercado Libre y vinculación con la tabla maestra (#828), convenios en modo Proveedor (#832), pedidos de convenio con la tarjeta de Despachos (#838), stock de sus SKU y «Mi costo» para la vendedora en bodegas con convenio (#841) y sus filtros (#843). Migraciones 0073, 0074 y 0075 y `db/rls-setup.sql` (tabla `publicaciones_variaciones`, `solicitar_convenio` con tercero opcional y función nueva `stock_bodega_convenio()`) en producción. Quedan fuera #806, #815, #816, #817, #833 y #840. Como #838 y #841 usan `SinFotoProducto`, la prop `claseSinFoto` de `FotoConZoom` y `lib/pedidos/fotos-sku.ts` (llegaron con #817), esos archivos entran tal cual están en main; el resto de #817 sigue fuera.
