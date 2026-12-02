@@ -129,7 +129,9 @@ describe("convenio de proveedor (RLS + lib)", () => {
   // así que en modo proveedor el pedido llega CON precio (el #832 lo anulaba).
   it("A aprueba; en modo proveedor el pedido llega con su precio de venta", async () => {
     await decidirConvenio(empresaA, usuarioA, convenioId, "activo");
-    ({ despachoId } = await enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId));
+    const enviado = await enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId);
+    if (!enviado.despachoId) throw new Error("el envío manual debe crear un despacho");
+    despachoId = enviado.despachoId;
     const lineasA = (await listarDespachosConvenioComoDuena(empresaA)).find((d) => d.id === despachoId)?.lineas;
     expect(lineasA).toEqual([expect.objectContaining({ sku: "REF-1", cantidad: 1, precioUnitario: "50000.00" })]);
     const itemsB = await dbComoEmpresa(empresaB, (tx) => tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId)));
