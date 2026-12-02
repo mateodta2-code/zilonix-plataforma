@@ -337,7 +337,7 @@ export function margenCombinado(total: TotalesDetalle, resumen: UtilidadMes): st
 }
 
 // Inicio (13-nov): la misma lectura para cualquier tramo (hoy, el mes o
-// el rango del filtro; hasta 31 días, el tope de listarVentasUtilidad).
+// el rango del filtro; hasta 366 días, el tope de listarVentasUtilidad).
 // `margen` = utilidad ÷ recaudo de las ventas CON costo (ML) más las
 // órdenes calculadas de Falabella (#809).
 export async function leerUtilidadTramo(
