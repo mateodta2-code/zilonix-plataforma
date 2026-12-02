@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
     return [
       f.codigo,
       f.nombre,
-      ...(veFinanzas ? [ficha?.costo ?? null, ficha?.precioVenta ?? null] : []),
+      ...(veFinanzas ? [numeroDePrecio(ficha?.costo), numeroDePrecio(ficha?.precioVenta)] : []),
       f.disponible,
       f.bodegaNombre,
       ...(veFinanzas ? [ficha?.proveedorNombre ?? null] : []),
@@ -75,4 +75,15 @@ function respuestaArchivo(formato: FormatoExportar, prefijo: string, nombreHoja:
       "cache-control": "no-store",
     },
   });
+}
+
+// costo y precioVenta llegan de Postgres (numeric) como texto, ej.
+// "15000.00". Como texto, el .xlsx los dejaba con punto decimal y Excel
+// en es-CO (decimal = coma) no los tomaba como número. Se pasan como
+// number finito (15000, 15000.5: sin perder centavos ni poner miles);
+// vacío o no numérico → celda vacía.
+function numeroDePrecio(valor: string | null | undefined): number | null {
+  if (valor == null || valor.trim() === "") return null;
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : null;
 }
