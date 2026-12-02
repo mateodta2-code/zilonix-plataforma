@@ -790,6 +790,57 @@ export const publicacionesFalabella = pgTable(
   })
 );
 
+// Fase A1 de stock en Falabella (2-dic-2026, Refs #847): el 2-dic se vendió
+// en Falabella una pistola láser sin inventario porque Seller no guardaba lo
+// publicado allá. Una fila por (cuenta, SKU del vendedor), importada con
+// GetProducts (solo lectura). Nunca se borran filas: lo que ya no vino en la
+// última importación COMPLETA queda con vigente = false.
+export const listadosFalabella = pgTable(
+  "listados_falabella",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    cuentaFalabellaId: uuid("cuenta_falabella_id").notNull(),
+    // SellerSku tal cual lo devuelve Falabella (ej. «FULKit6027fulfy»).
+    skuVendedor: text("sku_vendedor").notNull(),
+    // Para cruzar con la maestra (costos_sku.sku_codigo, upper(btrim)).
+    skuNormalizado: text("sku_normalizado").notNull(),
+    nombre: text("nombre"),
+    estadoVenta: text("estado_venta").notNull().default("desconocido"),
+    publicado: boolean("publicado"),
+    qcStatus: text("qc_status"),
+    // BusinessUnit.Stock de la bodega por defecto (OperatorCode faco).
+    stockFalabella: integer("stock_falabella"),
+    // Reservado para la Fase A2 (stock en Fulfillment by Falabella): hoy siempre null.
+    stockFbf: integer("stock_fbf"),
+    precio: numeric("precio", { precision: 14, scale: 2 }),
+    precioOferta: numeric("precio_oferta", { precision: 14, scale: 2 }),
+    url: text("url"),
+    imagenUrl: text("imagen_url"),
+    vigente: boolean("vigente").notNull().default(true),
+    vistoTs: timestamp("visto_ts", { withTimezone: true }).notNull().defaultNow(),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    // FK compuesta, mismo criterio que publicaciones_falabella: el chequeo
+    // de FK no pasa por RLS.
+    cuentaDeLaEmpresa: foreignKey({
+      columns: [t.empresaId, t.cuentaFalabellaId],
+      foreignColumns: [cuentasFalabella.empresaId, cuentasFalabella.id],
+      name: "listados_falabella_cuenta_empresa_fk",
+    }),
+    skuUnico: unique("listados_falabella_cuenta_sku_unico").on(t.cuentaFalabellaId, t.skuVendedor),
+    skuNormalizadoValido: check(
+      "listados_falabella_sku_normalizado",
+      sql`${t.skuNormalizado} = upper(btrim(${t.skuNormalizado})) AND ${t.skuNormalizado} <> ''`
+    ),
+    estadoValido: check("listados_falabella_estado_valido", sql`${t.estadoVenta} IN ('active', 'inactive', 'deleted', 'desconocido')`),
+    urlHttps: check("listados_falabella_url_https", sql`${t.url} IS NULL OR ${t.url} LIKE 'https://%'`),
+    imagenHttps: check("listados_falabella_imagen_url_https", sql`${t.imagenUrl} IS NULL OR ${t.imagenUrl} LIKE 'https://%'`),
+    porEstado: index("listados_falabella_empresa_cuenta_estado_idx").on(t.empresaId, t.cuentaFalabellaId, t.estadoVenta),
+  })
+);
+
 // Issue #422 (Bloque 1) — una cuenta de Mercado Pago conectada a una
 // empresa por OAuth. Mismo molde que cuentasMl: tokens cifrados con
 // lib/cifrado.ts (misma clave ML_TOKEN_KEY_Vn que Canva, para no pedir
