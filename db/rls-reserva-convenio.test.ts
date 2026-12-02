@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { despachosConvenio, pedidosFinanzas, pedidoItems, pedidos, skus, stockBodega, syncStockMl } from "./schema";
+import { costosSku, despachosConvenio, pedidosFinanzas, pedidoItems, pedidos, skus, stockBodega, syncStockMl } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
 import { crearVentaDePrueba } from "./test-utils/venta";
 import { crearBodega } from "../lib/inventario/bodegas";
@@ -42,6 +42,10 @@ describe("reserva de stock del convenio", () => {
     skuB = (await dbComoEmpresa(B, (tx) => tx.insert(skus).values({ empresaId: B, codigo, nombre: "Producto B" }).returning({ id: skus.id })))[0].id;
     await aplicarMovimientos(A, { claveIdempotencia: `res-${sufijo}`, origen: "manual", actor: { tipo: "persona", usuarioId: usuarioA }, lineas: [{ tipo: "entrada", bodegaId: bodegaA, skuId: skuA, cantidad: 5 }] });
     await cambiarVisibilidadBodega(A, usuarioA, bodegaA, "publica", "Medellín");
+    // stock_bodega_convenio() solo expone los SKU que la vendedora tiene en su
+    // maestra (costos_sku): sin esta fila B no ve el SKU y el despacho
+    // automático sale con «sku_no_coincide» (misma siembra que rls-auto-despacho).
+    await dbComoEmpresa(B, (tx) => tx.insert(costosSku).values({ empresaId: B, skuCodigo: codigo, costo: "1234" }));
     await solicitarConvenio(B, usuarioB, bodegaA);
     await decidirConvenio(A, usuarioA, (await listarConvenios(B)).comoVendedora[0].id, "activo");
     await new Promise((r) => setTimeout(r, 20));
