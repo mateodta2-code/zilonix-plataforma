@@ -42,7 +42,7 @@ describe("entregas_domiciliario (RLS + lib, Domi-1)", () => {
     await db.insert(usuarios).values({ id, email: `entregas-${id.slice(0, 8)}@zilonix.test`, nombre: `Persona ${id.slice(0, 4)}`, ...extra });
   }
   async function conDomiciliario(bodegaId: string, adminId: string, domId: string) {
-    const inv = await crearInvitacionBodega({ bodegaId, bodegaNombre: "B", email: `d-${domId.slice(0, 6)}@zilonix.test`, rol: "domiciliario", invitadoPor: adminId });
+    const inv = await crearInvitacionBodega({ bodegaId, bodegaNombre: "B", email: `entregas-${domId.slice(0, 8)}@zilonix.test`, rol: "domiciliario", invitadoPor: adminId });
     await aceptarInvitacionBodega(inv.token, domId);
     return (await listarMiembros(bodegaId)).find((m) => m.usuarioId === domId)!.miembroId;
   }
@@ -56,8 +56,8 @@ describe("entregas_domiciliario (RLS + lib, Domi-1)", () => {
     usuarioA = ctx.usuarioAId;
     bodegaA = (await crearBodega(superadminId, { nombre: `Bodega A ${sufijo}`, nit: "" })).id;
     bodegaB = (await crearBodega(superadminId, { nombre: `Bodega B ${sufijo}`, nit: "" })).id;
-    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaA, "a@zilonix.test")).token, adminAId);
-    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaB, "b@zilonix.test")).token, adminBId);
+    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaA, `entregas-${adminAId.slice(0, 8)}@zilonix.test`)).token, adminAId);
+    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaB, `entregas-${adminBId.slice(0, 8)}@zilonix.test`)).token, adminBId);
     miembro1 = await conDomiciliario(bodegaA, adminAId, dom1);
     miembro2 = await conDomiciliario(bodegaA, adminAId, dom2);
     miembroB = await conDomiciliario(bodegaB, adminBId, domB);

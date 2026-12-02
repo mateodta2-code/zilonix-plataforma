@@ -7,7 +7,7 @@ import { db } from "./index";
 import { dbSuperadmin } from "./superadmin-context";
 import { auditoria, bodegas3pl, bodegas3plEmpresas, empresas, invitacionesBodega3pl, miembrosBodega3pl, recepcionesBodega3pl, recepcionItemsBodega3pl, stockBodega3pl, usuarios } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
-import { aceptarInvitacionBodega, crearInvitacionBodega, InvitacionBodegaInvalidaError, obtenerInvitacionBodegaPorToken } from "../lib/bodega/invitaciones";
+import { aceptarInvitacionBodega, crearInvitacionBodega, InvitacionBodegaInvalidaError, InvitacionBodegaOtroCorreoError, obtenerInvitacionBodegaPorToken } from "../lib/bodega/invitaciones";
 import { CambioBodegaInvalidoError, actualizarDatosBodega, cambiarActivoDeMiembro, cambiarRolDeMiembro, listarMembresiasDeUsuario, listarMiembros } from "../lib/bodega/miembros";
 import { BodegaInvalidaError, cambiarEstadoVinculo, crearBodega, invitarAdminBodega, ligarEmpresaABodega, listarBodegas, reactivarBodega, suspenderBodega } from "../lib/superadmin-bodegas";
 import { listarBodegasQueAtiendenEmpresa, listarEmpresasQueAtiende } from "../lib/bodega/empresas";
@@ -51,7 +51,7 @@ describe("bodegas 3PL (RLS + lib, PR login-bodega-domiciliario)", () => {
   });
 
   it("invitación del admin: válida se acepta, usada y token inexistente se rechazan", async () => {
-    const { token } = await invitarAdminBodega(superadminId, bodegaA, "admin-bodega@zilonix.test");
+    const { token } = await invitarAdminBodega(superadminId, bodegaA, `bodega-${adminId.slice(0, 8)}@zilonix.test`);
     expect(await obtenerInvitacionBodegaPorToken(token)).toMatchObject({ rol: "admin_bodega", estado: "valida", bodegaNombre: `Bodega A ${sufijo}` });
 
     const { bodegaId, rol } = await aceptarInvitacionBodega(token, adminId);
@@ -63,19 +63,35 @@ describe("bodegas 3PL (RLS + lib, PR login-bodega-domiciliario)", () => {
     expect(await listarMembresiasDeUsuario(intrusoId)).toHaveLength(0);
   });
 
+  it("otro correo no puede aceptar la invitación de bodega; el invitado sí después (#844)", async () => {
+    const invitadoId = randomUUID();
+    await usuario(invitadoId);
+    const { token } = await crearInvitacionBodega({ bodegaId: bodegaB, bodegaNombre: "Bodega B", email: ` ${`bodega-${invitadoId.slice(0, 8)}@zilonix.test`.toUpperCase()} `, rol: "operario", invitadoPor: superadminId });
+    await expect(aceptarInvitacionBodega(token, intrusoId)).rejects.toBeInstanceOf(InvitacionBodegaOtroCorreoError);
+    expect(await listarMembresiasDeUsuario(intrusoId)).toHaveLength(0);
+    expect((await obtenerInvitacionBodegaPorToken(token))?.estado).toBe("valida");
+    const rastro = await dbComoBodega(bodegaB, (tx) => tx.select().from(auditoria).where(eq(auditoria.accion, "rechazar_invitacion_otro_correo")));
+    expect(rastro.some((f) => f.usuarioId === intrusoId)).toBe(true);
+    for (const f of rastro) {
+      expect(f.detalle ?? "").not.toContain(token);
+      expect(f.detalle ?? "").not.toContain("@");
+    }
+    await expect(aceptarInvitacionBodega(token, invitadoId)).resolves.toMatchObject({ bodegaId: bodegaB });
+  });
+
   it("invitación vencida no se puede aceptar", async () => {
     const token = `vencida-${randomUUID()}`;
     await dbSuperadmin.insert(invitacionesBodega3pl).values({
-      id: randomUUID(), bodegaId: bodegaA, email: "tarde@zilonix.test", rol: "admin_bodega", bodegaNombre: "x", token, invitadoPor: superadminId, expiraTs: new Date(Date.now() - 1000),
+      id: randomUUID(), bodegaId: bodegaA, email: `bodega-${intrusoId.slice(0, 8)}@zilonix.test`, rol: "admin_bodega", bodegaNombre: "x", token, invitadoPor: superadminId, expiraTs: new Date(Date.now() - 1000),
     });
     expect((await obtenerInvitacionBodegaPorToken(token))?.estado).toBe("vencida");
     await expect(aceptarInvitacionBodega(token, intrusoId)).rejects.toThrow("venció");
   });
 
   it("el admin invita operario y domiciliario; ellos aceptan", async () => {
-    const op = await crearInvitacionBodega({ bodegaId: bodegaA, bodegaNombre: "Bodega A", email: "op@zilonix.test", rol: "operario", invitadoPor: adminId });
+    const op = await crearInvitacionBodega({ bodegaId: bodegaA, bodegaNombre: "Bodega A", email: `bodega-${operarioId.slice(0, 8)}@zilonix.test`, rol: "operario", invitadoPor: adminId });
     tokenOperario = op.token;
-    const dom = await crearInvitacionBodega({ bodegaId: bodegaA, bodegaNombre: "Bodega A", email: "dom@zilonix.test", rol: "domiciliario", invitadoPor: adminId });
+    const dom = await crearInvitacionBodega({ bodegaId: bodegaA, bodegaNombre: "Bodega A", email: `bodega-${domiciliarioId.slice(0, 8)}@zilonix.test`, rol: "domiciliario", invitadoPor: adminId });
     await aceptarInvitacionBodega(op.token, operarioId);
     await aceptarInvitacionBodega(dom.token, domiciliarioId);
     const roles = (await listarMiembros(bodegaA)).map((m) => m.rol).sort();

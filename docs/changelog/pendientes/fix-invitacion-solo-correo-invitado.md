@@ -1,0 +1,1 @@
+- **Seguridad:** una invitación (Seller y Bodega) ahora solo la puede aceptar la cuenta cuyo correo coincide con el invitado. Si otra persona abre el link, no se crea membresía, la invitación sigue pendiente y el intento queda en la auditoría como `rechazar_invitacion_otro_correo` (sin token ni correo). Refs #842.

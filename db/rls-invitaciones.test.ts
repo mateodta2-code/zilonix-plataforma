@@ -3,9 +3,9 @@ import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa, dbComoInvitacion } from "./empresa-context";
 import { db } from "./index";
-import { invitaciones, membresias, roles, usuarios } from "./schema";
+import { auditoria, invitaciones, membresias, roles, usuarios } from "./schema";
 import { afirmarAislamiento, crearDosEmpresas, type ContextoDosEmpresas } from "./test-utils/aislamiento";
-import { crearInvitacion, aceptarInvitacion } from "../lib/invitaciones";
+import { crearInvitacion, aceptarInvitacion, InvitacionParaOtroCorreoError } from "../lib/invitaciones";
 
 async function insertarUsuarioDePrueba(id: string) {
   await db.insert(usuarios).values({ id, email: `prueba-${id.slice(0, 8)}@zilonix.test`, nombre: "Usuario de prueba 1.7" });
@@ -25,6 +25,7 @@ describe("invitaciones por token (RLS, tarea 1.7)", () => {
   let empresaAId: string;
   let empresaBId: string;
   const usuarioInvitadoId = randomUUID();
+  const correoInvitado = `prueba-${usuarioInvitadoId.slice(0, 8)}@zilonix.test`;
   let tokenA: string;
 
   beforeAll(async () => {
@@ -36,7 +37,7 @@ describe("invitaciones por token (RLS, tarea 1.7)", () => {
     const { token } = await crearInvitacion({
       empresaId: empresaAId,
       empresaNombre: "Empresa A (prueba 1.7)",
-      email: "invitado-1.7@zilonix.test",
+      email: correoInvitado,
       rolNombre: "Operador",
       invitadoPor: usuarioInvitadoId, // solo necesita ser un usuario válido para la FK
     });
@@ -93,7 +94,7 @@ describe("invitaciones por token (RLS, tarea 1.7)", () => {
     const { token: tokenSegunda } = await crearInvitacion({
       empresaId: empresaAId,
       empresaNombre: "Empresa A (prueba 1.7)",
-      email: "invitado-1.7-otra-vez@zilonix.test",
+      email: correoInvitado,
       rolNombre: "Contador",
       invitadoPor: usuarioInvitadoId,
     });
@@ -125,9 +126,32 @@ describe("invitaciones por token (RLS, tarea 1.7)", () => {
       tx.update(invitaciones).set({ expiraTs: new Date(Date.now() - 1000) }).where(eq(invitaciones.token, tokenVencido))
     );
 
-    const otroUsuarioId = randomUUID();
-    await insertarUsuarioDePrueba(otroUsuarioId);
-    await expect(aceptarInvitacion(tokenVencido, otroUsuarioId)).rejects.toThrow();
+    await expect(aceptarInvitacion(tokenVencido, usuarioInvitadoId)).rejects.toThrow("venció");
+  });
+
+  // Issue #844 — el token no basta: el correo de la cuenta debe ser el invitado.
+  it("otro correo no puede aceptar la invitación: sin membresía, sin aceptadaTs, con auditoría; el invitado sí puede después", async () => {
+    const xId = randomUUID();
+    const yId = randomUUID();
+    await insertarUsuarioDePrueba(xId);
+    await insertarUsuarioDePrueba(yId);
+    const correoX = `prueba-${xId.slice(0, 8)}@zilonix.test`;
+    const { token } = await crearInvitacion({ empresaId: empresaAId, empresaNombre: "Empresa A (prueba 844)", email: ` ${correoX.toUpperCase()} `, rolNombre: "Operador", invitadoPor: usuarioInvitadoId });
+
+    await expect(aceptarInvitacion(token, yId)).rejects.toBeInstanceOf(InvitacionParaOtroCorreoError);
+    const miembrosY = await dbComoEmpresa(empresaAId, (tx) => tx.select().from(membresias).where(eq(membresias.usuarioId, yId)));
+    expect(miembrosY).toHaveLength(0);
+    const [inv] = await dbComoInvitacion(token, null, (tx) => tx.select().from(invitaciones).where(eq(invitaciones.token, token)));
+    expect(inv.aceptadaTs).toBeNull();
+
+    const rastro = await dbComoEmpresa(empresaAId, (tx) => tx.select().from(auditoria).where(eq(auditoria.accion, "rechazar_invitacion_otro_correo")));
+    expect(rastro.some((f) => f.usuarioId === yId)).toBe(true);
+    for (const f of rastro) {
+      expect(f.detalle ?? "").not.toContain(token);
+      expect(f.detalle ?? "").not.toContain("@");
+    }
+
+    await expect(aceptarInvitacion(token, xId)).resolves.toEqual({ empresaId: empresaAId });
   });
 
   // Issue #39 — plantilla genérica sobre invitaciones, independiente de

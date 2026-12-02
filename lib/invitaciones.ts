@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { dbComoEmpresa, dbComoInvitacion } from "@/db/empresa-context";
-import { invitaciones, membresias } from "@/db/schema";
+import { invitaciones, membresias, usuarios } from "@/db/schema";
 import { asegurarRolDeEmpresa, type NombrePlantilla } from "@/lib/roles";
 import { registrarAuditoria } from "@/lib/auditoria";
 
@@ -76,12 +76,32 @@ export async function obtenerInvitacionPorToken(token: string): Promise<Invitaci
   });
 }
 
+export class InvitacionParaOtroCorreoError extends Error {
+  constructor() {
+    super("Esta invitación es para otro correo; inicia sesión con ese correo.");
+    this.name = "InvitacionParaOtroCorreoError";
+  }
+}
+
+// Issue #844 — el token solo prueba que alguien tiene el link, no que sea
+// la persona invitada: un link reenviado le daba acceso al panel de otra
+// empresa. Se exige que el correo de la cuenta coincida con el invitado.
+export function mismoCorreo(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = (a ?? "").trim().toLowerCase();
+  return x !== "" && x === (b ?? "").trim().toLowerCase();
+}
+
 export async function aceptarInvitacion(token: string, usuarioId: string): Promise<{ empresaId: string }> {
-  const { empresaId, yaEraMiembro } = await dbComoInvitacion(token, usuarioId, async (tx) => {
+  const resultado = await dbComoInvitacion(token, usuarioId, async (tx) => {
     const filas = await tx.select().from(invitaciones).where(eq(invitaciones.token, token));
     if (filas.length === 0) throw new Error("Invitación no encontrada.");
     const inv = filas[0];
     if (inv.expiraTs.getTime() < Date.now()) throw new Error("Esta invitación ya venció.");
+
+    // Se devuelve una señal en vez de lanzar: lanzar revertiría la
+    // transacción y el intento rechazado no podría quedar en auditoría.
+    const [u] = await tx.select({ email: usuarios.email }).from(usuarios).where(eq(usuarios.id, usuarioId));
+    if (!mismoCorreo(u?.email, inv.email)) return { rechazada: true as const, empresaId: inv.empresaId };
 
     let yaEraMiembro = Boolean(inv.aceptadaTs);
     if (!inv.aceptadaTs) {
@@ -109,8 +129,24 @@ export async function aceptarInvitacion(token: string, usuarioId: string): Promi
       await tx.update(invitaciones).set({ aceptadaTs: new Date() }).where(eq(invitaciones.id, inv.id));
     }
 
-    return { empresaId: inv.empresaId, yaEraMiembro };
+    return { rechazada: false as const, empresaId: inv.empresaId, yaEraMiembro };
   });
+
+  if (resultado.rechazada) {
+    // Sin token ni correos en el detalle, a propósito.
+    await dbComoEmpresa(resultado.empresaId, (tx) =>
+      registrarAuditoria(tx, {
+        empresaId: resultado.empresaId,
+        usuarioId,
+        actorTipo: "persona",
+        accion: "rechazar_invitacion_otro_correo",
+        entidad: "invitacion",
+        detalle: "Intento de aceptar una invitación dirigida a otro correo.",
+      })
+    );
+    throw new InvitacionParaOtroCorreoError();
+  }
+  const { empresaId, yaEraMiembro } = resultado;
 
   // Tarea 1.9 — el registro de auditoría se escribe aparte, ya con la
   // empresa activa de verdad (dbComoEmpresa), no dentro de

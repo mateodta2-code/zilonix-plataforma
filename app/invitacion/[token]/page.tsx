@@ -9,7 +9,7 @@ import { aceptarInvitacionAction } from "./actions";
 // se le ofrece hacerlo o registrarse y volver exactamente acá
 // (redirect_url) — nunca se le pide una contraseña nueva inventada por
 // un administrador (diferencial frente a Bling/Effi).
-export default async function InvitacionPage({ params }: { params: { token: string } }) {
+export default async function InvitacionPage({ params, searchParams }: { params: { token: string }; searchParams: { error?: string } }) {
   const invitacion = await obtenerInvitacionPorToken(params.token);
 
   if (!invitacion) {
@@ -48,6 +48,10 @@ export default async function InvitacionPage({ params }: { params: { token: stri
       <p style={{ opacity: 0.7, fontSize: 14 }}>
         Como <b>{invitacion.rolNombre}</b>, para {invitacion.email}.
       </p>
+
+      {searchParams.error === "otro-correo" && (
+        <p style={{ fontSize: 14 }}>Esta invitación es para otro correo; inicia sesión con ese correo.</p>
+      )}
 
       {usuario ? (
         <form action={aceptarInvitacionAction} style={{ marginTop: 24 }}>

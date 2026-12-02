@@ -50,8 +50,8 @@ describe("despachos_bodega_3pl (RLS + lib, Bodega-3)", () => {
     usuarioB = ctx.usuarioBId;
     bodegaA = (await crearBodega(superadminId, { nombre: `Bodega A ${sufijo}`, nit: "" })).id;
     bodegaB = (await crearBodega(superadminId, { nombre: `Bodega B ${sufijo}`, nit: "" })).id;
-    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaA, "a@zilonix.test")).token, adminAId);
-    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaB, "b@zilonix.test")).token, adminBId);
+    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaA, `despachos3pl-${adminAId.slice(0, 8)}@zilonix.test`)).token, adminAId);
+    await aceptarInvitacionBodega((await invitarAdminBodega(superadminId, bodegaB, `despachos3pl-${adminBId.slice(0, 8)}@zilonix.test`)).token, adminBId);
     await ligarEmpresaABodega(superadminId, bodegaA, empresaA);
     const venta = await crearVentaDePrueba(empresaA, { lineas: 2 });
     numeroA = await numeroDe(empresaA, venta.pedidoId);

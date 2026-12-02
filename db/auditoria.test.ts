@@ -80,7 +80,7 @@ describe("registro de auditoría (tarea 1.9)", () => {
     const { token } = await crearInvitacion({
       empresaId: empresaAId,
       empresaNombre: "Empresa A (prueba 1.9)",
-      email: "beto-1.9@zilonix.test",
+      email: `u19b-${usuario2Id.slice(0, 8)}@zilonix.test`,
       rolNombre: "Operador",
       invitadoPor: usuario1Id,
     });
@@ -101,7 +101,7 @@ describe("registro de auditoría (tarea 1.9)", () => {
     const { token } = await crearInvitacion({
       empresaId: empresaAId,
       empresaNombre: "Empresa A (prueba 1.9)",
-      email: "carla-1.9@zilonix.test",
+      email: `u19c-${usuario3Id.slice(0, 8)}@zilonix.test`,
       rolNombre: "Operador",
       invitadoPor: usuario1Id,
     });

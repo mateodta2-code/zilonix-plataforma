@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { dbComoBodega, dbComoInvitacionBodega } from "@/db/bodega-context";
-import { invitacionesBodega3pl, miembrosBodega3pl } from "@/db/schema";
+import { invitacionesBodega3pl, miembrosBodega3pl, usuarios } from "@/db/schema";
+import { mismoCorreo } from "@/lib/invitaciones";
 import { registrarAuditoriaBodega } from "./auditoria";
 import { estadoInvitacion, esRolInvitablePorAdmin, type EstadoInvitacionBodega, type RolBodega } from "./roles";
 
@@ -73,13 +74,25 @@ export class InvitacionBodegaInvalidaError extends Error {
   }
 }
 
+export class InvitacionBodegaOtroCorreoError extends InvitacionBodegaInvalidaError {
+  constructor() {
+    super("Esta invitación es para otro correo; inicia sesión con ese correo.");
+    this.name = "InvitacionBodegaOtroCorreoError";
+  }
+}
+
 export async function aceptarInvitacionBodega(token: string, usuarioId: string): Promise<{ bodegaId: string; rol: RolBodega }> {
-  const { bodegaId, rol, yaEraMiembro } = await dbComoInvitacionBodega(token, usuarioId, async (tx) => {
+  const resultado = await dbComoInvitacionBodega(token, usuarioId, async (tx) => {
     const [inv] = await tx.select().from(invitacionesBodega3pl).where(eq(invitacionesBodega3pl.token, token));
     if (!inv) throw new InvitacionBodegaInvalidaError("Invitación no encontrada.");
     const estado = estadoInvitacion(inv, new Date());
     if (estado === "vencida") throw new InvitacionBodegaInvalidaError("Esta invitación ya venció.");
     if (estado === "usada") throw new InvitacionBodegaInvalidaError("Esta invitación ya fue usada.");
+
+    // Issue #844 — el token no prueba que quien abre el link sea el
+    // invitado. Señal en vez de throw para poder auditar el rechazo.
+    const [u] = await tx.select({ email: usuarios.email }).from(usuarios).where(eq(usuarios.id, usuarioId));
+    if (!mismoCorreo(u?.email, inv.email)) return { rechazada: true as const, bodegaId: inv.bodegaId };
 
     let yaEraMiembro = false;
     try {
@@ -93,8 +106,22 @@ export async function aceptarInvitacionBodega(token: string, usuarioId: string):
       yaEraMiembro = true;
     }
     await tx.update(invitacionesBodega3pl).set({ aceptadaTs: new Date() }).where(eq(invitacionesBodega3pl.id, inv.id));
-    return { bodegaId: inv.bodegaId, rol: inv.rol, yaEraMiembro };
+    return { rechazada: false as const, bodegaId: inv.bodegaId, rol: inv.rol, yaEraMiembro };
   });
+
+  if (resultado.rechazada) {
+    await dbComoBodega(resultado.bodegaId, (tx) =>
+      registrarAuditoriaBodega(tx, {
+        bodegaId: resultado.bodegaId,
+        usuarioId,
+        accion: "rechazar_invitacion_otro_correo",
+        entidad: "invitacion",
+        detalle: "Intento de aceptar una invitación dirigida a otro correo.",
+      })
+    );
+    throw new InvitacionBodegaOtroCorreoError();
+  }
+  const { bodegaId, rol, yaEraMiembro } = resultado;
 
   // Ya es miembro: el rastro se escribe con la bodega activa de verdad.
   if (!yaEraMiembro) {
