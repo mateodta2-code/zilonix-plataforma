@@ -111,13 +111,18 @@ export async function enviarPedidoAConvenio(
       }))
     );
     // Apartar el stock de la dueña AL ENTRAR la orden (Refs #855), en la misma
-    // transacción: si falla algo, no queda un despacho sin su reserva. En el
-    // camino automático, si dos órdenes se pelearon la última unidad y esta
-    // perdió, se deshace todo (el pedido queda sin despacho y la tarjeta dice
-    // por qué). En el manual se conserva el comportamiento de siempre: se envía
-    // aunque falte stock y la dueña lo resuelve al despachar.
-    const [{ reservar }] = (await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`)) as unknown as { reservar: string }[];
-    if (opciones.automatico && reservar === "sin_stock") throw new ConvenioError("No alcanzó el stock de la bodega para esta venta.");
+    // transacción. La reserva es "lo mejor posible": si no alcanza el stock
+    // ('sin_stock') o la función falla, el despacho y la venta se guardan igual,
+    // sin reserva (stock_reserva = 'sin_reserva'), y la salida se descuenta al
+    // marcar despachado como siempre. El savepoint evita que un error dentro de
+    // la función deje la transacción abortada y revierta el despacho entero.
+    try {
+      await tx.transaction(async (sp) => {
+        await sp.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
+      });
+    } catch (error) {
+      console.error("[convenios] no se pudo apartar el stock; el despacho queda sin reserva", despachoId, error);
+    }
     await registrarAuditoria(tx, {
       empresaId,
       usuarioId,
