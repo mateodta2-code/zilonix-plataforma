@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, pedidos, pedidosFinanzas, publicidadMetricasDiarias } from "@/db/schema";
+import { cuentasFalabella, cuentasMl, pedidos, pedidosFalabella, pedidosFinanzas, publicidadMetricasDiarias } from "@/db/schema";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { SinPermisoError } from "@/lib/permisos";
 import { crearEmpresaConPermisos } from "@/lib/test-utils/empresa-con-permiso";
@@ -19,6 +19,7 @@ import {
   participacion,
   promedioDiario,
   resumirUtilidadMes,
+  SUFIJO_CUENTA_FALABELLA,
   textoVariacion,
   tramosBogota,
   variacion,
@@ -517,5 +518,40 @@ describe("leerTableroPorCuenta y leerPublicidadMes (#143)", () => {
     await expect(leerTableroPorCuenta(sinFinanzas.empresaId, sinFinanzas.usuarioId, AHORA)).rejects.toBeInstanceOf(SinPermisoError);
     await expect(leerPublicidadMes(sinFinanzas.empresaId, sinFinanzas.usuarioId, AHORA)).rejects.toBeInstanceOf(SinPermisoError);
     await expect(leerPublicidadMes(a.empresaId, b.usuarioId, AHORA)).rejects.toBeInstanceOf(SinPermisoError);
+  });
+
+  // Bug 2-dic: las cuentas de Falabella no salían en «Ventas por cuenta».
+  it("incluye las cuentas de Falabella con su sufijo, sin canceladas ni fuera del tramo; B no las ve", async () => {
+    const e = await crearEmpresaConPermisos("Inicio por cuenta Falabella", SOLO_CONSULTAR);
+    const b = await crearEmpresaConPermisos("Inicio por cuenta Falabella — B", SOLO_CONSULTAR);
+    const ml = await cuentaConNombre(e.empresaId, "AMAREL");
+    await crearVentas(e.empresaId, ml, [{ fecha: "2026-10-10T15:00:00Z", valor: "50000.00" }]);
+    const fala = await dbComoEmpresa(e.empresaId, async (tx) => {
+      const [c] = await tx
+        .insert(cuentasFalabella)
+        .values({
+          empresaId: e.empresaId,
+          userId: `fala-${randomUUID()}@ejemplo.com`,
+          apiKeyCifrada: { version: 1, iv: "x", authTag: "y", datos: "z" },
+          sellerId: "AMAREL_FAL",
+          nickname: "AMAREL",
+        })
+        .returning({ id: cuentasFalabella.id });
+      const base = { empresaId: e.empresaId, cuentaFalabellaId: c.id, moneda: "COP", items: [] };
+      await tx.insert(pedidosFalabella).values([
+        { ...base, pedidoIdExterno: `f-${randomUUID()}`, fecha: new Date("2026-10-05T15:00:00Z"), total: "80000.00", estado: "delivered" },
+        { ...base, pedidoIdExterno: `f-${randomUUID()}`, fecha: new Date("2026-10-06T15:00:00Z"), total: "40000.00", estado: "pending" },
+        { ...base, pedidoIdExterno: `f-${randomUUID()}`, fecha: new Date("2026-10-07T15:00:00Z"), total: "99000.00", estado: "canceled" }, // no cuenta
+        { ...base, pedidoIdExterno: `f-${randomUUID()}`, fecha: new Date("2026-09-30T15:00:00Z"), total: "77000.00", estado: "delivered" }, // mes anterior
+      ]);
+      return c.id;
+    });
+
+    const filas = await leerTableroPorCuenta(e.empresaId, e.usuarioId, AHORA, { totalPorMoneda: null, porCuenta: [] });
+    expect(filas).toEqual([
+      { cuentaMlId: fala, nickname: `AMAREL${SUFIJO_CUENTA_FALABELLA}`, ventas: 2, recaudoPorMoneda: [{ moneda: "COP", monto: "120000.00" }], publicidad: null },
+      { cuentaMlId: ml, nickname: "AMAREL", ventas: 1, recaudoPorMoneda: [{ moneda: "COP", monto: "50000.00" }], publicidad: null },
+    ]);
+    expect(await leerTableroPorCuenta(b.empresaId, b.usuarioId, AHORA, { totalPorMoneda: null, porCuenta: [] })).toEqual([]);
   });
 });
