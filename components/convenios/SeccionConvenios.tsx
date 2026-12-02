@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { listarBodegasPublicas, listarConvenios } from "@/lib/convenios/bodegas";
 import { listarDespachosConvenioComoDuena } from "@/lib/convenios/despachos";
+import { stockEnBodegasConConvenio } from "@/lib/convenios/stock";
+import { TablaStockConvenio } from "@/components/convenios/TablaStockConvenio";
 import { listarTerceros } from "@/lib/terceros";
 import { ETIQUETA_ESTADO_CONVENIO, transicionesPermitidas, type EstadoConvenio } from "@/lib/convenios/reglas";
 import { decidirConvenioAction, solicitarConvenioAction } from "@/app/panel/configuracion/actions";
@@ -21,13 +23,15 @@ function textoModo(c: { modo: string; terceroNombre: string | null }): string {
 // Sección «Convenios» al final de Configuración → Bodegas (pedido de Mateo,
 // 28-nov). Como dueña: solicitudes de otros vendedores y vendedores con
 // convenio. Como vendedora: bodegas públicas disponibles, con sus productos.
-export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId: string; puedeDecidir: boolean }) {
-  const [convenios, publicas, despachos, terceros] = await Promise.all([
+export async function SeccionConvenios({ empresaId, usuarioId, puedeDecidir }: { empresaId: string; usuarioId: string; puedeDecidir: boolean }) {
+  const [convenios, publicas, despachos, terceros, stockConvenio] = await Promise.all([
     listarConvenios(empresaId),
     listarBodegasPublicas(empresaId),
     listarDespachosConvenioComoDuena(empresaId, {}, 500),
     listarTerceros(empresaId),
+    stockEnBodegasConConvenio(usuarioId, empresaId),
   ]);
+  const hayConvenioBodega = convenios.comoVendedora.some((c) => c.estado === "activo" && c.modo === "bodega");
   // Solo los terceros activos de tipo proveedor de producto de la maestra.
   const proveedores = terceros.filter((t) => t.tipo === "proveedor_producto");
   const conteoDespachos = new Map<string, number>();
@@ -84,6 +88,21 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
                 ))}
             </form>
           ))
+        )}
+      </Tarjeta>
+
+      <div style={{ height: 16 }} />
+      <Tarjeta>
+        <h3>Stock en bodegas con convenio</h3>
+        {!hayConvenioBodega ? (
+          <EstadoVacio>Cuando tengas un convenio de bodega aprobado, aquí verás el stock de tus SKU.</EstadoVacio>
+        ) : stockConvenio.length === 0 ? (
+          <EstadoVacio>Ninguno de tus SKU está en las bodegas con convenio. Revisa que el código de tu maestra sea igual al de la dueña.</EstadoVacio>
+        ) : (
+          <>
+            <p className={styles.detalle}>Solo lectura: unidades disponibles hoy de tus SKU. «Mi costo» es el de tu maestra, no el de la dueña.</p>
+            <TablaStockConvenio filas={stockConvenio} />
+          </>
         )}
       </Tarjeta>
 
