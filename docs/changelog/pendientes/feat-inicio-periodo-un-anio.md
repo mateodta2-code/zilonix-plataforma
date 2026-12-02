@@ -1,7 +1,0 @@
-- Filtros de fechas a 1 año (366 días), pedido del 2-dic:
-  - **Inicio** → «Período elegido»: antes 31 días. El texto de ayuda dice «Hasta 1 año (366 días)». Si Falabella pasa el tope de órdenes por consulta, sale la nota de que su utilidad entra incompleta (ya existía).
-  - **Pedidos** → rango personalizado Desde/Hasta: antes 31 días (la lista pagina de a 50).
-  - **Optimización → Bitácora**: antes últimos 90 días, ahora el último año (guía actualizada).
-  - Finanzas → Ventas y utilidad ya estaba en 366: `RANGO_MAXIMO_DIAS` pasa a 366 y `RANGO_MAXIMO_DIAS_FINANZAS` queda como alias.
-  - **No cambian** (límite de la API de Mercado Libre, no nuestro): Optimización lista/rendimiento/detalle (visitas: 150 días), Análisis (75 días por período, compara dos) y Publicidad (90 días).
-  - Sin migración.

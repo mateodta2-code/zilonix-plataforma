@@ -4,7 +4,7 @@ Registro de cada entrega a producción, con la versión y qué tarea del plan t�
 
 ## v0.5.7 — 2026-12-02
 
-Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Fuera de este release: el selector de empresa de #848 (Refs #842), que también toca `Constelacion.tsx`; aquí la Constelación queda con la firma de producción.
+Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862), cuentas de Falabella en «Ventas por cuenta» de Inicio (#858) y filtros de fechas hasta un año (#863). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Fuera de este release: el selector de empresa de #848 (Refs #842), que también toca `Constelacion.tsx`; aquí la Constelación queda con la firma de producción.
 
 ### feat-constelacion-tiendas-flotantes
 
@@ -23,6 +23,20 @@ Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 ti
 ### fix-constelacion-flotantes-grandes
 
 - **fix-constelacion-flotantes-grandes** — **Constelación: tiendas flotantes un poco más grandes que las burbujas de estado.** Radio 22 (antes 15; las burbujas son 17), iniciales en 12 px y borde de 2 px. La rejilla de huecos pasa de 38 a 52 px para que no se monten; siguen cabiendo 30 tiendas.
+
+### fix-inicio-ventas-por-cuenta-falabella
+
+- **fix-inicio-ventas-por-cuenta-falabella** — **Inicio: «Ventas por cuenta» incluye las cuentas de Falabella.** Antes solo leía cuentas de Mercado Libre, aunque «Número de ventas» ya sumaba Falabella. Ahora la tarjeta (en «Hoy» y en «Mes en curso / Período elegido») y las gráficas de participación y comparativo por cuenta suman las cuentas de Falabella, marcadas «(Falabella)», con la misma regla de venta del contador (`ventasFalabellaSql`), así la suma por cuenta cuadra con el total. Sin migración.
+
+### feat-inicio-periodo-un-anio
+
+- **feat-inicio-periodo-un-anio** — **Filtros de fechas hasta 1 año (366 días).**
+  - **Inicio** → «Período elegido»: antes 31 días. La ayuda dice «Hasta 1 año (366 días)».
+  - **Pedidos** → rango Desde/Hasta: antes 31 días (la lista pagina de a 50).
+  - **Optimización → Bitácora**: antes los últimos 90 días, ahora el último año (guía actualizada).
+  - `RANGO_MAXIMO_DIAS` pasa a 366 y `RANGO_MAXIMO_DIAS_FINANZAS` queda como alias (Finanzas → Ventas y utilidad ya estaba en 366).
+  - **No cambian** (límite de la API de Mercado Libre): Optimización lista/rendimiento/detalle (visitas, 150 días), Análisis (75 por período) y Publicidad (90).
+  - Sin migración.
 
 ## v0.5.6 — 2026-12-02
 
