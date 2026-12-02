@@ -102,4 +102,15 @@ describe("reserva de stock del convenio", () => {
     const [m] = await dbComoEmpresa(B, (tx) => tx.select().from(syncStockMl).where(eq(syncStockMl.skuId, skuB)));
     expect(m.pendienteDesdeTs).not.toBeNull();
   });
+
+  it("una marca nueva tras un backoff viejo queda lista de inmediato (sin esperar hasta 6 h)", async () => {
+    await dbComoEmpresa(B, (tx) =>
+      tx.update(syncStockMl).set({ pendienteDesdeTs: null, intentos: 9, proximoIntentoTs: new Date(Date.now() + 6 * 3_600_000) }).where(eq(syncStockMl.skuId, skuB))
+    );
+    await aplicarMovimientos(A, { claveIdempotencia: `rep2-${sufijo}`, origen: "manual", actor: { tipo: "persona", usuarioId: usuarioA }, lineas: [{ tipo: "entrada", bodegaId: bodegaA, skuId: skuA, cantidad: 1 }] });
+    const [m] = await dbComoEmpresa(B, (tx) => tx.select().from(syncStockMl).where(eq(syncStockMl.skuId, skuB)));
+    expect(m.pendienteDesdeTs).not.toBeNull();
+    expect(m.proximoIntentoTs).toBeNull();
+    expect(m.intentos).toBe(0);
+  });
 });

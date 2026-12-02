@@ -223,7 +223,12 @@ async function despuesDeMoverTx(tx: Tx, empresaId: string, skuIds: string[], pub
     .values(afectados.map((skuId) => ({ empresaId, skuId, pendienteDesdeTs: new Date() })))
     .onConflictDoUpdate({
       target: [syncStockMl.empresaId, syncStockMl.skuId],
-      set: { pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())` },
+      set: {
+        pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())`,
+        // Marca nueva (estaba limpia): no hereda un backoff viejo de hasta 6 h.
+        proximoIntentoTs: sql`case when ${syncStockMl.pendienteDesdeTs} is null then null else ${syncStockMl.proximoIntentoTs} end`,
+        intentos: sql`case when ${syncStockMl.pendienteDesdeTs} is null then 0 else ${syncStockMl.intentos} end`,
+      },
     });
 
   // Reposición automática (Refs #855): si esta empresa es dueña de una bodega

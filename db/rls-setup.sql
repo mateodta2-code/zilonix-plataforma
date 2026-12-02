@@ -2207,7 +2207,11 @@ BEGIN
   INSERT INTO sync_stock_ml (empresa_id, sku_id, pendiente_desde_ts)
   SELECT s.empresa_id, s.id, now() FROM skus s
   WHERE s.empresa_id = p_duena AND s.id = ANY (p_sku_ids)
-  ON CONFLICT (empresa_id, sku_id) DO UPDATE SET pendiente_desde_ts = coalesce(sync_stock_ml.pendiente_desde_ts, now());
+  ON CONFLICT (empresa_id, sku_id) DO UPDATE SET
+    pendiente_desde_ts = coalesce(sync_stock_ml.pendiente_desde_ts, now()),
+    -- Marca nueva (estaba limpia): no hereda un backoff viejo de hasta 6 h.
+    proximo_intento_ts = CASE WHEN sync_stock_ml.pendiente_desde_ts IS NULL THEN NULL ELSE sync_stock_ml.proximo_intento_ts END,
+    intentos = CASE WHEN sync_stock_ml.pendiente_desde_ts IS NULL THEN 0 ELSE sync_stock_ml.intentos END;
 
   INSERT INTO sync_stock_ml (empresa_id, sku_id, pendiente_desde_ts)
   SELECT DISTINCT vs.empresa_id, vs.id, now()
@@ -2216,7 +2220,11 @@ BEGIN
   JOIN skus vs ON vs.empresa_id = c.empresa_vendedora_id AND upper(vs.codigo) = upper(ds.codigo)
     AND NOT vs.es_kit AND vs.archivado_en IS NULL
   WHERE ds.empresa_id = p_duena AND ds.id = ANY (p_sku_ids)
-  ON CONFLICT (empresa_id, sku_id) DO UPDATE SET pendiente_desde_ts = coalesce(sync_stock_ml.pendiente_desde_ts, now());
+  ON CONFLICT (empresa_id, sku_id) DO UPDATE SET
+    pendiente_desde_ts = coalesce(sync_stock_ml.pendiente_desde_ts, now()),
+    -- Marca nueva (estaba limpia): no hereda un backoff viejo de hasta 6 h.
+    proximo_intento_ts = CASE WHEN sync_stock_ml.pendiente_desde_ts IS NULL THEN NULL ELSE sync_stock_ml.proximo_intento_ts END,
+    intentos = CASE WHEN sync_stock_ml.pendiente_desde_ts IS NULL THEN 0 ELSE sync_stock_ml.intentos END;
 END
 $fn$;
 REVOKE ALL ON FUNCTION _marcar_sync_stock_convenio(uuid, uuid[]) FROM PUBLIC;

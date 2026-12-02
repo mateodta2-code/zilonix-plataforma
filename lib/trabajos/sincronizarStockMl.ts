@@ -42,13 +42,9 @@ const LOTE_SKUS = 50;
 const ESPERA_REINTENTO_BASE_MS = 60_000;
 const ESPERA_REINTENTO_MAX_MS = 6 * 60 * 60_000;
 
-// Espera creciente entre reintentos (Refs #855): 1, 2, 4… minutos hasta 6 h.
-// El SKU sigue pendiente todo ese tiempo; solo se confirma (y se borra la
-// marca) cuando ML aceptó todas las publicaciones.
-export function esperaReintentoMs(intentos: number): number {
-  const n = Math.max(1, Math.floor(intentos));
-  return Math.min(ESPERA_REINTENTO_BASE_MS * 2 ** (n - 1), ESPERA_REINTENTO_MAX_MS);
-}
+// Espera creciente entre reintentos (Refs #855): 1, 2, 4… minutos hasta 6 h,
+// calculada en SQL al fallar (base * 2^intentos). El SKU sigue pendiente todo
+// ese tiempo; solo se borra la marca cuando ML aceptó todas las publicaciones.
 
 export type ResultadoSyncStock = {
   estado: "apagado" | "ok" | "cortado_por_limite";
