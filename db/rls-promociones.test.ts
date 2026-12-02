@@ -27,9 +27,9 @@ async function crearCuentaMl(empresaId: string, nickname: string) {
 // Rama feat-promociones — mismas 2 empresas de siempre, contra
 // Postgres real (RLS no se simula). Sin afirmarAislamiento() para
 // promociones_reglas/candidatos/acciones: app_user no tiene DELETE en
-// esas 3 tablas (igual que costos_sku) — el DELETE de B daría error de
-// permiso, no "0 filas", así que se prueba a mano (mismo criterio que
-// db/rls-costos-sku.test.ts). ia_conexiones SÍ tiene DELETE, así que
+// esas 3 tablas (igual que terceros) — el DELETE de B daría error de
+// permiso, no "0 filas", así que se prueba a mano. ia_conexiones SÍ
+// tiene DELETE, así que
 // esa usa la plantilla genérica.
 describe("promociones_reglas/candidatos/acciones + ia_conexiones (RLS, rama feat-promociones)", () => {
   it("promociones_reglas — empresa B no ve ni edita la fila de A; A sí la edita; DELETE falla para las dos", async () => {

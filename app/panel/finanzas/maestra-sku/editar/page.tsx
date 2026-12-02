@@ -12,6 +12,7 @@ import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import styles from "../../finanzas.module.css";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
+import { EliminarFilaMaestra } from "../EliminarMaestra";
 
 // Issue #128 — editar (o crear) una fila de la tabla maestra. ?sku=
 // solo sirve para buscar la fila de ESTA empresa; un SKU que no está
@@ -98,6 +99,11 @@ export default async function EditarMaestraPage({ searchParams }: { searchParams
           </div>
         </form>
       </Tarjeta>
+      {fila && (
+        <div className={styles.acciones}>
+          <EliminarFilaMaestra sku={fila.skuCodigo} volver={`/panel/finanzas/maestra-sku/editar?sku=${encodeURIComponent(fila.skuCodigo)}`} />
+        </div>
+      )}
       <BotonLink href="/panel/finanzas/maestra-sku" variante="fantasma" className={styles.volver}>
         Volver a la tabla maestra
       </BotonLink>
