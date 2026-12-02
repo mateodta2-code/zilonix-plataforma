@@ -5,13 +5,10 @@ import { useRouter } from "next/navigation";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { Boton } from "@/components/marco/Boton";
 import { Chip, type EstadoChip } from "@/components/marco/Chip";
-import { FotoConZoom } from "@/components/marco/FotoConZoom";
-import { urlFotoGrandeMl } from "@/lib/ml/imagen-ml";
-import { linkPublicacion } from "@/lib/ml/permalink";
 import type { EstadoPlazo } from "@/lib/ml/despachos";
 import { deshacerDespachadoAction, marcarDespachadoAction } from "./actions";
 import styles from "./page.module.css";
-import { SkuCopiable } from "@/components/marco/SkuCopiable";
+import { FilaItemDespacho, formatoFechaColombia } from "./PiezasTarjetaDespacho";
 
 export type ItemTarjetaDespachoProps = {
   itemIdExterno: string;
@@ -67,16 +64,6 @@ const ETIQUETA_ORIGEN_DESPACHO: Record<"marcado_en_seller" | "recogido_transport
   marcado_en_seller: "Marcado en Seller",
   recogido_transportadora: "Recogido por la transportadora",
 };
-
-function formatoFechaColombia(fecha: Date): string {
-  return fecha.toLocaleString("es-CO", { timeZone: "America/Bogota" });
-}
-
-function formatoPrecio(precio: string): string {
-  const numero = Number(precio);
-  if (!Number.isFinite(numero)) return precio;
-  return numero.toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
-}
 
 export function TarjetaDespachoCliente(props: TarjetaDespachoProps) {
   const router = useRouter();
@@ -170,38 +157,9 @@ export function TarjetaDespachoCliente(props: TarjetaDespachoProps) {
           </div>
 
           <div className={styles.filaItems}>
-            {props.items.map((item) => {
-              const href = linkPublicacion(item.itemIdExterno);
-              const stockAgotado = item.stockDisponible != null && item.stockDisponible <= 0;
-              return (
-                <div key={item.itemIdExterno} className={styles.filaItem}>
-                  {item.imagenUrl ? (
-                    <FotoConZoom src={item.imagenUrl} srcAmpliada={urlFotoGrandeMl(item.imagenUrl)} alt={item.titulo} claseMiniatura={styles.imagenItem} />
-                  ) : (
-                    <div className={styles.imagenItemVacia} aria-hidden="true" />
-                  )}
-                  <div className={styles.datosItem}>
-                    {href ? (
-                      <a href={href} target="_blank" rel="noopener noreferrer" className={styles.tituloItem}>
-                        {item.titulo}
-                      </a>
-                    ) : (
-                      <p className={styles.tituloItem}>{item.titulo}</p>
-                    )}
-                    <p className={styles.lineaDatos}>
-                      Cantidad: {item.cantidad} · SKU:{" "}
-                      {item.skuCodigo ? (
-                        <SkuCopiable sku={item.skuCodigo} />
-                      ) : (
-                        "—"
-                      )}{" "}
-                      · Vendido a: {formatoPrecio(item.precioUnitario)} ·{" "}
-                      <span className={stockAgotado ? styles.stockAgotado : undefined}>Stock: {item.stockDisponible ?? "—"}</span>
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
+            {props.items.map((item) => (
+              <FilaItemDespacho key={item.itemIdExterno} {...item} />
+            ))}
           </div>
 
           <p className={styles.lineaDatos}>

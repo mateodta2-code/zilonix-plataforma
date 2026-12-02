@@ -34,6 +34,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   -- Issue #422 (Bloque 1) — conector OAuth de Mercado Pago.
   cuentas_mp,
   pedidos, publicaciones, importaciones_ml, skus, kit_componentes, pedido_eventos, despachos_ml, productos_ml,
+  -- Issue #128 — variaciones de una publicación de ML con su SKU (se
+  -- reemplazan completas en cada lectura: por eso DELETE).
+  publicaciones_variaciones,
   seguimientos_ml, seguimiento_fotos, seguimiento_alertas,
   titulares, configuracion_finanzas, metas_mensuales,
   -- Inicio «En vivo» (29-nov) — meta de ventas del día.
@@ -395,6 +398,8 @@ ALTER TABLE pedidos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pedidos FORCE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE publicaciones FORCE ROW LEVEL SECURITY;
+ALTER TABLE publicaciones_variaciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE publicaciones_variaciones FORCE ROW LEVEL SECURITY;
 ALTER TABLE importaciones_ml ENABLE ROW LEVEL SECURITY;
 ALTER TABLE importaciones_ml FORCE ROW LEVEL SECURITY;
 ALTER TABLE skus ENABLE ROW LEVEL SECURITY;
@@ -803,6 +808,10 @@ CREATE POLICY aislamiento_importaciones_ml ON importaciones_ml
 
 DROP POLICY IF EXISTS aislamiento_skus ON skus;
 CREATE POLICY aislamiento_skus ON skus
+  USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
+
+DROP POLICY IF EXISTS aislamiento_publicaciones_variaciones ON publicaciones_variaciones;
+CREATE POLICY aislamiento_publicaciones_variaciones ON publicaciones_variaciones
   USING (empresa_id = current_setting('app.empresa_actual', true)::uuid);
 
 DROP POLICY IF EXISTS aislamiento_kit_componentes ON kit_componentes;
@@ -1873,7 +1882,9 @@ GRANT EXECUTE ON FUNCTION registrar_ingreso_empresa() TO app_user;
 --   · convenios_bodega: la dueña decide (UPDATE de estado); la vendedora
 --     solo lee. Nace por solicitar_convenio() (SECURITY DEFINER), nunca
 --     por INSERT directo: así nadie pide convenio sobre una bodega
---     privada ni a nombre de otra empresa.
+--     privada ni a nombre de otra empresa. El GRANT UPDATE NO incluye
+--     modo, tercero_id ni tercero_nombre (0075, Refs #830): solo los
+--     escribe solicitar_convenio(), y nadie los cambia después.
 --   · despachos_convenio: solo se crea si existe un convenio ACTIVO de esa
 --     empresa vendedora con esa bodega (el WITH CHECK lo comprueba). La
 --     dueña lo marca despachado (estado, guía, quién y cuándo) y nada más.
@@ -1953,13 +1964,28 @@ CREATE POLICY despacho_convenio_items_crear ON despacho_convenio_items FOR INSER
 -- desde una bodega PÚBLICA y activa de OTRA empresa. Si ya hubo una
 -- solicitud rechazada o revocada, se reabre como pendiente; si está
 -- pendiente, activa o pausada no se toca (devuelve esa misma fila).
-CREATE OR REPLACE FUNCTION solicitar_convenio(p_bodega_id uuid, p_usuario_id uuid)
+--
+-- Modo proveedor (Refs #830, migración 0075): con p_tercero_id el convenio
+-- nace en modo 'proveedor' enlazado a ese tercero. Se valida AQUÍ, no solo
+-- en la app: el tercero existe, está activo, es proveedor_producto y es de
+-- la empresa de la sesión (la FK compuesta lo vuelve a exigir). Al reabrir
+-- un rechazado o revocado se escriben el modo y el tercero pedidos, así un
+-- convenio de proveedor reabierto sigue siendo de proveedor. Modo, tercero
+-- y su nombre solo los escribe esta función: no están en el GRANT UPDATE,
+-- ni la vendedora ni la dueña los cambian después.
+-- Antes la firma era (uuid, uuid): se borra para que la de 3 argumentos
+-- (con default) no quede ambigua frente a la vieja.
+DROP FUNCTION IF EXISTS solicitar_convenio(uuid, uuid);
+CREATE OR REPLACE FUNCTION solicitar_convenio(p_bodega_id uuid, p_usuario_id uuid, p_tercero_id uuid DEFAULT NULL)
 RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
 AS $fn$
 DECLARE
   v_vendedora uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
   v_bodega bodegas%ROWTYPE;
+  v_modo text := CASE WHEN p_tercero_id IS NULL THEN 'bodega' ELSE 'proveedor' END;
+  v_tercero_nombre text;
+  v_existente convenios_bodega%ROWTYPE;
   v_id uuid;
 BEGIN
   IF v_vendedora IS NULL THEN
@@ -1969,15 +1995,35 @@ BEGIN
   IF NOT FOUND OR v_bodega.empresa_id = v_vendedora THEN
     RAISE EXCEPTION 'Esa bodega no está disponible para convenio';
   END IF;
-  INSERT INTO convenios_bodega (bodega_id, empresa_duena_id, empresa_vendedora_id, bodega_nombre, duena_nombre, vendedora_nombre, solicitado_por)
+  IF p_tercero_id IS NOT NULL THEN
+    SELECT nombre INTO v_tercero_nombre FROM terceros
+    WHERE id = p_tercero_id AND empresa_id = v_vendedora AND activo AND tipo = 'proveedor_producto';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Ese proveedor no es válido para el convenio';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM convenios_bodega
+      WHERE empresa_vendedora_id = v_vendedora AND tercero_id = p_tercero_id AND modo = 'proveedor'
+        AND estado IN ('pendiente', 'activo', 'pausado') AND bodega_id <> v_bodega.id
+    ) THEN
+      RAISE EXCEPTION 'Ese proveedor ya tiene un convenio vigente';
+    END IF;
+  END IF;
+  SELECT * INTO v_existente FROM convenios_bodega WHERE bodega_id = v_bodega.id AND empresa_vendedora_id = v_vendedora;
+  IF FOUND AND v_existente.estado IN ('pendiente', 'activo', 'pausado')
+     AND (v_existente.modo <> v_modo OR v_existente.tercero_id IS DISTINCT FROM p_tercero_id) THEN
+    RAISE EXCEPTION 'Ya tienes un convenio vigente con esa bodega en otro modo';
+  END IF;
+  INSERT INTO convenios_bodega (bodega_id, empresa_duena_id, empresa_vendedora_id, bodega_nombre, duena_nombre, vendedora_nombre, solicitado_por, modo, tercero_id, tercero_nombre)
   VALUES (
     v_bodega.id, v_bodega.empresa_id, v_vendedora, v_bodega.nombre,
     (SELECT nombre FROM empresas WHERE id = v_bodega.empresa_id),
     (SELECT nombre FROM empresas WHERE id = v_vendedora),
-    p_usuario_id
+    p_usuario_id, v_modo, p_tercero_id, v_tercero_nombre
   )
   ON CONFLICT (bodega_id, empresa_vendedora_id) DO UPDATE
     SET estado = 'pendiente', solicitado_por = EXCLUDED.solicitado_por, decidido_por = NULL, decidido_ts = NULL,
+        modo = EXCLUDED.modo, tercero_id = EXCLUDED.tercero_id, tercero_nombre = EXCLUDED.tercero_nombre,
         creado_ts = now(), actualizado_ts = now()
     WHERE convenios_bodega.estado IN ('rechazado', 'revocado')
   RETURNING id INTO v_id;
@@ -1987,8 +2033,8 @@ BEGIN
   RETURN v_id;
 END
 $fn$;
-REVOKE ALL ON FUNCTION solicitar_convenio(uuid, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION solicitar_convenio(uuid, uuid) TO app_user;
+REVOKE ALL ON FUNCTION solicitar_convenio(uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION solicitar_convenio(uuid, uuid, uuid) TO app_user;
 
 -- Catálogo de bodegas públicas de OTRAS empresas (nunca las propias).
 CREATE OR REPLACE FUNCTION bodegas_publicas()
@@ -2022,6 +2068,55 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION catalogo_bodega_publica(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION catalogo_bodega_publica(uuid) TO app_user;
+
+-- Stock de la bodega con convenio, visto por la VENDEDORA (1-dic, Refs #830).
+-- En modo 'bodega' el despacho descuenta stock de la dueña y, si no alcanza,
+-- la dueña ve «No alcanza el stock…»; la vendedora no tenía cómo ver ese
+-- saldo antes de vender. Solo convenios ACTIVOS en modo 'bodega' de la
+-- empresa de la sesión (en modo proveedor no se controla stock: nada).
+-- Solo SUS SKU: los códigos de su maestra (costos_sku, ya en upper(btrim))
+-- más los que ya mandó en despachos de ESE convenio, cruzados por
+-- upper(skus.codigo) de la dueña como hace el despacho. Así lo ve ANTES del
+-- primer envío. Si la dueña tiene el SKU pero no hay saldo en esa bodega,
+-- sale con 0. Sin kits (no se despachan por convenio) ni archivados.
+-- Devuelve solo bodega, dueña, SKU, nombre, disponible y foto: nunca costos,
+-- reservado, en tránsito, kardex, otras bodegas ni otros vendedores. NO
+-- afloja aislamiento_stock_bodega: la vendedora sigue sin leer stock_bodega
+-- de la dueña por SELECT directo.
+CREATE OR REPLACE FUNCTION stock_bodega_convenio()
+RETURNS TABLE (bodega_id uuid, bodega_nombre text, duena_nombre text, sku text, nombre text, disponible integer, foto_url text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  WITH conv AS (
+    SELECT c.id, c.bodega_id, c.empresa_duena_id, c.empresa_vendedora_id
+    FROM convenios_bodega c
+    WHERE c.empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+      AND c.estado = 'activo'
+      AND c.modo = 'bodega'
+  ),
+  codigos AS (
+    SELECT cv.id AS convenio_id, cs.sku_codigo AS codigo
+    FROM conv cv
+    JOIN costos_sku cs ON cs.empresa_id = cv.empresa_vendedora_id
+    UNION
+    SELECT cv.id, upper(btrim(i.sku))
+    FROM conv cv
+    JOIN despachos_convenio d ON d.convenio_id = cv.id AND d.empresa_vendedora_id = cv.empresa_vendedora_id
+    JOIN despacho_convenio_items i ON i.despacho_id = d.id AND i.empresa_vendedora_id = cv.empresa_vendedora_id
+  )
+  SELECT b.id, b.nombre, e.nombre, k.codigo, k.nombre, COALESCE(s.disponible, 0), k.foto_url
+  FROM conv cv
+  JOIN bodegas b ON b.id = cv.bodega_id AND b.empresa_id = cv.empresa_duena_id
+  JOIN empresas e ON e.id = cv.empresa_duena_id
+  JOIN codigos co ON co.convenio_id = cv.id
+  JOIN skus k ON k.empresa_id = cv.empresa_duena_id AND upper(k.codigo) = co.codigo
+    AND NOT k.es_kit AND k.archivado_en IS NULL
+  LEFT JOIN stock_bodega s ON s.empresa_id = cv.empresa_duena_id AND s.bodega_id = cv.bodega_id AND s.sku_id = k.id
+  ORDER BY b.nombre, k.nombre, k.codigo
+  LIMIT 2000
+$fn$;
+REVOKE ALL ON FUNCTION stock_bodega_convenio() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION stock_bodega_convenio() TO app_user;
 
 -- Notificaciones de venta nueva (28-nov). El envío corre dentro de los
 -- procesos de ventas (avisos de ML, importación de Falabella), sin sesión

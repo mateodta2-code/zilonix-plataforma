@@ -82,16 +82,16 @@ export default async function AlertasMaestraPage() {
       </section>
 
       <section className={styles.seccion}>
-        <h2 className={styles.tituloSeccion}>Publicaciones sin SKU ({alertas.publicacionesSinSku})</h2>
+        <h2 className={styles.tituloSeccion}>Publicaciones sin vincular ({alertas.publicacionesSinSku})</h2>
         {alertas.publicacionesSinSku > 0 ? (
           <p className={styles.ayuda}>
-            Sin SKU no se puede buscar su costo.{" "}
+            Su SKU de Mercado Libre no está en la maestra (o no tiene SKU): no se puede buscar su costo.{" "}
             <Link href="/panel/sku/sin-vincular" className={styles.enlace}>
-              Enlazarlas
+              Ver por qué
             </Link>
           </p>
         ) : (
-          <EstadoVacio>Todas las publicaciones tienen SKU.</EstadoVacio>
+          <EstadoVacio>Todas las publicaciones están vinculadas.</EstadoVacio>
         )}
       </section>
 

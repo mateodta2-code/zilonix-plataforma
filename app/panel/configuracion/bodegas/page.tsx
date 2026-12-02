@@ -116,7 +116,7 @@ export default async function ConfiguracionBodegasPage({ searchParams }: { searc
         })
       )}
 
-      <SeccionConvenios empresaId={activa.id} puedeDecidir={tienePermiso(permisos, "configuracion", "autorizar")} />
+      <SeccionConvenios empresaId={activa.id} usuarioId={usuario.id} puedeDecidir={tienePermiso(permisos, "configuracion", "autorizar")} />
     </>
   );
 }

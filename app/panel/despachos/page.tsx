@@ -43,7 +43,7 @@ import { EnviarABodega } from "./EnviarABodega";
 import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
-import { listarDespachosConvenioComoDuena, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
+import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
@@ -171,7 +171,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   const convenios = await listarConvenios(empresa.id);
   const conveniosActivos = convenios.comoVendedora.filter((c) => c.estado === "activo");
   const esDuenaDeConvenios = convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
-  const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuena(empresa.id) : [];
+  const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
   const convenioPorPedido =
     conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
       ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
@@ -219,21 +219,42 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
         despachosConvenioDuena.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
         ) : (
-          despachosConvenioDuena.map((d) => (
-            <DespachoConvenioFila
-              key={d.id}
-              puedeModificar={puedeModificar}
-              d={{
-                id: d.id,
-                vendedora: d.vendedoraNombre,
-                numeroPedido: d.numeroPedido,
-                estado: d.estado,
-                guia: d.guia,
-                creado: formatoFechaColombia(d.creadoTs),
-                lineas: d.lineas.map((l) => ({ sku: l.sku, titulo: l.titulo, cantidad: l.cantidad, precio: l.precioUnitario })),
-              }}
-            />
-          ))
+          <div className={styles.listaAncha}>
+            {despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
+              // Logística: la del envío vivo de la vendedora; si no hay, la
+              // que se copió al enviar el pedido (despachos_convenio.tipo_envio).
+              const logistica = c?.logisticType ?? d.tipoEnvio;
+              return (
+                <DespachoConvenioFila
+                  key={d.id}
+                  puedeModificar={puedeModificar}
+                  d={{
+                    id: d.id,
+                    vendedora: d.vendedoraNombre,
+                    cuentaNickname: c?.cuentaNickname ?? null,
+                    numeroPedido: d.numeroPedido,
+                    comprador: null,
+                    fecha: c?.fechaPedido ?? d.creadoTs,
+                    estado: d.estado === "despachado" ? "despachado" : c?.status === "ready_to_ship" ? "listo" : "pendiente",
+                    etiquetaTipo: logistica ? (ETIQUETA_TIPO_TARJETA[logistica] ?? ETIQUETA_TIPO_TARJETA.otro) : null,
+                    esFlex: esFlex(logistica),
+                    chipPlazo: formatoPlazoChip(c?.slaExpectedDate ?? null),
+                    estadoPlazo: estadoPlazo(c?.slaExpectedDate ?? null, ahora),
+                    guia: d.guia,
+                    lineas: d.lineas.map((l) => ({
+                      clave: l.sku,
+                      itemIdExterno: c?.items.get(l.sku)?.itemIdExterno ?? null,
+                      titulo: l.titulo ?? l.sku,
+                      cantidad: l.cantidad,
+                      skuCodigo: l.sku,
+                      imagenUrl: c?.items.get(l.sku)?.imagenUrl ?? null,
+                      precioUnitario: l.precioUnitario,
+                    })),
+                  }}
+                />
+              );
+            })}
+          </div>
         )
       ) : pestañaFiltro === "impresion" ? (
         <ImpresionMasiva empresaId={empresa.id} />
@@ -342,7 +363,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                       <EnviarAConvenio
                         pedidoIdExterno={d.pedidoIdExterno}
                         puedeModificar={puedeModificar}
-                        convenios={conveniosActivos.map((c) => ({ id: c.id, etiqueta: `${c.bodegaNombre} (${c.duenaNombre})` }))}
+                        convenios={conveniosActivos.map((c) => ({ id: c.id, etiqueta: c.modo === "proveedor" ? `${c.terceroNombre ?? c.duenaNombre} · proveedor (${c.duenaNombre})` : `${c.bodegaNombre} (${c.duenaNombre})` }))}
                         estado={
                           convenioPorPedido.get(d.pedidoIdExterno)
                             ? {

@@ -1017,9 +1017,49 @@ export const publicaciones = pgTable(
     // momento de la venta, nunca va a leerlo en vivo desde acá.
     skuId: uuid("sku_id").references(() => skus.id, { onDelete: "set null" }),
     importadoTs: timestamp("importado_ts", { withTimezone: true }).notNull().defaultNow(),
+    // Issue #128 — SKU tal cual lo tiene la publicación en Mercado Libre
+    // (SELLER_SKU, si no seller_custom_field), normalizado. Un comercio de
+    // dropshipping (JCR) no tiene inventario propio: su publicación cuenta
+    // como vinculada si este SKU está en la maestra (costos_sku), sin
+    // tocar sku_id. Con variaciones de SKU distinto queda null (nunca se
+    // adivina uno); el detalle vive en publicaciones_variaciones.
+    skuMl: text("sku_ml"),
+    skuMlSincronizadoTs: timestamp("sku_ml_sincronizado_ts", { withTimezone: true }),
+    // Código corto del último fallo al leer el SKU (mp_401, mp_403,
+    // mp_429, mp_http, mp_red). Nunca el cuerpo de ML ni un token.
+    ultimoErrorSkuMl: text("ultimo_error_sku_ml"),
   },
   (t) => ({
     publicacionUnica: uniqueIndex("publicaciones_empresa_publicacion_externa_unica").on(t.empresaId, t.publicacionIdExterno),
+    skuMlNormalizado: check("publicaciones_sku_ml_normalizado", sql`${t.skuMl} IS NULL OR (${t.skuMl} = upper(btrim(${t.skuMl})) AND ${t.skuMl} <> '')`),
+    // Destino de la FK compuesta de publicaciones_variaciones: una
+    // variación de la empresa A nunca cuelga de una publicación de B.
+    empresaIdUnica: unique("publicaciones_empresa_id_unica").on(t.empresaId, t.id),
+  })
+);
+
+// Issue #128 — variaciones de una publicación de ML con su SKU. Se
+// reemplazan completas en cada lectura (lib/ml/sku-publicacion.ts). Con
+// variaciones, la publicación solo cuenta como vinculada si TODAS traen
+// SKU y cada uno está en la maestra (lib/ml/sku.ts).
+export const publicacionesVariaciones = pgTable(
+  "publicaciones_variaciones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    publicacionId: uuid("publicacion_id").notNull(),
+    variationIdExterno: text("variation_id_externo").notNull(),
+    sku: text("sku"),
+  },
+  (t) => ({
+    variacionUnica: unique("publicaciones_variaciones_publicacion_variacion_unica").on(t.publicacionId, t.variationIdExterno),
+    porPublicacion: index("publicaciones_variaciones_empresa_publicacion_idx").on(t.empresaId, t.publicacionId),
+    skuNormalizado: check("publicaciones_variaciones_sku_normalizado", sql`${t.sku} IS NULL OR (${t.sku} = upper(btrim(${t.sku})) AND ${t.sku} <> '')`),
+    publicacionDeLaEmpresa: foreignKey({
+      name: "publicaciones_variaciones_publicacion_misma_empresa_fk",
+      columns: [t.empresaId, t.publicacionId],
+      foreignColumns: [publicaciones.empresaId, publicaciones.id],
+    }).onDelete("cascade"),
   })
 );
 
@@ -3396,6 +3436,14 @@ export const pagosMpPorCobrar = pgTable(
 // y la vendedora solo la lee. Los nombres se guardan al pedirlo porque
 // ninguna empresa puede leer la fila de `empresas` de la otra. La solicitud
 // entra por solicitar_convenio() (SECURITY DEFINER), nunca por INSERT directo.
+//
+// Modo «proveedor» (Refs #830): el comercio (vendedora, p. ej. JCR) enlaza
+// el convenio con SU tercero proveedor_producto de la maestra (Infinity), y
+// la dueña despacha sin exigir ni descontar stock de su inventario. Las
+// líneas de esos despachos llevan el precio de venta, igual que en modo
+// bodega: el proveedor lo usa para controlar precios. El tercero SIEMPRE es de la vendedora: la FK
+// compuesta (empresa_vendedora_id, tercero_id) lo garantiza. Modo y tercero
+// solo los escribe solicitar_convenio(): no están en el GRANT UPDATE.
 export const conveniosBodega = pgTable(
   "convenios_bodega",
   {
@@ -3407,6 +3455,13 @@ export const conveniosBodega = pgTable(
     duenaNombre: text("duena_nombre").notNull(),
     vendedoraNombre: text("vendedora_nombre").notNull(),
     estado: text("estado").notNull().default("pendiente"),
+    // 'bodega' (como siempre: exige SKU y descuenta stock de la dueña) o
+    // 'proveedor' (no toca el inventario de la dueña). Default 'bodega':
+    // los convenios que ya existían no cambian.
+    modo: text("modo").notNull().default("bodega"),
+    terceroId: uuid("tercero_id"),
+    // Guardado al pedirlo: la dueña no puede leer los terceros del comercio.
+    terceroNombre: text("tercero_nombre"),
     solicitadoPor: uuid("solicitado_por").references(() => usuarios.id, { onDelete: "set null" }),
     decididoPor: uuid("decidido_por").references(() => usuarios.id, { onDelete: "set null" }),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
@@ -3419,6 +3474,22 @@ export const conveniosBodega = pgTable(
     porVendedora: index("convenios_bodega_vendedora_idx").on(t.empresaVendedoraId, t.estado),
     estadoValido: check("convenios_bodega_estado_valido", sql`${t.estado} in ('pendiente', 'activo', 'pausado', 'rechazado', 'revocado')`),
     distintasEmpresas: check("convenios_bodega_distintas_empresas", sql`${t.empresaDuenaId} <> ${t.empresaVendedoraId}`),
+    modoValido: check(
+      "convenios_bodega_modo_valido",
+      sql`(${t.modo} = 'bodega' and ${t.terceroId} is null) or (${t.modo} = 'proveedor' and ${t.terceroId} is not null)`
+    ),
+    // El tercero es de la maestra del COMERCIO, nunca de la dueña.
+    terceroDeLaVendedora: foreignKey({
+      name: "convenios_bodega_tercero_vendedora_fk",
+      columns: [t.empresaVendedoraId, t.terceroId],
+      foreignColumns: [terceros.empresaId, terceros.id],
+    }).onDelete("restrict"),
+    // Un solo convenio de proveedor vigente por (comercio, tercero): si no,
+    // no se sabría por cuál bodega mandar sus pedidos. Incluye «pausado»
+    // porque se puede reactivar.
+    proveedorVigenteUnico: uniqueIndex("convenios_bodega_proveedor_vigente_unico")
+      .on(t.empresaVendedoraId, t.terceroId)
+      .where(sql`${t.modo} = 'proveedor' and ${t.estado} in ('pendiente', 'activo', 'pausado')`),
   })
 );
 

@@ -262,7 +262,9 @@ export class CostoSkuNoEliminableError extends Error {
 export type UsosCostoSku = {
   // pedido_items con el código o con su alias de Falabella.
   ventas: boolean;
-  // publicaciones de ML enlazadas a un SKU del catálogo con este código.
+  // publicaciones de ML enlazadas a un SKU del catálogo con este código,
+  // o cuyo SKU en ML (sku_ml o el de una variación) es este (issue #128:
+  // con él cuentan como vinculadas y se costean).
   publicacionMl: boolean;
   // El código existe VIGENTE en el catálogo de Inventario (`skus`),
   // aunque no tenga publicación. Uno archivado (Refs #280) ya salió de
@@ -328,6 +330,21 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
     .innerJoin(skus, and(eq(skus.id, publicaciones.skuId), eq(skus.empresaId, publicaciones.empresaId)))
     .where(and(eq(publicaciones.empresaId, empresaId), enLista(skus.codigo, [sku])))
     .limit(1);
+  // Issue #128 — el SKU que la publicación tiene en ML (padre o variación),
+  // ya normalizado por CHECK. Incluye los combos: BASE protege a una
+  // publicación BASEX2/BASEX3 que se vincula y costea por esta fila.
+  const codigosEnMl = [sku, ...combos];
+  const enPublicacionesMl = (await tx.execute(sql`
+    select ${publicaciones.skuMl} as sku from ${publicaciones}
+    where ${publicaciones.empresaId} = ${empresaId} and ${inArray(publicaciones.skuMl, codigosEnMl)}
+    union
+    select pv.sku from publicaciones_variaciones pv
+    where pv.empresa_id = ${empresaId} and pv.sku in (${sql.join(
+      codigosEnMl.map((c) => sql`${c}`),
+      sql`, `
+    )})
+  `)) as unknown as { sku: string }[];
+  const codigosPublicadosMl = new Set(enPublicacionesMl.map((f) => f.sku));
   const enCatalogo = await tx
     .select({ id: skus.id })
     .from(skus)
@@ -349,11 +366,11 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
   const codigosVentaMl = new Set(ventasMl.map((v) => v.sku ?? ""));
   return {
     ventas: propios.some((c) => codigosVentaMl.has(c)),
-    publicacionMl: publicacionMl.length > 0,
+    publicacionMl: publicacionMl.length > 0 || codigosPublicadosMl.has(sku),
     catalogoInventario: enCatalogo.length > 0,
     publicacionFalabella: publicacionFala.length > 0,
     ventasFalabella: propios.some((c) => ventasFala.has(c)),
-    basesDeCombo: combos.filter((c) => filasCombo.some((f) => f.sku === c) || codigosVentaMl.has(c) || ventasFala.has(c)),
+    basesDeCombo: combos.filter((c) => filasCombo.some((f) => f.sku === c) || codigosVentaMl.has(c) || ventasFala.has(c) || codigosPublicadosMl.has(c)),
   };
 }
 

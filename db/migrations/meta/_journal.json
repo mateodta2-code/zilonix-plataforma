@@ -512,6 +512,27 @@
       "when": 1796153879248,
       "tag": "0072_magical_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796157886572,
+      "tag": "0073_sloppy_dreadnoughts",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796157891037,
+      "tag": "0074_abandoned_hellfire_club",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796162009865,
+      "tag": "0075_previous_genesis",
+      "breakpoints": true
     }
   ]
 }

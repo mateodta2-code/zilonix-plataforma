@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { listarBodegasPublicas, listarConvenios } from "@/lib/convenios/bodegas";
 import { listarDespachosConvenioComoDuena } from "@/lib/convenios/despachos";
+import { stockEnBodegasConConvenio } from "@/lib/convenios/stock";
+import { TablaStockConvenio } from "@/components/convenios/TablaStockConvenio";
+import { listarTerceros } from "@/lib/terceros";
 import { ETIQUETA_ESTADO_CONVENIO, transicionesPermitidas, type EstadoConvenio } from "@/lib/convenios/reglas";
 import { decidirConvenioAction, solicitarConvenioAction } from "@/app/panel/configuracion/actions";
 import { Boton } from "@/components/marco/Boton";
@@ -12,15 +15,25 @@ import styles from "@/app/panel/inventario/inventario.module.css";
 const COLOR_ESTADO: Record<EstadoConvenio, EstadoChip> = { pendiente: "advertencia", activo: "exito", pausado: "neutro", rechazado: "peligro", revocado: "peligro" };
 const ETIQUETA_ACCION: Record<string, string> = { activo: "Aprobar", rechazado: "Rechazar", pausado: "Pausar", revocado: "Revocar" };
 
+// Modo del convenio (Refs #830), para que la dueña sepa qué aprueba.
+function textoModo(c: { modo: string; terceroNombre: string | null }): string {
+  return c.modo === "proveedor" ? `como proveedor «${c.terceroNombre ?? "sin nombre"}» (sin descontar stock)` : "como bodega (descuenta stock)";
+}
+
 // Sección «Convenios» al final de Configuración → Bodegas (pedido de Mateo,
 // 28-nov). Como dueña: solicitudes de otros vendedores y vendedores con
 // convenio. Como vendedora: bodegas públicas disponibles, con sus productos.
-export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId: string; puedeDecidir: boolean }) {
-  const [convenios, publicas, despachos] = await Promise.all([
+export async function SeccionConvenios({ empresaId, usuarioId, puedeDecidir }: { empresaId: string; usuarioId: string; puedeDecidir: boolean }) {
+  const [convenios, publicas, despachos, terceros, stockConvenio] = await Promise.all([
     listarConvenios(empresaId),
     listarBodegasPublicas(empresaId),
     listarDespachosConvenioComoDuena(empresaId, {}, 500),
+    listarTerceros(empresaId),
+    stockEnBodegasConConvenio(usuarioId, empresaId),
   ]);
+  const hayConvenioBodega = convenios.comoVendedora.some((c) => c.estado === "activo" && c.modo === "bodega");
+  // Solo los terceros activos de tipo proveedor de producto de la maestra.
+  const proveedores = terceros.filter((t) => t.tipo === "proveedor_producto");
   const conteoDespachos = new Map<string, number>();
   for (const d of despachos) conteoDespachos.set(d.convenioId, (conteoDespachos.get(d.convenioId) ?? 0) + 1);
   const yaTiene = new Map(convenios.comoVendedora.map((c) => [c.bodegaId, c]));
@@ -41,7 +54,7 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
             <form key={c.id} action={decidirConvenioAction} className={styles.filaForm}>
               <input type="hidden" name="convenioId" value={c.id} />
               <p>
-                <strong>{c.vendedoraNombre}</strong> pide vender desde <strong>{c.bodegaNombre}</strong> · {c.creadoTs.toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}
+                <strong>{c.vendedoraNombre}</strong> pide vender desde <strong>{c.bodegaNombre}</strong> {textoModo(c)} · {c.creadoTs.toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}
               </p>
               {puedeDecidir &&
                 transicionesPermitidas("pendiente").map((e) => (
@@ -64,7 +77,7 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
             <form key={c.id} action={decidirConvenioAction} className={styles.filaForm}>
               <input type="hidden" name="convenioId" value={c.id} />
               <p>
-                <strong>{c.vendedoraNombre}</strong> · {c.bodegaNombre} <Chip estado={COLOR_ESTADO[c.estado as EstadoConvenio]}>{ETIQUETA_ESTADO_CONVENIO[c.estado as EstadoConvenio]}</Chip>
+                <strong>{c.vendedoraNombre}</strong> · {c.bodegaNombre} · {textoModo(c)} <Chip estado={COLOR_ESTADO[c.estado as EstadoConvenio]}>{ETIQUETA_ESTADO_CONVENIO[c.estado as EstadoConvenio]}</Chip>
                 <span className={styles.detalle}> · {conteoDespachos.get(c.id) ?? 0} despacho(s)</span>
               </p>
               {puedeDecidir &&
@@ -75,6 +88,21 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
                 ))}
             </form>
           ))
+        )}
+      </Tarjeta>
+
+      <div style={{ height: 16 }} />
+      <Tarjeta>
+        <h3>Stock en bodegas con convenio</h3>
+        {!hayConvenioBodega ? (
+          <EstadoVacio>Cuando tengas un convenio de bodega aprobado, aquí verás el stock de tus SKU.</EstadoVacio>
+        ) : stockConvenio.length === 0 ? (
+          <EstadoVacio>Ninguno de tus SKU está en las bodegas con convenio. Revisa que el código de tu maestra sea igual al de la dueña.</EstadoVacio>
+        ) : (
+          <>
+            <p className={styles.detalle}>Solo lectura: unidades disponibles hoy de tus SKU. «Mi costo» es el de tu maestra, no el de la dueña.</p>
+            <TablaStockConvenio filas={stockConvenio} />
+          </>
         )}
       </Tarjeta>
 
@@ -93,8 +121,24 @@ export async function SeccionConvenios({ empresaId, puedeDecidir }: { empresaId:
                 <p>
                   <strong>{b.nombre}</strong> · de {b.duenaNombre} · {b.ciudad ?? "Sin ciudad"} · {b.productos} producto(s) con stock{" "}
                   {c && <Chip estado={COLOR_ESTADO[c.estado as EstadoConvenio]}>{ETIQUETA_ESTADO_CONVENIO[c.estado as EstadoConvenio]}</Chip>}
+                  {c && <span className={styles.detalle}> · {textoModo(c)}</span>}
                 </p>
                 <Link href={`/panel/configuracion/convenios/${b.bodegaId}`}>Ver productos</Link>
+                {puedePedir && (
+                  <select name="terceroId" className="zx-control" aria-label="Tipo de convenio" defaultValue={c?.modo === "proveedor" ? (c.terceroId ?? "") : ""}>
+                    <option value="">Bodega: despacha de su stock</option>
+                    {proveedores.length > 0 && (
+                      <optgroup label="Proveedor: no descuenta su stock">
+                        {proveedores.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            Proveedor · {t.nombre}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                )}
+                {puedePedir && <span className={styles.detalle}> · En los dos modos se ve el precio de venta.</span>}
                 {puedePedir && <Boton type="submit">{c ? "Volver a pedir convenio" : "Pedir convenio"}</Boton>}
               </form>
             );
