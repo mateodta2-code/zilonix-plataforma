@@ -134,8 +134,8 @@ describe("Inicio (#143; Hoy · Meta · Período, 13-nov)", () => {
     expect(lecturas().indicadores).toHaveBeenCalledTimes(3);
     expect(lecturas().tablero).not.toHaveBeenCalled();
 
-    const malo = await pintarInicio(e, CON_FINANZAS, { desde: "2026-09-01", hasta: "2026-10-30" });
-    expect(malo).toContain("como máximo 31 días");
+    const malo = await pintarInicio(e, CON_FINANZAS, { desde: "2025-09-01", hasta: "2026-10-30" });
+    expect(malo).toContain("como máximo 366 días");
     expect(malo).toContain("Se muestra el mes en curso.");
     expect(malo).toContain("Mes en curso");
   });

@@ -46,14 +46,40 @@ export type DatosConstelacion = {
   totalMovimientos: number;
   totales: Conteos;
   cuentas: NodoCuenta[];
-  // Cuentas conectadas que no se dibujan (pasan de MAX_CUENTAS_CONSTELACION).
+  // Cuentas conectadas que no se dibujan (pasan de MAX_TIENDAS_CONSTELACION).
   cuentasFuera: number;
   movimientos: Movimiento[];
 };
 
-// Más de 4 cuentas no caben sin que las órbitas choquen: se dibujan las 4
-// con más movimiento y la pantalla avisa cuántas quedaron fuera.
+// Las 4 tiendas que más venden hoy son hexágonos grandes con sus 6
+// burbujas (más de 4 no caben sin que las órbitas choquen). Las demás
+// (2-dic-2026, pedido del usuario para vendedores con 15-20 tiendas) flotan
+// alrededor en pequeño; al tocar una pasa a grande en el lugar de la 4.ª y
+// al tocarla otra vez todo vuelve al orden normal.
 export const MAX_CUENTAS_CONSTELACION = 4;
+// Tiendas que se dibujan en total (grandes + flotantes) sin montarse. Las
+// que pasen de aquí (las que menos venden) solo suman en las tarjetas.
+export const MAX_TIENDAS_CONSTELACION = 30;
+
+// Qué tiendas van grandes y cuáles flotan. `cuentas` llega ordenada (las
+// que más venden primero). La elegida (una flotante que se tocó) cambia de
+// lugar con la 4.ª grande: esa pasa a flotar en el sitio que dejó la
+// elegida, así las demás no se mueven.
+export function repartirTiendas(
+  cuentas: NodoCuenta[],
+  elegida: string | null
+): { grandes: NodoCuenta[]; flotantes: NodoCuenta[]; elegida: string | null } {
+  const grandes = cuentas.slice(0, MAX_CUENTAS_CONSTELACION);
+  const flotantes = cuentas.slice(MAX_CUENTAS_CONSTELACION);
+  const i = elegida ? flotantes.findIndex((c) => c.id === elegida) : -1;
+  if (i < 0) return { grandes, flotantes, elegida: null };
+  const cuarta = grandes[grandes.length - 1];
+  return {
+    grandes: [...grandes.slice(0, -1), flotantes[i]],
+    flotantes: flotantes.map((c, k) => (k === i ? cuarta : c)),
+    elegida: flotantes[i].id,
+  };
+}
 
 // Substatus de ML (lib/ml/despachos.ts, tabla oficial /shipment_statuses).
 const SUBESTADOS_POR_PREPARAR = new Set(["", "ready_to_print", "invoice_pending"]);

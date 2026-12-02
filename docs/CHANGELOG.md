@@ -2,6 +2,42 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.9 — 2026-12-02
+
+Solo lo de Santiago: Constelación de «En vivo» para empresas con más de 4 tiendas (#852, #854, #857, #862), cuentas de Falabella en «Ventas por cuenta» de Inicio (#858) y filtros de fechas hasta un año (#863). Las 4 que más venden hoy van grandes y el resto flota alrededor en pequeño; al tocar una pasa a grande. #852 (modo agrupado) es un paso intermedio que #854 reemplaza; va para que el código quede igual que en main. Sin migraciones. Como 0.5.8 ya trajo el selector de empresa (#848) y la utilidad con Falabella (#816), `components/en-vivo/Constelacion.tsx` y `lib/finanzas/tablero.ts` quedan iguales a main.
+
+### feat-constelacion-tiendas-flotantes
+
+- **feat-constelacion-tiendas-flotantes** — **Constelación para vendedores con más de 4 tiendas: 4 grandes y el resto flotando.** Reemplaza el modo agrupado de #852 (un anillo de puntos y un hexágono por marketplace), que no gustó; ese modo nunca llegó a producción.
+  - **Grandes:** las 4 tiendas que más venden hoy, con sus 6 burbujas, igual que siempre. El servidor ahora ordena por ventas de hoy (antes por movimientos) y, a igualdad, por movimientos y nombre.
+  - **Flotantes:** las demás, hasta 30 en total (`MAX_TIENDAS_CONSTELACION`), en hexágonos pequeños con sus iniciales, azul ML o verde Falabella, que flotan suave en los huecos libres alrededor. Los huecos se calculan sobre una rejilla, quitando lo que cae encima de un hexágono, una burbuja, un texto, una línea o ZIX, y se reparten por ángulo. Al pasar el mouse se ven el nombre, las ventas y los movimientos de hoy.
+  - **Tocar para ver en grande:** al tocar una flotante, cambia de lugar con la 4.ª grande, que pasa a flotar en el sitio que dejó; las demás no se mueven. La elegida lleva borde punteado. Si se toca otra vez, vuelve el orden normal. También funciona con teclado (Enter o espacio).
+  - **Animación:** si una flotante vende, ZIX lanza el destello hasta ella y se enciende unos segundos. Sus otros cambios solo la encienden.
+  - **De 1 a 4 tiendas no cambia nada.** Sin migración. Guía de Inicio actualizada.
+  - **Pruebas** (`lib/en-vivo/constelacion.test.ts`): reparto y cambio de lugar, que nada se monte con 5, 15, 20 y 30 tiendas, que rodeen el dibujo y el trayecto del destello.
+
+### fix-constelacion-flotantes-separadas
+
+- **fix-constelacion-flotantes-separadas** — **Constelación: las tiendas flotantes ya no quedan pegadas a las burbujas de las grandes.** En staging una flotante («JU») quedó al lado de «En camino» y parecía una burbuja más. Ahora ninguna flotante cae dentro de la órbita de una tienda grande (`ORBITA_LIBRE`: órbita + burbuja + 30 px de aire). Siguen cabiendo 30 tiendas. La prueba de que nada se monta exige ahora esa distancia.
+
+### fix-constelacion-flotantes-grandes
+
+- **fix-constelacion-flotantes-grandes** — **Constelación: tiendas flotantes un poco más grandes que las burbujas de estado.** Radio 22 (antes 15; las burbujas son 17), iniciales en 12 px y borde de 2 px. La rejilla de huecos pasa de 38 a 52 px para que no se monten; siguen cabiendo 30 tiendas.
+
+### fix-inicio-ventas-por-cuenta-falabella
+
+- **fix-inicio-ventas-por-cuenta-falabella** — **Inicio: «Ventas por cuenta» incluye las cuentas de Falabella.** Antes solo leía cuentas de Mercado Libre, aunque «Número de ventas» ya sumaba Falabella. Ahora la tarjeta (en «Hoy» y en «Mes en curso / Período elegido») y las gráficas de participación y comparativo por cuenta suman las cuentas de Falabella, marcadas «(Falabella)», con la misma regla de venta del contador (`ventasFalabellaSql`), así la suma por cuenta cuadra con el total. Sin migración.
+
+### feat-inicio-periodo-un-anio
+
+- **feat-inicio-periodo-un-anio** — **Filtros de fechas hasta 1 año (366 días).**
+  - **Inicio** → «Período elegido»: antes 31 días. La ayuda dice «Hasta 1 año (366 días)».
+  - **Pedidos** → rango Desde/Hasta: antes 31 días (la lista pagina de a 50).
+  - **Optimización → Bitácora**: antes los últimos 90 días, ahora el último año (guía actualizada).
+  - `RANGO_MAXIMO_DIAS` pasa a 366 y `RANGO_MAXIMO_DIAS_FINANZAS` queda como alias (Finanzas → Ventas y utilidad ya estaba en 366).
+  - **No cambian** (límite de la API de Mercado Libre): Optimización lista/rendimiento/detalle (visitas, 150 días), Análisis (75 por período) y Publicidad (90).
+  - Sin migración.
+
 ## v0.5.8 — 2026-12-02
 
 Solo lo de Mateo: avisos de ML y sincronización de Falabella también contra producción (#806), respaldo automático de ventas de ML (#815), utilidad y margen de Inicio con Falabella (#816), el resto de la foto del producto en Pedidos y Despachos (#817; sus piezas para #838 y #841 ya entraron en 0.5.6), selector de empresa (#848; `lib/inventario/sesion.ts` ya había entrado en 0.5.7), despacho automático al convenio (#853), reserva de stock del convenio y sync a ML con reintentos (#856, **migración 0077** y `db/rls-setup.sql`), un solo panel de personas, invitaciones y roles (#861) y el envío de stock cada 5 min (#865; el workflow solo apunta a staging, el cron de producción sigue apagado). `lib/ml/ventas-finanzas.ts` y los archivos con choque de #817 quedan iguales a main (lo que los tocó después, #823, #825 y #838, ya estaba en producción).

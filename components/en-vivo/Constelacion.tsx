@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { leerConstelacionAction } from "@/app/panel/en-vivo/actions";
 import { SEGUNDOS_REFRESCO } from "@/lib/en-vivo/calculo";
 import {
@@ -11,6 +11,7 @@ import {
   ETIQUETA_ESTADO,
   ETIQUETA_MOVIMIENTO,
   NOMBRE_MARKETPLACE,
+  repartirTiendas,
   type DatosConstelacion,
   type EstadoConstelacion,
   type NodoCuenta,
@@ -61,8 +62,8 @@ type Particula = { id: string; desde: Punto; hasta: Punto; estado: EstadoConstel
 // Se espera a que ZIX despegue en su salto (cuadro ~18 de la celebración,
 // 0,35 s) para que parezca que la lanza.
 const RETRASO_LANZAMIENTO_S = 0.4;
-function pechoZix(nucleo: Punto, cuentas: number): Punto {
-  return { x: nucleo.x, y: nucleo.y + PIES_ZIX - altoZix(cuentas) * 0.55 };
+function pechoZix(nucleo: Punto, alto: number): Punto {
+  return { x: nucleo.x, y: nucleo.y + PIES_ZIX - alto * 0.55 };
 }
 
 // Dónde va el núcleo y cada cuenta. Con una sola cuenta, núcleo a la
@@ -101,6 +102,99 @@ export function posicionNombre(nodo: Punto, nucleo: Punto): Punto {
   if (Math.abs(ux) >= Math.abs(uy)) return { x: nodo.x, y: nodo.y + RADIO_NODO + 17 };
   // Cuenta arriba (núcleo abajo): debajo; cuenta abajo: encima.
   return uy > 0 ? { x: nodo.x, y: nodo.y + RADIO_NODO + 22 } : { x: nodo.x, y: nodo.y - RADIO_NODO - 14 };
+}
+
+// ── Tiendas flotantes (más de 4, 2-dic-2026, pedido del usuario) ──
+// Las 4 que más venden van grandes, como siempre; las demás flotan en
+// pequeño en los huecos libres alrededor. Los huecos se calculan una vez
+// sobre la disposición de 4: una rejilla de la que se quitan los puntos que
+// caen encima de un hexágono, una burbuja, su texto, un nombre, una línea
+// o ZIX. Luego se reparten parejo por ángulo, así rodean todo el dibujo.
+// Un poco más grandes que las burbujas de estado (17), pedido del usuario.
+export const RADIO_FLOTANTE = 22;
+// Radio alrededor de cada tienda grande donde no puede caer una flotante:
+// su órbita de burbujas, la burbuja y su etiqueta, y aire de sobra.
+export const ORBITA_LIBRE = RADIO_ORBITA + RADIO_BURBUJA + 30;
+const PASO_REJILLA = 52;
+const MARGEN = 6;
+
+function distanciaASegmento(p: Punto, a: Punto, b: Punto): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+let huecosCalculados: Punto[] | null = null;
+export function huecosFlotantes(): Punto[] {
+  if (huecosCalculados) return huecosCalculados;
+  const { nucleo, nodos } = disposicion(4);
+  const r = RADIO_FLOTANTE + MARGEN;
+  const libre = (p: Punto) => {
+    // ZIX, su plataforma y «N movimientos hoy».
+    if (Math.abs(p.x - nucleo.x) < 95 + r && p.y > nucleo.y - 125 - r && p.y < nucleo.y + 108 + r) return false;
+    for (const nodo of nodos) {
+      // Nada dentro de la órbita de una tienda grande (sus burbujas y
+      // textos): una flotante pegada a «En camino» se confundía con una
+      // burbuja más (captura del usuario en staging, 2-dic-2026).
+      if (Math.hypot(p.x - nodo.x, p.y - nodo.y) < ORBITA_LIBRE + r) return false;
+      if (distanciaASegmento(p, nucleo, nodo) < r) return false;
+      const nombre = posicionNombre(nodo, nucleo);
+      if (Math.abs(p.x - nombre.x) < 85 + r && Math.abs(p.y - nombre.y + 4) < 8 + r) return false;
+      for (const b of posicionesBurbujas(nodo, nucleo)) {
+        if (Math.hypot(p.x - b.x, p.y - b.y) < RADIO_BURBUJA + r) return false;
+        if (distanciaASegmento(p, nodo, b) < r - 4) return false;
+        if (Math.abs(p.x - b.x) < 32 + r && Math.abs(p.y - (b.y + RADIO_BURBUJA + 9)) < 6 + r) return false;
+      }
+    }
+    return true;
+  };
+  const libres: Punto[] = [];
+  for (let fila = 0, y = 28; y <= ALTO - 28; fila++, y += PASO_REJILLA * 0.87)
+    for (let x = 28 + (fila % 2) * (PASO_REJILLA / 2); x <= ANCHO - 28; x += PASO_REJILLA) {
+      const p = { x: Math.round(x), y: Math.round(y) };
+      if (libre(p)) libres.push(p);
+    }
+  // Por ángulo alrededor del centro: al tomar uno de cada N, quedan repartidos.
+  huecosCalculados = libres.sort((a, b) => Math.atan2(a.y - CENTRO.y, a.x - CENTRO.x) - Math.atan2(b.y - CENTRO.y, b.x - CENTRO.x));
+  return huecosCalculados;
+}
+
+export function lugaresFlotantes(cantidad: number): Punto[] {
+  const huecos = huecosFlotantes();
+  const k = Math.min(cantidad, huecos.length);
+  return Array.from({ length: k }, (_, i) => huecos[Math.floor((i * huecos.length) / k)]);
+}
+
+export type NodoDibujo = { nodo: NodoCuenta; centro: Punto; burbujas: Punto[]; nombre: Punto };
+export type TiendaFlotante = { cuenta: NodoCuenta; centro: Punto };
+export type Geometria = { nucleo: Punto; altoZix: number; nodos: NodoDibujo[]; flotantes: TiendaFlotante[]; elegida: string | null };
+
+// Todo lo que se dibuja: hasta 4 grandes y, si hay más, las flotantes.
+export function geometriaConstelacion(cuentas: NodoCuenta[], elegida: string | null = null): Geometria {
+  const reparto = repartirTiendas(cuentas, elegida);
+  const { nucleo, nodos } = disposicion(reparto.grandes.length);
+  const lugares = lugaresFlotantes(reparto.flotantes.length);
+  return {
+    nucleo,
+    altoZix: altoZix(reparto.grandes.length),
+    nodos: reparto.grandes.map((nodo, i) => ({ nodo, centro: nodos[i], burbujas: posicionesBurbujas(nodos[i], nucleo), nombre: posicionNombre(nodos[i], nucleo) })),
+    flotantes: lugares.map((centro, i) => ({ cuenta: reparto.flotantes[i], centro })),
+    elegida: reparto.elegida,
+  };
+}
+
+// De dónde sale y a dónde llega la partícula de un estado que subió.
+// - Grande: del hexágono de la cuenta (la venta, del pecho de ZIX) a su burbuja.
+// - Flotante: solo la venta, de ZIX hasta la tienda (así se ve cuál vendió);
+//   lo demás solo la enciende.
+export function trayectoParticula(geo: Geometria, cuentaId: string, estado: EstadoConstelacion): { desde: Punto; hasta: Punto } | null {
+  const venta = estado === "ventas";
+  const pecho = pechoZix(geo.nucleo, geo.altoZix);
+  const n = geo.nodos.find((x) => x.nodo.id === cuentaId);
+  if (n) return { desde: venta ? pecho : n.centro, hasta: n.burbujas[ESTADOS_CONSTELACION.indexOf(estado)] };
+  const f = geo.flotantes.find((x) => x.cuenta.id === cuentaId);
+  return f && venta ? { desde: pecho, hasta: f.centro } : null;
 }
 
 function hexagono(c: Punto, r: number): string {
@@ -145,15 +239,15 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
   const movimientosVistos = useRef<Set<string> | null>(null);
   const contador = useRef(0);
   const ultimosDatos = useRef<DatosConstelacion | null>(null);
+  // Tiendas flotantes que se encienden porque algo suyo subió.
+  const [encendidas, setEncendidas] = useState<Set<string>>(new Set());
+  // Tienda flotante que se tocó para verla en grande (null = orden normal).
+  const [elegida, setElegida] = useState<string | null>(null);
+  const elegidaRef = useRef<string | null>(null);
+  elegidaRef.current = elegida;
 
-  const { nucleo, geometria } = useMemo(() => {
-    const cuentas = datos?.cuentas ?? [];
-    const { nucleo, nodos } = disposicion(cuentas.length);
-    return {
-      nucleo,
-      geometria: cuentas.map((cuenta, i) => ({ cuenta, centro: nodos[i], burbujas: posicionesBurbujas(nodos[i], nucleo), nombre: posicionNombre(nodos[i], nucleo) })),
-    };
-  }, [datos]);
+  const geo = useMemo(() => geometriaConstelacion(datos?.cuentas ?? [], elegida), [datos, elegida]);
+  const { nucleo } = geo;
 
   const celebrar = useCallback(() => {
     // Una venta durante otra celebración la vuelve a empezar desde el inicio.
@@ -172,24 +266,27 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
 
   const lanzar = useCallback(
     (subidas: { cuentaId: string; estado: EstadoConstelacion }[], cuentas: NodoCuenta[]) => {
-      const { nucleo, nodos } = disposicion(cuentas.length);
+      const g = geometriaConstelacion(cuentas, elegidaRef.current);
       const lista = subidas.slice(0, MAX_PARTICULAS).flatMap((s, i) => {
-        const indice = cuentas.findIndex((c) => c.id === s.cuentaId);
-        if (indice < 0) return [];
-        const hasta = posicionesBurbujas(nodos[indice], nucleo)[ESTADOS_CONSTELACION.indexOf(s.estado)];
+        const trayecto = trayectoParticula(g, s.cuentaId, s.estado);
+        if (!trayecto) return [];
         const venta = s.estado === "ventas";
         contador.current += 1;
         return [
           {
             id: `p-${contador.current}`,
-            desde: venta ? pechoZix(nucleo, cuentas.length) : nodos[indice],
-            hasta,
+            ...trayecto,
             estado: s.estado,
             retraso: i * SEPARACION_PARTICULAS_S + (venta ? RETRASO_LANZAMIENTO_S : 0),
             venta,
           },
         ];
       });
+      const flotantes = subidas.filter((s) => g.flotantes.some((f) => f.cuenta.id === s.cuentaId));
+      if (flotantes.length > 0) {
+        setEncendidas(new Set(flotantes.map((s) => s.cuentaId)));
+        window.setTimeout(() => setEncendidas(new Set()), 5000);
+      }
       if (lista.length === 0) return;
       setParticulas(lista);
       window.setTimeout(() => setParticulas([]), (MAX_PARTICULAS * SEPARACION_PARTICULAS_S + RETRASO_LANZAMIENTO_S + 3) * 1000);
@@ -272,7 +369,7 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                 <circle key={i} cx={e.x} cy={e.y} r={e.r} className={styles.estrella} style={{ opacity: e.o, animationDelay: `${(i % 9) * 0.6}s` }} />
               ))}
 
-              {geometria.map(({ cuenta, centro, burbujas }) => (
+              {geo.nodos.map(({ nodo: cuenta, centro, burbujas }) => (
                 <g key={`lineas-${cuenta.id}`}>
                   <line x1={nucleo.x} y1={nucleo.y} x2={centro.x} y2={centro.y} className={styles.enlaceCentro} />
                   {burbujas.map((b, i) => (
@@ -287,10 +384,10 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
               <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={74} ry={19} className={styles.plataformaAro} />
               <ellipse cx={nucleo.x} cy={nucleo.y + PIES_ZIX} rx={34} ry={7} className={`${styles.zixSombra} ${zixFeliz ? styles.zixSombraSalta : ""}`} />
               <foreignObject
-                x={nucleo.x - (altoZix(geometria.length) * ZIX_PROPORCION) / 2 - 20}
-                y={nucleo.y + PIES_ZIX - altoZix(geometria.length) - 40}
-                width={altoZix(geometria.length) * ZIX_PROPORCION + 40}
-                height={altoZix(geometria.length) + 44}
+                x={nucleo.x - (geo.altoZix * ZIX_PROPORCION) / 2 - 20}
+                y={nucleo.y + PIES_ZIX - geo.altoZix - 40}
+                width={geo.altoZix * ZIX_PROPORCION + 40}
+                height={geo.altoZix + 44}
                 className={styles.zixLienzo}
               >
                 <div className={styles.zixEscena}>
@@ -303,7 +400,7 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                 </div>
               </foreignObject>
               {zixFeliz && (
-                <text key={contador.current} x={nucleo.x} y={nucleo.y + PIES_ZIX - altoZix(geometria.length) - 12} className={styles.zixGlobo}>
+                <text key={contador.current} x={nucleo.x} y={nucleo.y + PIES_ZIX - geo.altoZix - 12} className={styles.zixGlobo}>
                   ¡Venta! 🎉
                 </text>
               )}
@@ -311,10 +408,45 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
 
-              {geometria.map(({ cuenta, centro, burbujas, nombre }) => (
-                <g key={cuenta.id}>
+              {/* Tiendas que no están entre las 4 que más venden: flotan en
+                  pequeño. Al tocar una, pasa a grande (cambia con la 4.ª). */}
+              {geo.flotantes.map(({ cuenta, centro }, i) => (
+                <g
+                  key={`flotante-${cuenta.id}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Ver ${cuenta.nombre} en grande`}
+                  onClick={() => setElegida(cuenta.id)}
+                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setElegida(cuenta.id))}
+                  className={`${styles.flotante} ${cuenta.marketplace === "falabella" ? styles.flotanteFalabella : ""} ${encendidas.has(cuenta.id) ? styles.flotanteEncendida : ""}`}
+                  style={{ animationDelay: `${-((i * 0.37) % 3)}s` }}
+                >
+                  <polygon points={hexagono(centro, RADIO_FLOTANTE)} />
+                  <text x={centro.x} y={centro.y + 4.5} className={styles.flotanteIniciales}>
+                    {iniciales(cuenta.nombre)}
+                  </text>
+                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy. Toca para verla en grande.`}</title>
+                </g>
+              ))}
+
+              {geo.nodos.map(({ nodo: cuenta, centro, burbujas, nombre }) => {
+                const esElegida = cuenta.id === geo.elegida;
+                return (
+                <g key={cuenta.id} className={styles.nodoGrupo}>
                   <circle cx={centro.x} cy={centro.y} r={RADIO_NODO + 10} className={styles.arcoGiratorio} />
-                  <polygon points={hexagono(centro, RADIO_NODO)} className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""}`} />
+                  <polygon
+                    points={hexagono(centro, RADIO_NODO)}
+                    className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""} ${esElegida ? styles.nodoElegido : ""}`}
+                    {...(esElegida
+                      ? {
+                          role: "button",
+                          tabIndex: 0,
+                          "aria-label": `Volver al orden normal`,
+                          onClick: () => setElegida(null),
+                          onKeyDown: (e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setElegida(null)),
+                        }
+                      : {})}
+                  />
                   <text x={centro.x} y={centro.y} className={styles.nodoIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
@@ -324,8 +456,9 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                   <text x={nombre.x} y={nombre.y} className={styles.nodoNombre}>
                     {cuenta.nombre.slice(0, 28)}
                   </text>
-                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy`}</title>
-
+                  <title>
+                    {`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy${esElegida ? ". Toca para volver al orden normal." : ""}`}
+                  </title>
                   {burbujas.map((b, i) => {
                     const estado = ESTADOS_CONSTELACION[i];
                     const llega = destinos.has(`${b.x}-${b.y}`);
@@ -343,7 +476,8 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                     );
                   })}
                 </g>
-              ))}
+                );
+              })}
 
               {particulas.map((p) => (
                 <g key={p.id} aria-hidden="true" className={styles[`estado_${p.estado}`]}>
@@ -378,9 +512,16 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                 ))}
             </ul>
           )}
+          {geo.flotantes.length > 0 && (
+            <p className={styles.nota}>
+              {geo.elegida
+                ? "Toca otra vez la tienda que pasaste a grande para volver al orden normal."
+                : "En grande, las 4 tiendas que más venden hoy. Toca una de las pequeñas para verla en grande; pasa el mouse para ver su nombre y sus números."}
+            </p>
+          )}
           {datos.cuentasFuera > 0 && (
             <p className={styles.nota}>
-              Se dibujan las 4 cuentas con más movimiento; {datos.cuentasFuera} {datos.cuentasFuera === 1 ? "cuenta más suma" : "cuentas más suman"} en las tarjetas de arriba.
+              Se dibujan las {datos.cuentas.length} tiendas que más venden; {datos.cuentasFuera} {datos.cuentasFuera === 1 ? "tienda más suma" : "tiendas más suman"} en las tarjetas de arriba.
             </p>
           )}
           {error && <p className={styles.aviso}>{error}</p>}
