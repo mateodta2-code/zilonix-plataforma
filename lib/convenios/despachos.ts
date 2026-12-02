@@ -27,6 +27,8 @@ export type DespachoConvenio = {
   tipoEnvio: string | null;
   estado: "pendiente" | "despachado";
   guia: string | null;
+  // true si lo creó el sistema al confirmarse la venta (creado_por nulo).
+  automatico: boolean;
   creadoTs: Date;
   despachadoTs: Date | null;
   lineas: LineaDespachoConvenio[];
@@ -39,7 +41,17 @@ export type DespachoConvenio = {
 // controlar a qué precio se vende su mercancía (decisión de Sharel, 1-dic).
 // Aún no se filtra por costos_sku.tercero_id:
 // el pedido se manda entero (el filtro por proveedor llega en otro PR).
-export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string, pedidoIdExterno: string, convenioId: string): Promise<{ despachoId: string }> {
+//
+// Dos entradas, una sola lógica (Refs #849): la persona (botón manual: usuarioId
+// y error si ya se envió) y el sistema (despacho automático al confirmarse la
+// venta: usuarioId null, actor «sistema», y «ya existía» en vez de error).
+export async function enviarPedidoAConvenio(
+  empresaId: string,
+  usuarioId: string | null,
+  pedidoIdExterno: string,
+  convenioId: string,
+  opciones: { automatico?: boolean } = {}
+): Promise<{ despachoId: string | null; yaExistia: boolean }> {
   const numero = pedidoIdExterno.trim();
   if (!numero) throw new ConvenioError("Falta el número del pedido.");
   if (!esUuid(convenioId)) throw new ConvenioError("Ese convenio no existe.");
@@ -82,7 +94,10 @@ export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string
       })
       .onConflictDoNothing()
       .returning({ id: despachosConvenio.id });
-    if (insertado.length === 0) throw new ConvenioError("Ese pedido ya se envió a un convenio.");
+    if (insertado.length === 0) {
+      if (opciones.automatico) return { despachoId: null, yaExistia: true };
+      throw new ConvenioError("Ese pedido ya se envió a un convenio.");
+    }
     const despachoId = insertado[0].id;
     await tx.insert(despachoConvenioItems).values(
       lineas.map((l) => ({
@@ -98,13 +113,15 @@ export async function enviarPedidoAConvenio(empresaId: string, usuarioId: string
     await registrarAuditoria(tx, {
       empresaId,
       usuarioId,
-      actorTipo: "persona",
-      accion: "convenio.pedido_enviado",
+      actorTipo: opciones.automatico ? "sistema" : "persona",
+      accion: opciones.automatico ? "convenio.pedido_enviado_automatico" : "convenio.pedido_enviado",
       entidad: "despachos_convenio",
       entidadId: despachoId,
-      detalle: `Pedido ${numero} enviado al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`,
+      detalle: opciones.automatico
+        ? `Despachado automáticamente al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`
+        : `Pedido ${numero} enviado al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`,
     });
-    return { despachoId };
+    return { despachoId, yaExistia: false };
   });
 }
 
@@ -133,6 +150,7 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
     tipoEnvio: c.tipoEnvio,
     estado: c.estado as "pendiente" | "despachado",
     guia: c.guia,
+    automatico: c.creadoPor === null,
     creadoTs: c.creadoTs,
     despachadoTs: c.despachadoTs,
     lineas: porDespacho.get(c.id) ?? [],

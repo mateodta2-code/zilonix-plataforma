@@ -17,6 +17,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { guardarVentaFinanzas, type ResultadoGuardarVenta } from "@/lib/finanzas/guardar-venta";
 import { rellenarImagenesPedidos } from "@/lib/trabajos/rellenarImagenesPedidos";
 import { sincronizarInventarioPedido } from "@/lib/inventario/pedidos-ml";
+import { despacharAutomaticoAConvenio } from "@/lib/convenios/auto-despacho";
 import {
   imagenDesdeItemMl,
   publicacionesDesdeItemsMl,
@@ -182,6 +183,14 @@ export async function guardarOrdenMl(
     await sincronizarInventarioPedido(empresaId, guardada.pedidoId);
   } catch (error) {
     console.error(`[inventario] el stock de la orden ${orden.id} no se pudo actualizar:`, error instanceof Error ? error.message : "error desconocido");
+  }
+  // Issue #849 — despacho automático al convenio. Best-effort: un fallo se
+  // registra (sin datos del comprador) y nunca tumba la venta ni el 200 del
+  // webhook; el siguiente aviso lo reintenta. Idempotente en base.
+  try {
+    await despacharAutomaticoAConvenio(empresaId, guardada.pedidoId);
+  } catch (error) {
+    console.error(`[convenios] el despacho automático de la orden ${orden.id} no se pudo crear:`, error instanceof Error ? error.message : "error desconocido");
   }
   // Issue "fechas equivocadas en Despachados" — bug real: la
   // importación inicial (lib/ml/importacion.ts) SÍ registraba estos dos

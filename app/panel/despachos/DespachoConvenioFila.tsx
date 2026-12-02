@@ -15,6 +15,8 @@ export type EstadoDespachoConvenioVista = "pendiente" | "listo" | "despachado";
 export type DespachoConvenioVista = {
   id: string;
   vendedora: string;
+  // true si el sistema lo creó solo al confirmarse la venta (Refs #849).
+  automatico?: boolean;
   cuentaNickname: string | null;
   numeroPedido: string;
   comprador: string | null;
@@ -82,6 +84,7 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
 
           <p className={styles.lineaDatos}>
             Cuenta {d.cuentaNickname ?? "—"} · Tienda: {d.vendedora} · Orden #{d.numeroPedido} · Comprador: {d.comprador ?? "—"} · {formatoFechaColombia(d.fecha)}
+            {d.automatico ? " · Despachado automáticamente al convenio" : ""}
           </p>
         </div>
 
