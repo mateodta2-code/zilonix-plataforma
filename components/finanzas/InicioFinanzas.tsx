@@ -9,8 +9,10 @@ import { Campo } from "@/components/marco/Campo";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
 import { fijarMetaAction } from "@/app/panel/meta/actions";
-import { Comparativo, InversionPublicidad, Participacion } from "./GraficasCuenta";
+import type { TablaPublicidad as DatosTablaPublicidad } from "@/lib/finanzas/tabla-publicidad";
+import { Comparativo, Participacion } from "./GraficasCuenta";
 import { RefrescoAutomatico } from "./RefrescoAutomatico";
+import { TablaPublicidad } from "./TablaPublicidad";
 import { plural } from "./textosTablero";
 import styles from "./inicio.module.css";
 
@@ -35,6 +37,8 @@ type Props = {
   puedeFijarMeta: boolean;
   filtro: { desde: string; hasta: string; esMesActual: boolean; error: string | null };
   avisoMeta: { tipo: "ok" | "error"; texto: string } | null;
+  // Inversión en publicidad por cuenta del período (tabla, Refs #255).
+  tablaPublicidad: DatosTablaPublicidad;
   // Tarjetas de operación (pedidos, despachos, SKU), según permisos.
   operacion: React.ReactNode;
 };
@@ -314,11 +318,9 @@ export function InicioFinanzas(props: Props) {
             <h3 className={styles.subtitulo}>Participación por cuenta (ventas)</h3>
             <Participacion filas={periodo.porCuenta} />
           </Tarjeta>
-          <Tarjeta className={styles.panel}>
-            <h3 className={styles.subtitulo}>Publicidad · inversión por cuenta (sin IVA)</h3>
-            <InversionPublicidad publicidad={periodo.publicidad.mes} />
-          </Tarjeta>
         </div>
+        {/* A todo el ancho de la sección (antes: barras al lado de la torta). */}
+        <TablaPublicidad datos={props.tablaPublicidad} />
         <Tarjeta className={styles.panel}>
           <h3 className={styles.subtitulo}>Comparativo por cuenta (equipo)</h3>
           <Comparativo filas={periodo.porCuenta} />
