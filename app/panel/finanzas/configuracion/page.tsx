@@ -9,7 +9,7 @@ import { Campo } from "@/components/marco/Campo";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { Tarjeta } from "@/components/marco/Tarjeta";
-import { guardarValorFlexAction } from "./actions";
+import { guardarIvaPublicidadAction, guardarValorFlexAction } from "./actions";
 import styles from "../finanzas.module.css";
 
 // Issue #126 (slice urgente, Sharel 30-oct) — configuración de Finanzas
@@ -17,11 +17,20 @@ import styles from "../finanzas.module.css";
 // fijo de envío Flex (configuracion_finanzas.flex_valor), que cada
 // empresa pone el suyo. Sin ese valor las ventas Flex no se congelan
 // (ni siquiera el costo del producto) y salen «sin costo». Titulares,
-// IVA de publicidad, avisos y metas llegan con el resto de #126.
+// avisos y metas llegan con el resto de #126. El IVA de publicidad
+// (#143) tiene su tarjeta propia, debajo de la de Flex.
 //
 // Ver pide finanzas.consultar; guardar, finanzas.modificar (el
 // formulario solo sale con ese permiso, y la acción y
 // lib/configuracion-finanzas.ts lo vuelven a pedir).
+// "19.00" → "19"; "19.50" → "19,5". Solo para mostrar: el campo se
+// llena con el valor guardado tal cual, que la acción vuelve a aceptar.
+function mostrarPorcentaje(valor: string): string {
+  const [entero, decimales = ""] = valor.split(".");
+  const recortados = decimales.replace(/0+$/, "");
+  return recortados ? `${entero},${recortados}` : entero;
+}
+
 export default async function ConfiguracionFinanzasPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const { usuario, activa: empresa, rolNombre } = await obtenerContextoPanel();
   try {
@@ -41,6 +50,7 @@ export default async function ConfiguracionFinanzasPage({ searchParams }: { sear
 
   const config = await leerConfiguracionFinanzas(empresa.id);
   const flexValor = config?.flexValor ?? null;
+  const ivaPublicidad = config?.ivaPublicidad ?? null;
   const error = normalizarParametro(searchParams.error);
   const ok = normalizarParametro(searchParams.ok);
 
@@ -96,6 +106,45 @@ export default async function ConfiguracionFinanzasPage({ searchParams }: { sear
             </p>
             <div className={styles.acciones}>
               <Boton type="submit">Guardar valor Flex</Boton>
+            </div>
+          </form>
+        ) : (
+          <p className={styles.ayuda}>Tu rol solo puede consultar este valor.</p>
+        )}
+      </Tarjeta>
+
+      <Tarjeta>
+        <h2 className={styles.tituloSeccion}>IVA de publicidad</h2>
+        <p className={styles.ayuda}>
+          Porcentaje que se suma a la inversión de Product Ads: en Inicio (Inv. con IVA y ROI) y en la utilidad después de publicidad.
+        </p>
+
+        <p>
+          IVA de publicidad actual: <strong>{ivaPublicidad === null ? "sin configurar" : `${mostrarPorcentaje(ivaPublicidad)} %`}</strong>
+          {config && ivaPublicidad !== null && <span className={styles.ayuda}> · actualizado el {fechaHoraBogota(config.actualizadaTs)}</span>}
+        </p>
+        {ivaPublicidad === null && (
+          <p className={styles.avisoError}>
+            Sin IVA de publicidad, en Inicio la columna Inv. con IVA y el ROI salen en — y la utilidad resta solo la inversión sin IVA.
+          </p>
+        )}
+
+        {puedeModificar ? (
+          <form action={guardarIvaPublicidadAction} className={styles.form}>
+            <div className={styles.grilla}>
+              <Campo etiqueta="IVA de publicidad (%)">
+                <input
+                  name="ivaPublicidad"
+                  required
+                  inputMode="decimal"
+                  placeholder="19"
+                  defaultValue={ivaPublicidad ?? ""}
+                  className="zx-control"
+                />
+              </Campo>
+            </div>
+            <div className={styles.acciones}>
+              <Boton type="submit">Guardar IVA de publicidad</Boton>
             </div>
           </form>
         ) : (

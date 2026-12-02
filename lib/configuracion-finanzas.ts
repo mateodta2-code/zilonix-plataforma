@@ -159,3 +159,54 @@ export async function guardarValorFlex(empresaId: string, usuarioId: string, fle
       };
   return guardarConfiguracionFinanzas(empresaId, usuarioId, { ...base, flexValor: valor });
 }
+
+// Issue #126 / #143 — IVA de publicidad (%) desde Finanzas → Configuración.
+// La columna iva_publicidad es numeric(5,2) con check 0–100 (migración
+// 0012), nullable y sin default: el issue #125 pide no asumir 19 %.
+// Se valida como texto, sin pasar por float, para que «19,00» y «19.00»
+// guarden exactamente lo mismo. No se usa leerMonto/validarMonto: esos
+// leen montos en pesos («10.000» = diez mil), y acá el punto o la coma
+// son el separador decimal de un porcentaje.
+export class IvaPublicidadInvalidoError extends Error {
+  constructor() {
+    super("IVA de publicidad: tiene que ser un porcentaje entre 0 y 100, con hasta 2 decimales.");
+    this.name = "IvaPublicidadInvalidoError";
+  }
+}
+
+// «19», «19.0», «19.00» o «19,00» → "19.00". Lanza IvaPublicidadInvalidoError
+// si está vacío, es negativo, tiene más de 2 decimales o pasa de 100.
+export function normalizarIvaPublicidad(texto: string): string {
+  const coincidencia = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(texto.trim());
+  if (!coincidencia) throw new IvaPublicidadInvalidoError();
+  const entero = BigInt(coincidencia[1]);
+  const decimales = (coincidencia[2] ?? "").padEnd(2, "0");
+  const centesimas = entero * BigInt(100) + BigInt(decimales);
+  if (centesimas > BigInt(10000)) throw new IvaPublicidadInvalidoError();
+  return `${entero.toString()}.${decimales}`;
+}
+
+// Guarda SOLO iva_publicidad: Flex, plazo y avisos quedan como estaban.
+// Sin fila, se crea con los mismos defaults que guardarValorFlex (Flex
+// vacío, plazo 3). Pide finanzas.modificar acá también, antes de validar
+// o leer nada. Lo usan Inicio (Inv. con IVA, ROI) y la utilidad después
+// de publicidad vía leerConfiguracionFinanzas; esas fórmulas no cambian.
+export async function guardarIvaPublicidad(empresaId: string, usuarioId: string, iva: string): Promise<{ id: string; ivaPublicidad: string }> {
+  await requierePermiso(usuarioId, empresaId, "finanzas", "modificar");
+  const ivaPublicidad = normalizarIvaPublicidad(iva);
+  const previa = await leerConfiguracionFinanzas(empresaId);
+  const base: DatosConfiguracionFinanzas = previa
+    ? filaADatos(previa)
+    : {
+        flexValor: null,
+        ivaPublicidad: null,
+        plazoVencimientoDias: 3,
+        avisoDiasAntes: null,
+        avisoCorreoActivo: null,
+        avisoWhatsappActivo: null,
+        avisoCorreoDestino: null,
+        avisoWhatsappDestino: null,
+      };
+  const { id } = await guardarConfiguracionFinanzas(empresaId, usuarioId, { ...base, ivaPublicidad });
+  return { id, ivaPublicidad };
+}
