@@ -58,6 +58,7 @@ function estadoInicialDesdePrefill(cuentas: Cuenta[], prefill: { titulo: string;
 // marcadas, atributos, variantes…) sigue viviendo DENTRO de
 // FormularioPublicar.tsx, remontado entero cuando formKey cambia.
 export function PaginaPublicar({
+  empresaId,
   cuentas,
   cuentasFalabella,
   historialFalabella,
@@ -70,6 +71,7 @@ export function PaginaPublicar({
   canva,
   canvaCodigo,
 }: {
+  empresaId?: string;
   cuentas: Cuenta[];
   cuentasFalabella: Cuenta[];
   historialFalabella: PublicacionFalabella[];
@@ -202,6 +204,7 @@ export function PaginaPublicar({
 
       {/* --- Punto 8: historial (y, Parte 3 punto B, el permalink real por cuenta) --- */}
       <HistorialPublicaciones
+        empresaId={empresaId}
         productos={historial}
         falabella={historialFalabella}
         onCargarFalabella={cargarFalabellaEnFormulario}

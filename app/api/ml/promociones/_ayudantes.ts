@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
@@ -23,6 +23,18 @@ export async function resolverSesionYEmpresa(): Promise<SesionYEmpresa | NextRes
   const empresaId = cookies().get("empresa_actual")?.value;
   const empresa = propias.find((e) => e.id === empresaId) ?? propias[0];
   if (!empresa) return NextResponse.json({ error: "Sin empresa activa." }, { status: 400 });
+
+  // Issue #842: si el cliente manda la empresa con la que se pintó la
+  // pantalla y la cookie ya apunta a otra, no se toca ningún dato.
+  let esperada: string | null = null;
+  try {
+    esperada = headers().get("x-empresa-esperada");
+  } catch {
+    // Fuera de una petición (o en pruebas que solo simulan cookies): sin encabezado.
+  }
+  if (esperada && esperada !== empresa.id) {
+    return NextResponse.json({ error: "La empresa activa cambió; recarga la pantalla.", cambioEmpresa: true }, { status: 409 });
+  }
 
   return { usuario, empresa };
 }
