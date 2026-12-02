@@ -16,7 +16,7 @@ import {
   type Marketplace,
   type NodoCuenta,
 } from "./constelacion-reglas";
-import { disposicion, geometriaConstelacion, posicionesBurbujas, RADIO_FLOTANTE, RADIO_ORBITA, trayectoParticula } from "@/components/en-vivo/Constelacion";
+import { disposicion, geometriaConstelacion, ORBITA_LIBRE, posicionesBurbujas, RADIO_FLOTANTE, RADIO_ORBITA, trayectoParticula } from "@/components/en-vivo/Constelacion";
 
 // Vista «Constelación» de En vivo (1-dic-2026): reglas puras.
 
@@ -150,8 +150,9 @@ describe("tiendas flotantes", () => {
       for (let j = i + 1; j < geo.flotantes.length; j++) expect(distancia(geo.flotantes[i].centro, geo.flotantes[j].centro)).toBeGreaterThan(r * 2 + 4);
     for (const { centro } of geo.flotantes) {
       for (const n of geo.nodos) {
-        expect(distancia(centro, n.centro)).toBeGreaterThan(50 + 10 + r);
-        for (const b of n.burbujas) expect(distancia(centro, b)).toBeGreaterThan(17 + r);
+        // Fuera de la órbita de cada grande, con aire: no se confunde con una burbuja.
+        expect(distancia(centro, n.centro)).toBeGreaterThan(ORBITA_LIBRE + r);
+        for (const b of n.burbujas) expect(distancia(centro, b)).toBeGreaterThan(17 + r + 25);
       }
       // Fuera de ZIX y dentro del lienzo de 1000×660.
       expect(Math.abs(centro.x - geo.nucleo.x) > 95 || centro.y < geo.nucleo.y - 125 || centro.y > geo.nucleo.y + 108).toBe(true);

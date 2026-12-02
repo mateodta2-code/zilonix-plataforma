@@ -14,11 +14,14 @@ export function EnviarAConvenio({
   puedeModificar,
   convenios,
   estado,
+  motivoNoAutomatico,
 }: {
   pedidoIdExterno: string;
   puedeModificar: boolean;
   convenios: { id: string; etiqueta: string }[];
-  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null } | null;
+  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean } | null;
+  // Por qué no se despachó solo (se calcula al mostrar); null si no aplica.
+  motivoNoAutomatico?: string | null;
 }) {
   const router = useRouter();
   const [convenioId, setConvenioId] = useState(convenios[0]?.id ?? "");
@@ -40,11 +43,13 @@ export function EnviarAConvenio({
       <div className={styles.accionesFiltro}>
         {estado ? (
           <p className={styles.notaDespachado}>
-            {estado.estado === "despachado" ? <strong>Despachado por la bodega del convenio</strong> : "Enviado al convenio; falta que la bodega lo despache"} ({estado.bodega})
+            {estado.automatico && <strong>Despachado automáticamente al convenio · </strong>}
+            {estado.estado === "despachado" ? <strong>Despachado por la bodega del convenio</strong> : estado.automatico ? "falta que la bodega lo despache" : "Enviado al convenio; falta que la bodega lo despache"} ({estado.bodega})
             {estado.guia ? ` · guía ${estado.guia}` : ""}.
           </p>
         ) : (
           <>
+            {motivoNoAutomatico && <p className={styles.notaDespachado}>{motivoNoAutomatico}.</p>}
             <select value={convenioId} onChange={(e) => setConvenioId(e.target.value)} className="zx-control" aria-label="Convenio">
               {convenios.map((c) => (
                 <option key={c.id} value={c.id}>
