@@ -1,4 +1,0 @@
-- Administración → **Personas** ahora es un solo panel en `/panel/personas` con tres pestañas: Personas, Invitar persona y Ajustar roles (`?seccion=personas|invitar|roles`). Solo salen las pestañas que cada rol puede abrir.
-- `/panel/invitar` y `/panel/roles` redirigen a su pestaña; las pantallas de paso (invitación lista, detalle y confirmación de roles) siguen igual, con «volver» al panel.
-- Menú: una sola entrada «Personas» en Administración (ya no está en el menú principal ni «Invitar persona»/«Ajustar roles» sueltos). La guía describe el panel único.
-- Auditoría punto 6 (seguridad de cuentas): se toca **solo de forma visual**. No cambian permisos, RLS, Clerk ni las server actions.

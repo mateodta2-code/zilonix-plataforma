@@ -1,1 +1,0 @@
-- CI: los procesos programados ahora también corren en producción (seller.zilonix.com): el reintento de avisos de Mercado Libre cada minuto y la sincronización de pedidos de Falabella cada 30 minutos, cada uno en un job aparte del de staging (Refs #804, Refs #800).
