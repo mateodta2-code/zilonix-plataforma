@@ -10,6 +10,7 @@
 // y lib/mercadolibre-publicar.js) — no inventada. Documentado puntual
 // donde corresponde.
 
+import { skuDeVariacionMl } from "./sku-variacion";
 import { leerRetryAfterMs } from "@/lib/ml/reintento-429";
 import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 
@@ -1339,11 +1340,9 @@ function skuDeAtributos(atributos: unknown): string | null {
   return null;
 }
 
+// Una sola regla para el SKU de una variación (lib/ml/sku-variacion.ts).
 function skuDeVariacion(variacion: VariacionMl | undefined): string | null {
-  if (!variacion) return null;
-  const deAtributos = skuDeAtributos(variacion.attributes);
-  if (deAtributos) return deAtributos;
-  return typeof variacion.seller_custom_field === "string" && variacion.seller_custom_field.trim() ? variacion.seller_custom_field.trim() : null;
+  return skuDeVariacionMl(variacion);
 }
 
 export async function leerItemParaPromocionMl(itemId: string, token: string): Promise<ItemParaPromocionMl | null> {

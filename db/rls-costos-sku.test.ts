@@ -8,8 +8,9 @@ import { MontoInvalidoError } from "../lib/finanzas/montos";
 import { TerceroNoEncontradoError, crearTercero } from "../lib/terceros";
 
 // Issue #127 (Z-FIN-05) — tabla maestra por SKU contra Postgres real.
-// Sin afirmarAislamiento(): app_user no tiene DELETE en esta tabla, así
-// que el DELETE de B no da "0 filas", da error de permiso.
+// app_user tiene DELETE en esta tabla (rama sharel/maestra-eliminar-sku):
+// la empresa dueña borra su fila; la de otra empresa no la ve, así que
+// su DELETE afecta 0 filas.
 describe("costos_sku (RLS, issue #127)", () => {
   let contexto: ContextoDosEmpresas;
   let filaAId: string;
@@ -40,13 +41,24 @@ describe("costos_sku (RLS, issue #127)", () => {
     expect(editadasPorA).toEqual([{ costo: "46000.00" }]);
   });
 
-  it("con app_user, DELETE falla, aun para la empresa dueña", async () => {
-    await expect(dbComoEmpresa(contexto.empresaAId, (tx) => tx.delete(costosSku).where(eq(costosSku.id, filaAId)))).rejects.toThrow(
-      /permission denied/
+  it("DELETE: la empresa B no borra la fila de A; la dueña sí borra la suya", async () => {
+    const borradasPorB = await dbComoEmpresa(contexto.empresaBId, (tx) =>
+      tx.delete(costosSku).where(eq(costosSku.id, filaAId)).returning({ id: costosSku.id })
     );
-    await expect(dbComoEmpresa(contexto.empresaBId, (tx) => tx.delete(costosSku).where(eq(costosSku.id, filaAId)))).rejects.toThrow(
-      /permission denied/
+    expect(borradasPorB).toHaveLength(0);
+    expect(await leerCostoSku(contexto.empresaAId, "REF-001")).not.toBeNull();
+
+    // Fila aparte para no romper los casos que siguen con REF-001.
+    const { id: temporalId } = await guardarCostoSku({
+      empresaId: contexto.empresaAId,
+      usuarioId: contexto.usuarioAId,
+      skuCodigo: "BORRABLE-RLS",
+      datos: { costo: "10" },
+    });
+    const borradasPorA = await dbComoEmpresa(contexto.empresaAId, (tx) =>
+      tx.delete(costosSku).where(eq(costosSku.id, temporalId)).returning({ id: costosSku.id })
     );
+    expect(borradasPorA).toEqual([{ id: temporalId }]);
   });
 
   it("dos empresas tienen el mismo sku_codigo sin mezclarse, y no hace falta que exista en skus", async () => {

@@ -89,6 +89,22 @@ Solo lo de Santiago pendiente en main: Constelación de «En vivo» con Falabell
   - Cada prueba fallida deja en el log `[ia] Probar conexión falló: proveedor=… modelo=… estado=…` (nunca la llave).
   - Guía de Conectar IA: consejo nuevo sobre la cuota. Sin migración.
 
+## v0.5.3 — 2026-12-01
+
+Solo lo de Sharel en la tabla maestra: aplicar costos a ventas sin costo (#823, Refs #128) y eliminar SKU sin uso (#824, Refs #127), con el sí de Mateo (1 dic). Sin migraciones. Después del despliegue hay que dar `DELETE` en `costos_sku` a `app_user` en producción (`db/rls-setup.sql`). El reintento de foto de #817 (Refs #805) queda fuera de este release.
+
+### sharel-maestra-aplicar-costos
+
+- Finanzas → Ventas: las ventas que llegaron sin costo toman el costo de la tabla maestra al importarla o al guardar una fila a mano, con la misma regla del congelado (todas las líneas con costo, combos BASEX2/BASEX3, forma de entrega conocida, Flex con valor). La importación muestra cuántas pasaron a tener costo y cuántas siguen sin costo (sin SKU / con SKU que no está en la maestra), y avisa si hay ventas ya congeladas con otro costo para revisarlas en «Recalcular costo». Nuevo botón «Aplicar costos de la maestra» (con confirmación, solo finanzas.modificar) para todas las ventas pendientes, por lotes de 300 con tope de 3.000 por pasada («quedan N, vuelve a pulsar»). No toca ventas ya congeladas ni correcciones manuales. Refs #128.
+- Ventas de Mercado Libre: mientras la venta no está congelada, cada sincronización actualiza el SKU de sus líneas; y si la orden no trae `seller_sku`, se lee el de la variación vendida (atributo `SELLER_SKU` o `seller_custom_field`, pidiendo `/items` con `include_attributes=all`; si ML responde 400, se repite sin ese parámetro).
+
+### sharel-maestra-eliminar-sku
+
+- Finanzas → Tabla maestra de SKU: botón **Eliminar** por fila y en Editar, y selección múltiple «Eliminar N seleccionados» en la página actual. Se confirma escribiendo el SKU (o ELIMINAR, para varios). Solo se borra un SKU sin ventas, sin publicaciones en Mercado Libre o Falabella (también por su alias), que no esté en el catálogo de inventario y que no sea base de un combo X2/X3; si no, se explica el motivo. Queda en auditoría. Las ventas registradas no cambian (Refs #127).
+- `db/rls-setup.sql`: `costos_sku` ahora tiene `DELETE` para `app_user` (terceros sigue sin DELETE). Hay que volver a correr el script: staging lo aplica solo al desplegar; en producción, a mano en el release.
+- Limitación conocida: las publicaciones de Mercado Libre sin `sku_id` (comercios de dropshipping, p. ej. JCR) todavía no se detectan como uso. No borrar en masa esos SKU hasta que llegue `sharel/sku-ml-maestra`. La pantalla lo avisa al confirmar.
+- El bloqueo por catálogo de inventario mira solo los SKU vigentes: uno archivado (Refs #280) sin otros usos se puede eliminar de la maestra.
+
 ## v0.5.2 — 2026-11-30
 
 Solo el arreglo de «ventas de hoy» (#807, Refs #804) y quitar «Últimas ventas» de En vivo (#811), con el sí de Mateo (30 nov). Sin migraciones.

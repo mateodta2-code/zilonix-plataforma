@@ -70,7 +70,7 @@ describe("carga de la tabla maestra (issue #128)", () => {
     expect(vista.filas.find((f) => f.sku === "REF-003")?.avisos.join(" ")).toContain("Packing distinto");
     expect(puedeConfirmar(vista)).toBe(true);
 
-    expect(await confirmarImportacionMaestra(e.empresaId, e.usuarioId, archivo)).toEqual({ nuevas: 3, actualizadas: 0, sinCambios: 0, proveedoresCreados: 0 });
+    expect(await confirmarImportacionMaestra(e.empresaId, e.usuarioId, archivo)).toMatchObject({ nuevas: 3, actualizadas: 0, sinCambios: 0, proveedoresCreados: 0 });
 
     const ful = await leerCostoSku(e.empresaId, "FUL-001");
     expect(ful).toMatchObject({ costo: "45000.00", empaque: null, envioAgencia: "2000.00", precioMinimoUnidad: "60000.00", precioMinimoComboX2: null, precioMinimoComboX3: null, terceroId: e.infinity, fuente: "archivo" });
@@ -125,7 +125,7 @@ describe("carga de la tabla maestra (issue #128)", () => {
     const antes = await dbComoEmpresa(e.empresaId, (tx) => tx.select().from(terceros).where(eq(terceros.nombre, "Proveedor Nuevo")));
     expect(antes).toHaveLength(0);
 
-    expect(await confirmarImportacionMaestra(e.empresaId, e.usuarioId, archivo)).toEqual({ nuevas: 3, actualizadas: 0, sinCambios: 0, proveedoresCreados: 1 });
+    expect(await confirmarImportacionMaestra(e.empresaId, e.usuarioId, archivo)).toMatchObject({ nuevas: 3, actualizadas: 0, sinCambios: 0, proveedoresCreados: 1 });
     const creados = await dbComoEmpresa(e.empresaId, (tx) => tx.select().from(terceros).where(eq(terceros.nombre, "Proveedor Nuevo")));
     expect(creados).toHaveLength(1);
     expect(creados[0]).toMatchObject({

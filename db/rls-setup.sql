@@ -41,10 +41,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   publicidad_anunciantes, publicidad_campanas, publicidad_anuncios, publicidad_metricas_diarias, publicidad_costos_item, publicidad_sincronizaciones,
   publicidad_campanas_cambios
   TO app_user;
--- Issue #127 (Z-FIN-05) — sin DELETE: un tercero se desactiva y una
--- fila de la tabla maestra se corrige, ninguno se borra. Son tablas
--- nuevas, así que no hay un DELETE viejo que revocar.
-GRANT SELECT, INSERT, UPDATE ON terceros, costos_sku TO app_user;
+-- Issue #127 (Z-FIN-05) — terceros sin DELETE: un tercero se desactiva,
+-- nunca se borra.
+GRANT SELECT, INSERT, UPDATE ON terceros TO app_user;
+-- costos_sku sí tiene DELETE (rama sharel/maestra-eliminar-sku): un
+-- comercio puede quitar de la maestra un SKU que no usa. Solo lo borra
+-- lib/costos-sku.ts (eliminarCostoSku), que antes comprueba que no
+-- tenga ventas, publicaciones ni sea base de un combo; las ventas ya
+-- congeladas guardan su propio costo y no dependen de esta fila.
+GRANT SELECT, INSERT, UPDATE, DELETE ON costos_sku TO app_user;
 -- Issue #422 (fase 6, Disponible) — sin DELETE: una cuenta solo se
 -- desactiva (UPDATE de activa, nada más) y un saldo nunca se edita ni
 -- se borra; corregir es registrar otro con su fecha de corte.

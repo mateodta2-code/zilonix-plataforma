@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { confirmarMaestraAction, previsualizarMaestraAction, type EstadoImportacionMaestra } from "./actions";
 import { CAMPOS_MAESTRA, ETIQUETAS_CAMPO, type CampoMaestra, type MapeoColumnas } from "@/lib/finanzas/maestra-campos";
 import { mostrarMonto } from "@/lib/finanzas/montos";
+import { textoResumenAplicarCostos } from "@/lib/finanzas/aplicar-costos-texto";
 import { BarraCarga } from "@/components/marco/BarraCarga";
 import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
@@ -61,7 +63,7 @@ export function ImportarMaestraClient() {
   }
 
   if (estado.paso === "confirmado") {
-    const { nuevas, actualizadas, sinCambios, proveedoresCreados } = estado.resultado;
+    const { nuevas, actualizadas, sinCambios, proveedoresCreados, costosAplicados } = estado.resultado;
     return (
       <div className={styles.form}>
         <p className={styles.avisoExito}>
@@ -73,6 +75,25 @@ export function ImportarMaestraClient() {
             </>
           )}
         </p>
+        {/* Issue #128 — ventas sin costo de esos SKU que tomaron el costo ya. */}
+        {costosAplicados ? (
+          <p className={styles.aviso}>
+            Ventas: {textoResumenAplicarCostos(costosAplicados)}
+            {costosAplicados.congeladasConCostoDistinto > 0 && (
+              <>
+                {" "}
+                Hay <strong>{costosAplicados.congeladasConCostoDistinto}</strong> venta(s) que ya tenían costo congelado distinto al nuevo: no se
+                cambiaron.{" "}
+                <Link href="/panel/finanzas/ventas#titulo-recalculo">Revísalas en Recalcular costo (Ver cambios → Confirmar)</Link>.
+              </>
+            )}
+          </p>
+        ) : (
+          <p className={styles.aviso}>
+            La maestra quedó guardada, pero no se pudo aplicar el costo a las ventas pendientes. Usa «Aplicar costos de la maestra» en
+            Finanzas → Ventas.
+          </p>
+        )}
         <div className={styles.acciones}>
           <Boton type="button" onClick={reiniciar}>
             Cargar otro archivo
