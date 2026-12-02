@@ -2,6 +2,20 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.12 — 2026-12-02
+
+Solo lo de Santiago: Publicidad se actualiza sola y se quita el botón «Actualizar ahora» (#872). Sin migraciones. En producción el cron de publicidad sigue apagado, así que esto es lo que mantiene los datos al día.
+
+### feat-publicidad-actualizar-automatico
+
+- **feat-publicidad-actualizar-automatico** — **Publicidad se actualiza sola: se quita el botón «Actualizar ahora».**
+  - **Cuándo:** con la página abierta y visible, al entrar se pide la actualización si los datos tienen 30 minutos o más, y luego cada 30 minutos (`MINUTOS_REFRESCO_AUTOMATICO`, `tocaRefrescoAutomatico` en `lib/publicidad/plan.ts`).
+  - **Frenos:** usa la misma acción del botón, con sus frenos de siempre: no más de una cada 10 minutos y no dos a la vez. Si ya hay una en curso (otra pestaña o el cron), no pide otra: solo refresca la pantalla cada minuto hasta que termine. Si falla, espera 30 minutos antes de reintentar.
+  - **Pantalla:** en vez del botón, «Actualizado hace X min · se actualiza sola». La banda azul aparece mientras corre y, al terminar, los datos se refrescan solos. El aviso amarillo o rojo sigue saliendo si algo no se completó.
+  - **Por qué cada 30 minutos y no «en vivo»:** Mercado Libre renueva las métricas de Product Ads una vez al día (cerca de las 10:00) y cada corrida tarda minutos.
+  - **Producción:** el cron de publicidad sigue apagado allí, así que esto es lo que mantiene los datos al día sin que nadie toque nada.
+  - Guía de Publicidad actualizada. Sin migración.
+
 ## v0.5.11 — 2026-12-02
 
 Solo lo de Sharel: «Actualizar SKU desde ML» usa `GET /items/bulk` (reemplazo documentado del multiget `/items?ids=`, que Mercado Libre deprecó y en producción ya responde 403) y muestra el error real (#867, Refs #828). Sin migraciones.

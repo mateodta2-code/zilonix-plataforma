@@ -1,7 +1,0 @@
-- **feat-publicidad-actualizar-automatico** — **Publicidad se actualiza sola: se quita el botón «Actualizar ahora».**
-  - **Cuándo:** con la página abierta y visible, al entrar se pide la actualización si los datos tienen 30 minutos o más, y luego cada 30 minutos (`MINUTOS_REFRESCO_AUTOMATICO`, `tocaRefrescoAutomatico` en `lib/publicidad/plan.ts`).
-  - **Frenos:** usa la misma acción del botón, con sus frenos de siempre: no más de una cada 10 minutos y no dos a la vez. Si ya hay una en curso (otra pestaña o el cron), no pide otra: solo refresca la pantalla cada minuto hasta que termine. Si falla, espera 30 minutos antes de reintentar.
-  - **Pantalla:** en vez del botón, «Actualizado hace X min · se actualiza sola». La banda azul aparece mientras corre y, al terminar, los datos se refrescan solos. El aviso amarillo o rojo sigue saliendo si algo no se completó.
-  - **Por qué cada 30 minutos y no «en vivo»:** Mercado Libre renueva las métricas de Product Ads una vez al día (cerca de las 10:00) y cada corrida tarda minutos.
-  - **Producción:** el cron de publicidad sigue apagado allí, así que esto es lo que mantiene los datos al día sin que nadie toque nada.
-  - Guía de Publicidad actualizada. Sin migración.
