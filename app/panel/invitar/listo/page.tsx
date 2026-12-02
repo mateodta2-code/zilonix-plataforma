@@ -29,8 +29,8 @@ export default function InvitacionListaPage({ searchParams }: { searchParams: { 
       ) : (
         <p>No se encontró el token.</p>
       )}
-      <BotonLink href="/panel" variante="fantasma" className={styles.volver}>
-        Volver al panel
+      <BotonLink href="/panel/personas?seccion=personas" variante="fantasma" className={styles.volver}>
+        Volver a Personas
       </BotonLink>
     </>
   );

@@ -3,18 +3,20 @@ import type { ItemNav } from "./tipos";
 
 // Tarea 2.3/1.7 — links del grupo "Administración" de la barra lateral
 // (app/panel/layout.tsx). Cada link sale con el mismo permiso que pide
-// su página (requierePermiso en app/panel/invitar, roles, soporte,
+// su página (requierePermiso en app/panel/personas, soporte,
 // conectar-ml, conectar-ia y avisos-ml): si una página cambia de permiso, este
 // cambio va con ella.
 export function itemsAdministracion(permisos: { modulo: string; accion: string }[]): ItemNav[] {
   return [
-    ...(tienePermiso(permisos, "personas", "crear") ? [{ etiqueta: "Invitar persona", href: "/panel/invitar", icono: "invitar" as const }] : []),
-    ...(tienePermiso(permisos, "configuracion", "autorizar")
-      ? [
-          { etiqueta: "Ajustar roles", href: "/panel/roles", icono: "roles" as const },
-          { etiqueta: "Acceso de soporte", href: "/panel/soporte", icono: "soporte" as const },
-        ]
+    // Panel único (personas, invitar, roles) en /panel/personas: sale con
+    // cualquiera de los permisos de sus tres pestañas; cada pestaña vuelve
+    // a pedir el suyo.
+    ...(tienePermiso(permisos, "personas", "consultar") ||
+    tienePermiso(permisos, "personas", "crear") ||
+    tienePermiso(permisos, "configuracion", "autorizar")
+      ? [{ etiqueta: "Personas", href: "/panel/personas", icono: "personas" as const }]
       : []),
+    ...(tienePermiso(permisos, "configuracion", "autorizar") ? [{ etiqueta: "Acceso de soporte", href: "/panel/soporte", icono: "soporte" as const }] : []),
     ...(tienePermiso(permisos, "configuracion", "consultar")
       ? [
           // Pedido de Sharel/Pablo (15/11): la pantalla ya no es solo
