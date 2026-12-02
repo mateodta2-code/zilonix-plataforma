@@ -128,7 +128,8 @@ export type FilaTrazabilidad = {
   saldoAntes: number;
   saldoDespues: number;
   saldoDisponible: number;
-  // Crudos de la fila: los usa el CSV (sus 12 columnas de siempre).
+  // Crudos de la fila (la descarga ya no los trae; se conservan para
+  // otras consultas que los usan).
   deltaDisponible: number;
   deltaReservado: number;
   saldoReservado: number;
