@@ -1,0 +1,1 @@
+ALTER TABLE "pedidos_falabella" ADD CONSTRAINT "pedidos_falabella_empresa_id_unica" UNIQUE("empresa_id","id");
