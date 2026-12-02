@@ -2308,7 +2308,7 @@ BEGIN
       referencia_id, actor_tipo, usuario_id, nota)
     VALUES (d.empresa_duena_id, now(), grupo, linea_n, 'convenio:' || d.id || ':reserva', 'reserva', 'convenio', d.bodega_id, r.sku_id,
       -r.cantidad, r.cantidad, 0, s.disponible, s.reservado, s.en_transito,
-      d.id::text, CASE WHEN d.creado_por IS NULL THEN 'sistema' ELSE 'persona' END, d.creado_por,
+      d.id::text, (CASE WHEN d.creado_por IS NULL THEN 'sistema' ELSE 'persona' END)::actor_tipo, d.creado_por,
       'Apartado por la venta de ' || d.vendedora_nombre || ' · pedido ' || d.numero_pedido);
     ids := ids || r.sku_id;
   END LOOP;
