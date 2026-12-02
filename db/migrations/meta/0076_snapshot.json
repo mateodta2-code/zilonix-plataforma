@@ -1,5 +1,5 @@
 {
-  "id": "5dee8bed-f623-4f5d-9877-2bcb6a8c90d8",
+  "id": "0b3e2fc0-9a53-4b8b-8a83-34aacf3f69e1",
   "prevId": "aa6c7554-6439-4dc7-8113-5427762498b2",
   "version": "7",
   "dialect": "postgresql",
@@ -2990,13 +2990,6 @@
           "notNull": true,
           "default": "'pendiente'"
         },
-        "stock_reserva": {
-          "name": "stock_reserva",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'sin_reserva'"
-        },
         "guia": {
           "name": "guia",
           "type": "text",
@@ -3174,11 +3167,7 @@
       "checkConstraints": {
         "despachos_convenio_estado_valido": {
           "name": "despachos_convenio_estado_valido",
-          "value": "\"despachos_convenio\".\"estado\" in ('pendiente', 'despachado', 'cancelado')"
-        },
-        "despachos_convenio_stock_reserva_valida": {
-          "name": "despachos_convenio_stock_reserva_valida",
-          "value": "\"despachos_convenio\".\"stock_reserva\" in ('sin_reserva', 'reservado', 'confirmado', 'liberado')"
+          "value": "\"despachos_convenio\".\"estado\" in ('pendiente', 'despachado')"
         }
       },
       "isRLSEnabled": false
@@ -5834,6 +5823,215 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.listados_falabella": {
+      "name": "listados_falabella",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "empresa_id": {
+          "name": "empresa_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cuenta_falabella_id": {
+          "name": "cuenta_falabella_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sku_vendedor": {
+          "name": "sku_vendedor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sku_normalizado": {
+          "name": "sku_normalizado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado_venta": {
+          "name": "estado_venta",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'desconocido'"
+        },
+        "publicado": {
+          "name": "publicado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "qc_status": {
+          "name": "qc_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stock_falabella": {
+          "name": "stock_falabella",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stock_fbf": {
+          "name": "stock_fbf",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "precio": {
+          "name": "precio",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "precio_oferta": {
+          "name": "precio_oferta",
+          "type": "numeric(14, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "imagen_url": {
+          "name": "imagen_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "vigente": {
+          "name": "vigente",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "visto_ts": {
+          "name": "visto_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "creado_ts": {
+          "name": "creado_ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "listados_falabella_empresa_cuenta_estado_idx": {
+          "name": "listados_falabella_empresa_cuenta_estado_idx",
+          "columns": [
+            {
+              "expression": "empresa_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cuenta_falabella_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado_venta",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "listados_falabella_empresa_id_empresas_id_fk": {
+          "name": "listados_falabella_empresa_id_empresas_id_fk",
+          "tableFrom": "listados_falabella",
+          "tableTo": "empresas",
+          "columnsFrom": [
+            "empresa_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "listados_falabella_cuenta_empresa_fk": {
+          "name": "listados_falabella_cuenta_empresa_fk",
+          "tableFrom": "listados_falabella",
+          "tableTo": "cuentas_falabella",
+          "columnsFrom": [
+            "empresa_id",
+            "cuenta_falabella_id"
+          ],
+          "columnsTo": [
+            "empresa_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "listados_falabella_cuenta_sku_unico": {
+          "name": "listados_falabella_cuenta_sku_unico",
+          "nullsNotDistinct": false,
+          "columns": [
+            "cuenta_falabella_id",
+            "sku_vendedor"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "listados_falabella_sku_normalizado": {
+          "name": "listados_falabella_sku_normalizado",
+          "value": "\"listados_falabella\".\"sku_normalizado\" = upper(btrim(\"listados_falabella\".\"sku_normalizado\")) AND \"listados_falabella\".\"sku_normalizado\" <> ''"
+        },
+        "listados_falabella_estado_valido": {
+          "name": "listados_falabella_estado_valido",
+          "value": "\"listados_falabella\".\"estado_venta\" IN ('active', 'inactive', 'deleted', 'desconocido')"
+        },
+        "listados_falabella_url_https": {
+          "name": "listados_falabella_url_https",
+          "value": "\"listados_falabella\".\"url\" IS NULL OR \"listados_falabella\".\"url\" LIKE 'https://%'"
+        },
+        "listados_falabella_imagen_url_https": {
+          "name": "listados_falabella_imagen_url_https",
+          "value": "\"listados_falabella\".\"imagen_url\" IS NULL OR \"listados_falabella\".\"imagen_url\" LIKE 'https://%'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.membresias": {
@@ -13585,19 +13783,6 @@
         "ultimo_resultado": {
           "name": "ultimo_resultado",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "intentos": {
-          "name": "intentos",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "proximo_intento_ts": {
-          "name": "proximo_intento_ts",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

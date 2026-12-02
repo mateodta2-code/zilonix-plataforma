@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { textoErrorCorto } from "@/lib/stock/plan";
+import { textoErrorCorto } from "@/lib/publicidad/plan";
 
 // Refs #855 — sin sesión de usuario (lo llama un cron, no una
 // persona). Pública en el middleware (lib/rutas-publicas.ts). El

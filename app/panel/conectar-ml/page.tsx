@@ -308,6 +308,16 @@ export default async function ConectarMlPage({
         </ListaFilas>
       )}
 
+      {/* Fase A1 de stock en Falabella (Refs #847): única entrada al panel
+          de solo lectura «Publicado vs stock». */}
+      {cuentasFalabella.some((c) => !c.desconectadaTs) && (
+        <p>
+          <BotonLink href="/panel/falabella/stock" variante="secundario">
+            Ver publicado vs stock en Falabella
+          </BotonLink>
+        </p>
+      )}
+
       {puedeConectar && (
         <form action={conectarCuentaFalabella} className={styles.formConectar}>
           <Campo etiqueta="UserID (correo de Seller Center)">
