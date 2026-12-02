@@ -135,7 +135,6 @@ export default async function ConfiguracionFinanzasPage({ searchParams }: { sear
               <Campo etiqueta="IVA de publicidad (%)">
                 <input
                   name="ivaPublicidad"
-                  required
                   inputMode="decimal"
                   placeholder="19"
                   defaultValue={ivaPublicidad ?? ""}
@@ -143,6 +142,7 @@ export default async function ConfiguracionFinanzasPage({ searchParams }: { sear
                 />
               </Campo>
             </div>
+            <p className={styles.ayuda}>Déjalo vacío y guarda para volver a «sin configurar».</p>
             <div className={styles.acciones}>
               <Boton type="submit">Guardar IVA de publicidad</Boton>
             </div>

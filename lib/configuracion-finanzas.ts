@@ -174,10 +174,14 @@ export class IvaPublicidadInvalidoError extends Error {
   }
 }
 
-// «19», «19.0», «19.00» o «19,00» → "19.00". Lanza IvaPublicidadInvalidoError
-// si está vacío, es negativo, tiene más de 2 decimales o pasa de 100.
-export function normalizarIvaPublicidad(texto: string): string {
-  const coincidencia = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(texto.trim());
+// «19», «19.0», «19.00» o «19,00» → "19.00". Vacío (o solo espacios) →
+// null: es la forma de volver a «sin configurar». Lanza
+// IvaPublicidadInvalidoError si es negativo, tiene más de 2 decimales o
+// pasa de 100.
+export function normalizarIvaPublicidad(texto: string): string | null {
+  const recortado = texto.trim();
+  if (recortado === "") return null;
+  const coincidencia = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(recortado);
   if (!coincidencia) throw new IvaPublicidadInvalidoError();
   const entero = BigInt(coincidencia[1]);
   const decimales = (coincidencia[2] ?? "").padEnd(2, "0");
@@ -188,13 +192,15 @@ export function normalizarIvaPublicidad(texto: string): string {
 
 // Guarda SOLO iva_publicidad: Flex, plazo y avisos quedan como estaban.
 // Sin fila, se crea con los mismos defaults que guardarValorFlex (Flex
-// vacío, plazo 3). Pide finanzas.modificar acá también, antes de validar
-// o leer nada. Lo usan Inicio (Inv. con IVA, ROI) y la utilidad después
+// vacío, plazo 3). Vacío → null: con fila, deja iva_publicidad en null sin
+// tocar el resto; sin fila, no crea nada (sigue «sin configurar»). Pide
+// finanzas.modificar acá también, antes de validar o leer nada. Lo usan Inicio (Inv. con IVA, ROI) y la utilidad después
 // de publicidad vía leerConfiguracionFinanzas; esas fórmulas no cambian.
-export async function guardarIvaPublicidad(empresaId: string, usuarioId: string, iva: string): Promise<{ id: string; ivaPublicidad: string }> {
+export async function guardarIvaPublicidad(empresaId: string, usuarioId: string, iva: string): Promise<{ id: string | null; ivaPublicidad: string | null }> {
   await requierePermiso(usuarioId, empresaId, "finanzas", "modificar");
   const ivaPublicidad = normalizarIvaPublicidad(iva);
   const previa = await leerConfiguracionFinanzas(empresaId);
+  if (!previa && ivaPublicidad === null) return { id: null, ivaPublicidad: null };
   const base: DatosConfiguracionFinanzas = previa
     ? filaADatos(previa)
     : {

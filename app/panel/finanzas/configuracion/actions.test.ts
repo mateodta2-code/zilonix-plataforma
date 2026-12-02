@@ -222,7 +222,10 @@ describe("IVA de publicidad desde Finanzas → Configuración (issues #143 y #12
     ]) {
       expect(normalizarIvaPublicidad(entrada)).toBe(salida);
     }
-    for (const malo of ["", "   ", "-1", "100.01", "101", "19.001", "abc", "19%", "1.000", "19.", ".5"]) {
+    // Vacío vuelve a «sin configurar».
+    expect(normalizarIvaPublicidad("")).toBeNull();
+    expect(normalizarIvaPublicidad("   ")).toBeNull();
+    for (const malo of ["-1", "100.01", "101", "19.001", "19.999", "1e2", "abc", "19%", "1.000", "19.", ".5"]) {
       expect(() => normalizarIvaPublicidad(malo), malo).toThrow(IvaPublicidadInvalidoError);
     }
   });
@@ -244,6 +247,17 @@ describe("IVA de publicidad desde Finanzas → Configuración (issues #143 y #12
     expect(await enviarIva("0")).toContain("?ok=");
     expect((await leerConfiguracionFinanzas(e.empresaId))?.ivaPublicidad).toBe("0.00");
     expect((await leerConfiguracionFinanzas(e.empresaId))?.flexValor).toBe("10000.00");
+    // Vacío vuelve a «sin configurar» sin tocar el Flex.
+    expect(await enviarIva("")).toContain("?ok=IVA de publicidad guardado.");
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toMatchObject({ ivaPublicidad: null, flexValor: "10000.00" });
+  });
+
+  it("sin fila, enviar vacío no crea la fila", async () => {
+    const e = await crearEmpresaConPermisos("IVA vacío sin fila", MODIFICAR);
+    Object.assign(sesion, { usuarioId: e.usuarioId, empresaId: e.empresaId });
+    expect(await enviarIva("")).toContain("?ok=");
+    expect(await enviarIva("   ")).toContain("?ok=");
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toBeNull();
   });
 
   it("sin fila de configuración la crea con el IVA y el Flex en null", async () => {
@@ -255,7 +269,7 @@ describe("IVA de publicidad desde Finanzas → Configuración (issues #143 y #12
   it("valor inválido: redirige con el error y no guarda nada", async () => {
     const e = await crearEmpresaConPermisos("IVA inválido", MODIFICAR);
     Object.assign(sesion, { usuarioId: e.usuarioId, empresaId: e.empresaId });
-    for (const malo of ["", "-1", "100.01", "101", "19.001", "abc"]) {
+    for (const malo of ["-1", "100.01", "101", "19.001", "abc"]) {
       expect(await enviarIva(malo)).toContain("?error=IVA de publicidad: tiene que ser un porcentaje entre 0 y 100, con hasta 2 decimales.");
     }
     expect(await leerConfiguracionFinanzas(e.empresaId)).toBeNull();
