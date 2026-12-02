@@ -32,7 +32,7 @@ import {
   clasificarFalabella,
   conteosVacios,
   ESTADOS_CONSTELACION,
-  MAX_CUENTAS_CONSTELACION,
+  MAX_TIENDAS_ANILLO,
   type DatosConstelacion,
   type Marketplace,
   type NodoCuenta,
@@ -176,8 +176,9 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
     generadoTs: ahora.toISOString(),
     totalMovimientos: todas.reduce((s, c) => s + c.movimientos, 0),
     totales,
-    cuentas: todas.slice(0, MAX_CUENTAS_CONSTELACION),
-    cuentasFuera: Math.max(0, todas.length - MAX_CUENTAS_CONSTELACION),
+    // Hasta 4 se dibujan sueltas; más, en el modo agrupado (constelacion-reglas.ts).
+    cuentas: todas.slice(0, MAX_TIENDAS_ANILLO),
+    cuentasFuera: Math.max(0, todas.length - MAX_TIENDAS_ANILLO),
     movimientos: ultimos.map((m) => ({
       id: `${m.tipo}-${m.ref}`,
       tipo: m.tipo,
