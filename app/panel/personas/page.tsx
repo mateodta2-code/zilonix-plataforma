@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { obtenerContextoPanel } from "@/lib/panel-contexto";
 import { normalizarParametro } from "@/lib/filtros-listado";
 import { tienePermiso } from "@/lib/roles";
+import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { Pestanas } from "@/components/marco/Pestanas";
 import { SinAcceso } from "@/components/marco/SinAcceso";
@@ -29,7 +31,22 @@ export default async function PersonasPage({ searchParams }: { searchParams: Rec
   }
 
   const pedida = normalizarParametro(searchParams.seccion);
+  // Si pide una pestaña que su rol no puede abrir, pasa a la primera
+  // permitida (esa sí está en `visibles`, así que no hay bucle).
+  if (pedida && ["personas", "invitar", "roles"].includes(pedida) && !visibles.some((s) => s.id === pedida)) {
+    redirect(`/panel/personas?seccion=${visibles[0].id}`);
+  }
   const actual = visibles.find((s) => s.id === pedida)?.id ?? visibles[0].id;
+
+  // Candado en la propia página para la pestaña activa; los Seccion* lo
+  // vuelven a revalidar (defensa en profundidad).
+  const [modulo, accion] = actual === "personas" ? (["personas", "consultar"] as const) : actual === "invitar" ? (["personas", "crear"] as const) : (["configuracion", "autorizar"] as const);
+  try {
+    await requierePermiso(usuario.id, empresa.id, modulo, accion);
+  } catch (e) {
+    if (!(e instanceof SinPermisoError)) throw e;
+    return <SinAcceso mensaje={`Tu rol (${rolNombre}) no puede ver esta sección de ${empresa.nombre}.`} />;
+  }
   const error = normalizarParametro(searchParams.error);
   const ok = normalizarParametro(searchParams.ok);
 
