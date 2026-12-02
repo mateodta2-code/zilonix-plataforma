@@ -109,11 +109,12 @@ export function posicionNombre(nodo: Punto, nucleo: Punto): Punto {
 // sobre la disposición de 4: una rejilla de la que se quitan los puntos que
 // caen encima de un hexágono, una burbuja, su texto, un nombre, una línea
 // o ZIX. Luego se reparten parejo por ángulo, así rodean todo el dibujo.
-export const RADIO_FLOTANTE = 15;
+// Un poco más grandes que las burbujas de estado (17), pedido del usuario.
+export const RADIO_FLOTANTE = 22;
 // Radio alrededor de cada tienda grande donde no puede caer una flotante:
 // su órbita de burbujas, la burbuja y su etiqueta, y aire de sobra.
 export const ORBITA_LIBRE = RADIO_ORBITA + RADIO_BURBUJA + 30;
-const PASO_REJILLA = 38;
+const PASO_REJILLA = 52;
 const MARGEN = 6;
 
 function distanciaASegmento(p: Punto, a: Punto, b: Punto): number {
@@ -416,7 +417,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
                   style={{ animationDelay: `${-((i * 0.37) % 3)}s` }}
                 >
                   <polygon points={hexagono(centro, RADIO_FLOTANTE)} />
-                  <text x={centro.x} y={centro.y + 3.5} className={styles.flotanteIniciales}>
+                  <text x={centro.x} y={centro.y + 4.5} className={styles.flotanteIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
                   <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy. Toca para verla en grande.`}</title>
