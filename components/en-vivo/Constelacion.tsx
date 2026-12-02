@@ -1,19 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { leerConstelacionAction } from "@/app/panel/en-vivo/actions";
 import { SEGUNDOS_REFRESCO } from "@/lib/en-vivo/calculo";
 import {
-  agruparPorMarketplace,
   burbujasQueSubieron,
   ESTADOS_CONSTELACION,
   ETIQUETA_CORTA,
   ETIQUETA_ESTADO,
   ETIQUETA_MOVIMIENTO,
-  MAX_CUENTAS_CONSTELACION,
-  modoAgrupado,
   NOMBRE_MARKETPLACE,
-  ordenAnillo,
+  repartirTiendas,
   type DatosConstelacion,
   type EstadoConstelacion,
   type NodoCuenta,
@@ -44,10 +41,9 @@ const RADIO_NODO = 50;
 // celebración justo cuando hace falta.
 const ZIX_PROPORCION = 148 / 220;
 const DURACION_CELEBRACION_MS = 63 * 70;
-// Más chico con 3 o 4 cuentas (no tapa el nombre de la de arriba) y en el
-// modo agrupado (cabe dentro del anillo de tiendas).
-function altoZix(cuentas: number, agrupado = false): number {
-  return agrupado || cuentas >= 3 ? 150 : 205;
+// Más chico con 3 o 4 cuentas: así no tapa el nombre de la cuenta de arriba.
+function altoZix(cuentas: number): number {
+  return cuentas >= 3 ? 150 : 205;
 }
 // Distancia del centro del núcleo a los pies de ZIX (la plataforma).
 const PIES_ZIX = 62;
@@ -94,7 +90,7 @@ export function posicionesBurbujas(nodo: Punto, nucleo: Punto): Punto[] {
 
 // Dónde va el nombre de la cuenta: centrado bajo el hexágono, o encima si
 // la cuenta está abajo (ahí el abanico de burbujas mira hacia abajo).
-export function posicionNombre(nodo: Punto, nucleo: Punto, radio = RADIO_NODO): Punto {
+export function posicionNombre(nodo: Punto, nucleo: Punto): Punto {
   const dx = nucleo.x - nodo.x;
   const dy = nucleo.y - nodo.y;
   const largo = Math.hypot(dx, dy) || 1;
@@ -102,85 +98,95 @@ export function posicionNombre(nodo: Punto, nucleo: Punto, radio = RADIO_NODO): 
   const uy = dy / largo;
   // Cuenta a un lado: centrado justo debajo del hexágono (pedido del
   // usuario, 2-dic-2026), más pegado que antes para no rozar «Preparar».
-  if (Math.abs(ux) >= Math.abs(uy)) return { x: nodo.x, y: nodo.y + radio + 17 };
+  if (Math.abs(ux) >= Math.abs(uy)) return { x: nodo.x, y: nodo.y + RADIO_NODO + 17 };
   // Cuenta arriba (núcleo abajo): debajo; cuenta abajo: encima.
-  return uy > 0 ? { x: nodo.x, y: nodo.y + radio + 22 } : { x: nodo.x, y: nodo.y - radio - 14 };
+  return uy > 0 ? { x: nodo.x, y: nodo.y + RADIO_NODO + 22 } : { x: nodo.x, y: nodo.y - RADIO_NODO - 14 };
 }
 
-// ── Modo agrupado (más de 4 tiendas, 2-dic-2026) ──
-// ZIX en el centro, un anillo con un punto por tienda alrededor de él, y
-// afuera un hexágono grande por marketplace con la suma de sus tiendas.
-const RADIO_GRUPO = 60;
-export const RADIO_PUNTO = 13;
-const ANILLO = { rx: 220, ry: 212 };
+// ── Tiendas flotantes (más de 4, 2-dic-2026, pedido del usuario) ──
+// Las 4 que más venden van grandes, como siempre; las demás flotan en
+// pequeño en los huecos libres alrededor. Los huecos se calculan una vez
+// sobre la disposición de 4: una rejilla de la que se quitan los puntos que
+// caen encima de un hexágono, una burbuja, su texto, un nombre, una línea
+// o ZIX. Luego se reparten parejo por ángulo, así rodean todo el dibujo.
+export const RADIO_FLOTANTE = 15;
+const PASO_REJILLA = 38;
+const MARGEN = 6;
 
-export function disposicionAgrupada(grupos: number, tiendas: number): { nucleo: Punto; grupos: Punto[]; anillo: Punto[] } {
-  // Un solo marketplace: ZIX y su anillo a la izquierda, el hexágono a la
-  // derecha. Dos: un hexágono a cada lado del anillo.
-  const nucleo = grupos <= 1 ? { x: 370, y: CENTRO.y } : CENTRO;
-  const centrosGrupo = grupos <= 1 ? [{ x: 810, y: CENTRO.y }] : [{ x: 150, y: CENTRO.y }, { x: ANCHO - 150, y: CENTRO.y }];
-  // Empieza arriba y va en el sentido del reloj, repartidos parejo.
-  const anillo = Array.from({ length: tiendas }, (_, i) => {
-    const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(tiendas, 1);
-    return { x: nucleo.x + ANILLO.rx * Math.cos(a), y: nucleo.y + ANILLO.ry * Math.sin(a) };
-  });
-  return { nucleo, grupos: centrosGrupo.slice(0, Math.max(grupos, 0)), anillo };
+function distanciaASegmento(p: Punto, a: Punto, b: Punto): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-export type NodoDibujo = { nodo: NodoCuenta; tiendas: number | null; centro: Punto; radio: number; burbujas: Punto[]; nombre: Punto };
-export type PuntoTienda = { cuenta: NodoCuenta; centro: Punto };
-export type Geometria = { agrupado: boolean; nucleo: Punto; altoZix: number; nodos: NodoDibujo[]; anillo: PuntoTienda[] };
+let huecosCalculados: Punto[] | null = null;
+export function huecosFlotantes(): Punto[] {
+  if (huecosCalculados) return huecosCalculados;
+  const { nucleo, nodos } = disposicion(4);
+  const r = RADIO_FLOTANTE + MARGEN;
+  const libre = (p: Punto) => {
+    // ZIX, su plataforma y «N movimientos hoy».
+    if (Math.abs(p.x - nucleo.x) < 95 + r && p.y > nucleo.y - 125 - r && p.y < nucleo.y + 108 + r) return false;
+    for (const nodo of nodos) {
+      if (Math.hypot(p.x - nodo.x, p.y - nodo.y) < RADIO_NODO + 10 + r) return false;
+      if (distanciaASegmento(p, nucleo, nodo) < r) return false;
+      const nombre = posicionNombre(nodo, nucleo);
+      if (Math.abs(p.x - nombre.x) < 85 + r && Math.abs(p.y - nombre.y + 4) < 8 + r) return false;
+      for (const b of posicionesBurbujas(nodo, nucleo)) {
+        if (Math.hypot(p.x - b.x, p.y - b.y) < RADIO_BURBUJA + r) return false;
+        if (distanciaASegmento(p, nodo, b) < r - 4) return false;
+        if (Math.abs(p.x - b.x) < 32 + r && Math.abs(p.y - (b.y + RADIO_BURBUJA + 9)) < 6 + r) return false;
+      }
+    }
+    return true;
+  };
+  const libres: Punto[] = [];
+  for (let fila = 0, y = 28; y <= ALTO - 28; fila++, y += PASO_REJILLA * 0.87)
+    for (let x = 28 + (fila % 2) * (PASO_REJILLA / 2); x <= ANCHO - 28; x += PASO_REJILLA) {
+      const p = { x: Math.round(x), y: Math.round(y) };
+      if (libre(p)) libres.push(p);
+    }
+  // Por ángulo alrededor del centro: al tomar uno de cada N, quedan repartidos.
+  huecosCalculados = libres.sort((a, b) => Math.atan2(a.y - CENTRO.y, a.x - CENTRO.x) - Math.atan2(b.y - CENTRO.y, b.x - CENTRO.x));
+  return huecosCalculados;
+}
 
-// Todo lo que se dibuja, para 1-4 cuentas sueltas o para el modo agrupado.
-export function geometriaConstelacion(cuentas: NodoCuenta[]): Geometria {
-  if (!modoAgrupado(cuentas.length)) {
-    const { nucleo, nodos } = disposicion(cuentas.length);
-    return {
-      agrupado: false,
-      nucleo,
-      altoZix: altoZix(cuentas.length),
-      nodos: cuentas.map((nodo, i) => ({ nodo, tiendas: null, centro: nodos[i], radio: RADIO_NODO, burbujas: posicionesBurbujas(nodos[i], nucleo), nombre: posicionNombre(nodos[i], nucleo) })),
-      anillo: [],
-    };
-  }
-  const grupos = agruparPorMarketplace(cuentas);
-  const tiendas = ordenAnillo(cuentas);
-  const d = disposicionAgrupada(grupos.length, tiendas.length);
+export function lugaresFlotantes(cantidad: number): Punto[] {
+  const huecos = huecosFlotantes();
+  const k = Math.min(cantidad, huecos.length);
+  return Array.from({ length: k }, (_, i) => huecos[Math.floor((i * huecos.length) / k)]);
+}
+
+export type NodoDibujo = { nodo: NodoCuenta; centro: Punto; burbujas: Punto[]; nombre: Punto };
+export type TiendaFlotante = { cuenta: NodoCuenta; centro: Punto };
+export type Geometria = { nucleo: Punto; altoZix: number; nodos: NodoDibujo[]; flotantes: TiendaFlotante[]; elegida: string | null };
+
+// Todo lo que se dibuja: hasta 4 grandes y, si hay más, las flotantes.
+export function geometriaConstelacion(cuentas: NodoCuenta[], elegida: string | null = null): Geometria {
+  const reparto = repartirTiendas(cuentas, elegida);
+  const { nucleo, nodos } = disposicion(reparto.grandes.length);
+  const lugares = lugaresFlotantes(reparto.flotantes.length);
   return {
-    agrupado: true,
-    nucleo: d.nucleo,
-    altoZix: altoZix(cuentas.length, true),
-    nodos: grupos.map((g, i) => ({
-      nodo: g,
-      tiendas: g.tiendas,
-      centro: d.grupos[i],
-      radio: RADIO_GRUPO,
-      burbujas: posicionesBurbujas(d.grupos[i], d.nucleo),
-      nombre: posicionNombre(d.grupos[i], d.nucleo, RADIO_GRUPO),
-    })),
-    anillo: tiendas.map((cuenta, i) => ({ cuenta, centro: d.anillo[i] })),
+    nucleo,
+    altoZix: altoZix(reparto.grandes.length),
+    nodos: reparto.grandes.map((nodo, i) => ({ nodo, centro: nodos[i], burbujas: posicionesBurbujas(nodos[i], nucleo), nombre: posicionNombre(nodos[i], nucleo) })),
+    flotantes: lugares.map((centro, i) => ({ cuenta: reparto.flotantes[i], centro })),
+    elegida: reparto.elegida,
   };
 }
 
 // De dónde sale y a dónde llega la partícula de un estado que subió.
-// - Sueltas: del hexágono de la cuenta (la venta, del pecho de ZIX) a su burbuja.
-// - Agrupado: la venta sale de ZIX hacia el punto de la tienda que vendió,
-//   así se ve cuál fue; los demás estados, del punto de la tienda a la
-//   burbuja de su marketplace.
+// - Grande: del hexágono de la cuenta (la venta, del pecho de ZIX) a su burbuja.
+// - Flotante: solo la venta, de ZIX hasta la tienda (así se ve cuál vendió);
+//   lo demás solo la enciende.
 export function trayectoParticula(geo: Geometria, cuentaId: string, estado: EstadoConstelacion): { desde: Punto; hasta: Punto } | null {
-  const indiceEstado = ESTADOS_CONSTELACION.indexOf(estado);
   const venta = estado === "ventas";
   const pecho = pechoZix(geo.nucleo, geo.altoZix);
-  if (!geo.agrupado) {
-    const n = geo.nodos.find((x) => x.nodo.id === cuentaId);
-    if (!n) return null;
-    return { desde: venta ? pecho : n.centro, hasta: n.burbujas[indiceEstado] };
-  }
-  const punto = geo.anillo.find((p) => p.cuenta.id === cuentaId);
-  if (!punto) return null;
-  if (venta) return { desde: pecho, hasta: punto.centro };
-  const grupo = geo.nodos.find((n) => n.nodo.marketplace === punto.cuenta.marketplace);
-  return grupo ? { desde: punto.centro, hasta: grupo.burbujas[indiceEstado] } : null;
+  const n = geo.nodos.find((x) => x.nodo.id === cuentaId);
+  if (n) return { desde: venta ? pecho : n.centro, hasta: n.burbujas[ESTADOS_CONSTELACION.indexOf(estado)] };
+  const f = geo.flotantes.find((x) => x.cuenta.id === cuentaId);
+  return f && venta ? { desde: pecho, hasta: f.centro } : null;
 }
 
 function hexagono(c: Punto, r: number): string {
@@ -224,10 +230,14 @@ export function Constelacion({ prueba }: { prueba: number }) {
   const movimientosVistos = useRef<Set<string> | null>(null);
   const contador = useRef(0);
   const ultimosDatos = useRef<DatosConstelacion | null>(null);
-  // Modo agrupado: tiendas cuyo punto se enciende porque algo suyo subió.
+  // Tiendas flotantes que se encienden porque algo suyo subió.
   const [encendidas, setEncendidas] = useState<Set<string>>(new Set());
+  // Tienda flotante que se tocó para verla en grande (null = orden normal).
+  const [elegida, setElegida] = useState<string | null>(null);
+  const elegidaRef = useRef<string | null>(null);
+  elegidaRef.current = elegida;
 
-  const geo = useMemo(() => geometriaConstelacion(datos?.cuentas ?? []), [datos]);
+  const geo = useMemo(() => geometriaConstelacion(datos?.cuentas ?? [], elegida), [datos, elegida]);
   const { nucleo } = geo;
 
   const celebrar = useCallback(() => {
@@ -247,7 +257,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
 
   const lanzar = useCallback(
     (subidas: { cuentaId: string; estado: EstadoConstelacion }[], cuentas: NodoCuenta[]) => {
-      const g = geometriaConstelacion(cuentas);
+      const g = geometriaConstelacion(cuentas, elegidaRef.current);
       const lista = subidas.slice(0, MAX_PARTICULAS).flatMap((s, i) => {
         const trayecto = trayectoParticula(g, s.cuentaId, s.estado);
         if (!trayecto) return [];
@@ -263,8 +273,9 @@ export function Constelacion({ prueba }: { prueba: number }) {
           },
         ];
       });
-      if (g.agrupado && subidas.length > 0) {
-        setEncendidas(new Set(subidas.map((s) => s.cuentaId)));
+      const flotantes = subidas.filter((s) => g.flotantes.some((f) => f.cuenta.id === s.cuentaId));
+      if (flotantes.length > 0) {
+        setEncendidas(new Set(flotantes.map((s) => s.cuentaId)));
         window.setTimeout(() => setEncendidas(new Set()), 5000);
       }
       if (lista.length === 0) return;
@@ -346,10 +357,6 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 <circle key={i} cx={e.x} cy={e.y} r={e.r} className={styles.estrella} style={{ opacity: e.o, animationDelay: `${(i % 9) * 0.6}s` }} />
               ))}
 
-              {geo.agrupado && (
-                <ellipse cx={nucleo.x} cy={nucleo.y} rx={220} ry={212} className={styles.anilloGuia} />
-              )}
-
               {geo.nodos.map(({ nodo: cuenta, centro, burbujas }) => (
                 <g key={`lineas-${cuenta.id}`}>
                   <line x1={nucleo.x} y1={nucleo.y} x2={centro.x} y2={centro.y} className={styles.enlaceCentro} />
@@ -389,41 +396,57 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
               </text>
 
-              {/* Modo agrupado: un punto por tienda, con sus iniciales. Se
-                  enciende cuando algo suyo sube; el nombre, al pasar el mouse. */}
-              {geo.anillo.map(({ cuenta, centro }) => (
+              {/* Tiendas que no están entre las 4 que más venden: flotan en
+                  pequeño. Al tocar una, pasa a grande (cambia con la 4.ª). */}
+              {geo.flotantes.map(({ cuenta, centro }, i) => (
                 <g
-                  key={`punto-${cuenta.id}`}
-                  className={`${styles.punto} ${cuenta.marketplace === "falabella" ? styles.puntoFalabella : ""} ${encendidas.has(cuenta.id) ? styles.puntoEncendido : ""}`}
+                  key={`flotante-${cuenta.id}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Ver ${cuenta.nombre} en grande`}
+                  onClick={() => setElegida(cuenta.id)}
+                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setElegida(cuenta.id))}
+                  className={`${styles.flotante} ${cuenta.marketplace === "falabella" ? styles.flotanteFalabella : ""} ${encendidas.has(cuenta.id) ? styles.flotanteEncendida : ""}`}
+                  style={{ animationDelay: `${-((i * 0.37) % 3)}s` }}
                 >
-                  <circle cx={centro.x} cy={centro.y} r={RADIO_PUNTO} />
-                  <text x={centro.x} y={centro.y + 3.5} className={styles.puntoIniciales}>
+                  <polygon points={hexagono(centro, RADIO_FLOTANTE)} />
+                  <text x={centro.x} y={centro.y + 3.5} className={styles.flotanteIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
-                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy`}</title>
+                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy. Toca para verla en grande.`}</title>
                 </g>
               ))}
 
-              {geo.nodos.map(({ nodo: cuenta, tiendas, centro, radio, burbujas, nombre }) => (
-                <g key={cuenta.id}>
-                  <circle cx={centro.x} cy={centro.y} r={radio + 10} className={styles.arcoGiratorio} />
-                  <polygon points={hexagono(centro, radio)} className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""}`} />
+              {geo.nodos.map(({ nodo: cuenta, centro, burbujas, nombre }) => {
+                const esElegida = cuenta.id === geo.elegida;
+                return (
+                <g key={cuenta.id} className={styles.nodoGrupo}>
+                  <circle cx={centro.x} cy={centro.y} r={RADIO_NODO + 10} className={styles.arcoGiratorio} />
+                  <polygon
+                    points={hexagono(centro, RADIO_NODO)}
+                    className={`${styles.nodo} ${cuenta.marketplace === "falabella" ? styles.nodoFalabella : ""} ${esElegida ? styles.nodoElegido : ""}`}
+                    {...(esElegida
+                      ? {
+                          role: "button",
+                          tabIndex: 0,
+                          "aria-label": `Volver al orden normal`,
+                          onClick: () => setElegida(null),
+                          onKeyDown: (e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setElegida(null)),
+                        }
+                      : {})}
+                  />
                   <text x={centro.x} y={centro.y} className={styles.nodoIniciales}>
-                    {tiendas === null ? iniciales(cuenta.nombre) : cuenta.marketplace === "ml" ? "ML" : "F"}
+                    {iniciales(cuenta.nombre)}
                   </text>
                   <text x={centro.x} y={centro.y + 22} className={styles.nodoNumero}>
                     {cuenta.movimientos.toLocaleString("es-CO")}
                   </text>
                   <text x={nombre.x} y={nombre.y} className={styles.nodoNombre}>
-                    {/* Agrupado: solo «15 tiendas»; el marketplace ya lo dicen el color y «ML»/«F» (el nombre largo se montaba sobre «Preparar»). */}
-                    {tiendas === null ? cuenta.nombre.slice(0, 28) : `${tiendas} ${tiendas === 1 ? "tienda" : "tiendas"}`}
+                    {cuenta.nombre.slice(0, 28)}
                   </text>
                   <title>
-                    {tiendas === null
-                      ? `${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy`
-                      : `${cuenta.nombre}, suma de ${tiendas} ${tiendas === 1 ? "tienda" : "tiendas"}: ${cuenta.movimientos} movimientos hoy`}
+                    {`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy${esElegida ? ". Toca para volver al orden normal." : ""}`}
                   </title>
-
                   {burbujas.map((b, i) => {
                     const estado = ESTADOS_CONSTELACION[i];
                     const llega = destinos.has(`${b.x}-${b.y}`);
@@ -436,12 +459,13 @@ export function Constelacion({ prueba }: { prueba: number }) {
                         <text x={b.x} y={b.y + RADIO_BURBUJA + 12} className={styles.burbujaEtiqueta}>
                           {ETIQUETA_CORTA[estado]}
                         </text>
-                        <title>{`${cuenta.nombre}${tiendas === null ? "" : " (todas sus tiendas)"} · ${ETIQUETA_ESTADO[estado]}: ${cuenta.conteos[estado]}`}</title>
+                        <title>{`${cuenta.nombre} · ${ETIQUETA_ESTADO[estado]}: ${cuenta.conteos[estado]}`}</title>
                       </g>
                     );
                   })}
                 </g>
-              ))}
+                );
+              })}
 
               {particulas.map((p) => (
                 <g key={p.id} aria-hidden="true" className={styles[`estado_${p.estado}`]}>
@@ -476,14 +500,16 @@ export function Constelacion({ prueba }: { prueba: number }) {
                 ))}
             </ul>
           )}
-          {geo.agrupado && (
+          {geo.flotantes.length > 0 && (
             <p className={styles.nota}>
-              Con más de {MAX_CUENTAS_CONSTELACION} tiendas se agrupan por marketplace: cada punto del anillo es una tienda. Pasa el mouse por un punto para ver su nombre y sus números.
+              {geo.elegida
+                ? "Toca otra vez la tienda que pasaste a grande para volver al orden normal."
+                : "En grande, las 4 tiendas que más venden hoy. Toca una de las pequeñas para verla en grande; pasa el mouse para ver su nombre y sus números."}
             </p>
           )}
           {datos.cuentasFuera > 0 && (
             <p className={styles.nota}>
-              Se dibujan las {datos.cuentas.length} tiendas con más movimiento; {datos.cuentasFuera} {datos.cuentasFuera === 1 ? "tienda más suma" : "tiendas más suman"} en las tarjetas de arriba.
+              Se dibujan las {datos.cuentas.length} tiendas que más venden; {datos.cuentasFuera} {datos.cuentasFuera === 1 ? "tienda más suma" : "tiendas más suman"} en las tarjetas de arriba.
             </p>
           )}
           {error && <p className={styles.aviso}>{error}</p>}

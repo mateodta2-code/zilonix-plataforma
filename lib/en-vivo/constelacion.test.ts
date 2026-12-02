@@ -6,19 +6,17 @@ vi.mock("@/lib/permisos", () => ({ requierePermiso: vi.fn() }));
 vi.mock("@/app/panel/en-vivo/actions", () => ({ leerConstelacionAction: vi.fn() }));
 
 import {
-  agruparPorMarketplace,
   burbujasQueSubieron,
   clasificarEnvio,
   clasificarFalabella,
   conteosVacios,
-  MAX_TIENDAS_ANILLO,
-  modoAgrupado,
+  MAX_TIENDAS_CONSTELACION,
   movimientoFalabella,
-  ordenAnillo,
+  repartirTiendas,
   type Marketplace,
   type NodoCuenta,
 } from "./constelacion-reglas";
-import { disposicion, geometriaConstelacion, posicionesBurbujas, RADIO_ORBITA, RADIO_PUNTO, trayectoParticula } from "@/components/en-vivo/Constelacion";
+import { disposicion, geometriaConstelacion, posicionesBurbujas, RADIO_FLOTANTE, RADIO_ORBITA, trayectoParticula } from "@/components/en-vivo/Constelacion";
 
 // Vista «Constelación» de En vivo (1-dic-2026): reglas puras.
 
@@ -113,81 +111,73 @@ describe("geometría", () => {
   });
 });
 
-// Modo agrupado (2-dic-2026): vendedores con más de 4 tiendas.
+// Más de 4 tiendas (2-dic-2026): 4 grandes y el resto flotando.
 function tienda(id: string, marketplace: Marketplace, ventas = 0, movimientos = 0): NodoCuenta {
   return { id, nombre: `Tienda ${id}`, marketplace, movimientos, conteos: { ...conteosVacios(), ventas } };
 }
-function tiendas(ml: number, falabella: number): NodoCuenta[] {
-  return [
-    ...Array.from({ length: ml }, (_, i) => tienda(`ml${String(i).padStart(2, "0")}`, "ml", i, i * 2)),
-    ...Array.from({ length: falabella }, (_, i) => tienda(`fa${String(i).padStart(2, "0")}`, "falabella", 1, 1)),
-  ];
+function tiendas(n: number): NodoCuenta[] {
+  return Array.from({ length: n }, (_, i) => tienda(`t${String(i).padStart(2, "0")}`, i % 4 === 3 ? "falabella" : "ml", n - i, n - i));
 }
 const distancia = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-describe("modo agrupado", () => {
-  it("se activa solo con más de 4 tiendas", () => {
-    expect(modoAgrupado(4)).toBe(false);
-    expect(modoAgrupado(5)).toBe(true);
-    expect(geometriaConstelacion(tiendas(4, 0)).agrupado).toBe(false);
-    expect(geometriaConstelacion(tiendas(4, 1)).agrupado).toBe(true);
+describe("tiendas flotantes", () => {
+  it("las 4 primeras van grandes y el resto flota; con 4 o menos no flota ninguna", () => {
+    expect(repartirTiendas(tiendas(4), null).flotantes).toHaveLength(0);
+    const r = repartirTiendas(tiendas(7), null);
+    expect(r.grandes.map((c) => c.id)).toEqual(["t00", "t01", "t02", "t03"]);
+    expect(r.flotantes.map((c) => c.id)).toEqual(["t04", "t05", "t06"]);
+    expect(r.elegida).toBeNull();
   });
 
-  it("agrupa por marketplace sumando los conteos de sus tiendas, Mercado Libre primero", () => {
-    const grupos = agruparPorMarketplace(tiendas(3, 2));
-    expect(grupos.map((g) => [g.id, g.tiendas])).toEqual([
-      ["grupo-ml", 3],
-      ["grupo-falabella", 2],
-    ]);
-    expect(grupos[0].conteos.ventas).toBe(0 + 1 + 2);
-    expect(grupos[0].movimientos).toBe(0 + 2 + 4);
-    expect(grupos[1].conteos.ventas).toBe(2);
-    expect(agruparPorMarketplace(tiendas(6, 0)).map((g) => g.id)).toEqual(["grupo-ml"]);
+  it("al tocar una flotante cambia de lugar con la 4.ª grande; las demás no se mueven", () => {
+    const r = repartirTiendas(tiendas(7), "t05");
+    expect(r.grandes.map((c) => c.id)).toEqual(["t00", "t01", "t02", "t05"]);
+    expect(r.flotantes.map((c) => c.id)).toEqual(["t04", "t03", "t06"]);
+    expect(r.elegida).toBe("t05");
   });
 
-  it("el anillo va por marketplace y nombre, no por movimiento (los puntos no saltan entre refrescos)", () => {
-    const orden = ordenAnillo([tienda("b", "falabella", 0, 99), tienda("z", "ml", 0, 1), tienda("a", "ml", 0, 50)]).map((c) => c.id);
-    expect(orden).toEqual(["a", "z", "b"]);
+  it("si la elegida ya no está (o ya es grande), queda el orden normal", () => {
+    expect(repartirTiendas(tiendas(7), "no-existe").elegida).toBeNull();
+    expect(repartirTiendas(tiendas(7), "t01").grandes.map((c) => c.id)).toEqual(["t00", "t01", "t02", "t03"]);
   });
 
-  it.each([
-    [5, 0],
-    [15, 5],
-    [20, 0],
-    [MAX_TIENDAS_ANILLO - 4, 4],
-  ])("con %i de ML y %i de Falabella nada se monta", (ml, fa) => {
-    const geo = geometriaConstelacion(tiendas(ml, fa));
-    expect(geo.anillo).toHaveLength(ml + fa);
-    expect(geo.nodos).toHaveLength(fa > 0 ? 2 : 1);
-    // Puntos entre sí: al menos un punto de aire entre bordes.
-    for (let i = 0; i < geo.anillo.length; i++)
-      for (let j = i + 1; j < geo.anillo.length; j++)
-        expect(distancia(geo.anillo[i].centro, geo.anillo[j].centro)).toBeGreaterThan(RADIO_PUNTO * 2 + 4);
-    // Puntos contra hexágonos grandes (con su arco) y sus burbujas.
-    for (const { centro } of geo.anillo)
+  it.each([5, 15, 20, MAX_TIENDAS_CONSTELACION])("con %i tiendas caben todas y nada se monta", (n) => {
+    const geo = geometriaConstelacion(tiendas(n));
+    expect(geo.nodos).toHaveLength(4);
+    expect(geo.flotantes).toHaveLength(n - 4);
+    const r = RADIO_FLOTANTE;
+    for (let i = 0; i < geo.flotantes.length; i++)
+      for (let j = i + 1; j < geo.flotantes.length; j++) expect(distancia(geo.flotantes[i].centro, geo.flotantes[j].centro)).toBeGreaterThan(r * 2 + 4);
+    for (const { centro } of geo.flotantes) {
       for (const n of geo.nodos) {
-        expect(distancia(centro, n.centro)).toBeGreaterThan(n.radio + 10 + RADIO_PUNTO);
-        for (const b of n.burbujas) expect(distancia(centro, b)).toBeGreaterThan(17 + RADIO_PUNTO);
+        expect(distancia(centro, n.centro)).toBeGreaterThan(50 + 10 + r);
+        for (const b of n.burbujas) expect(distancia(centro, b)).toBeGreaterThan(17 + r);
       }
-    // Todo dentro del lienzo de 1000×660.
-    for (const { centro } of geo.anillo) {
-      expect(centro.x).toBeGreaterThan(RADIO_PUNTO);
-      expect(centro.x).toBeLessThan(1000 - RADIO_PUNTO);
-      expect(centro.y).toBeGreaterThan(RADIO_PUNTO);
-      expect(centro.y).toBeLessThan(660 - RADIO_PUNTO);
+      // Fuera de ZIX y dentro del lienzo de 1000×660.
+      expect(Math.abs(centro.x - geo.nucleo.x) > 95 || centro.y < geo.nucleo.y - 125 || centro.y > geo.nucleo.y + 108).toBe(true);
+      expect(centro.x).toBeGreaterThan(r);
+      expect(centro.x).toBeLessThan(1000 - r);
+      expect(centro.y).toBeGreaterThan(r);
+      expect(centro.y).toBeLessThan(660 - r);
     }
   });
 
-  it("la venta sale de ZIX hacia el punto de la tienda; lo demás va del punto a la burbuja de su marketplace", () => {
-    const geo = geometriaConstelacion(tiendas(10, 3));
-    const punto = geo.anillo.find((p) => p.cuenta.id === "fa01")!;
-    const venta = trayectoParticula(geo, "fa01", "ventas")!;
-    expect(venta.hasta).toEqual(punto.centro);
+  it("rodean el dibujo: hay flotantes a la izquierda, a la derecha, arriba y abajo", () => {
+    const { flotantes, nucleo } = geometriaConstelacion(tiendas(12));
+    expect(flotantes.some((f) => f.centro.x < nucleo.x - 150)).toBe(true);
+    expect(flotantes.some((f) => f.centro.x > nucleo.x + 150)).toBe(true);
+    expect(flotantes.some((f) => f.centro.y < nucleo.y - 100)).toBe(true);
+    expect(flotantes.some((f) => f.centro.y > nucleo.y + 100)).toBe(true);
+  });
+
+  it("la venta de una flotante sale de ZIX hacia ella; lo demás no lanza partícula", () => {
+    const geo = geometriaConstelacion(tiendas(8));
+    const f = geo.flotantes.find((x) => x.cuenta.id === "t06")!;
+    const venta = trayectoParticula(geo, "t06", "ventas")!;
+    expect(venta.hasta).toEqual(f.centro);
     expect(venta.desde.x).toBeCloseTo(geo.nucleo.x, 5);
-    const falabella = geo.nodos.find((n) => n.nodo.marketplace === "falabella")!;
-    const enCamino = trayectoParticula(geo, "fa01", "en_camino")!;
-    expect(enCamino.desde).toEqual(punto.centro);
-    expect(enCamino.hasta).toEqual(falabella.burbujas[3]);
-    expect(trayectoParticula(geo, "no-existe", "ventas")).toBeNull();
+    expect(trayectoParticula(geo, "t06", "en_camino")).toBeNull();
+    // Grande: igual que siempre, a su burbuja.
+    expect(trayectoParticula(geo, "t00", "en_camino")!.hasta).toEqual(geo.nodos[0].burbujas[3]);
   });
 });

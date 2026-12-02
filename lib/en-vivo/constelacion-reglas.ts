@@ -46,56 +46,39 @@ export type DatosConstelacion = {
   totalMovimientos: number;
   totales: Conteos;
   cuentas: NodoCuenta[];
-  // Cuentas conectadas que no se dibujan (pasan de MAX_TIENDAS_ANILLO).
+  // Cuentas conectadas que no se dibujan (pasan de MAX_TIENDAS_CONSTELACION).
   cuentasFuera: number;
   movimientos: Movimiento[];
 };
 
-// Hasta 4 cuentas, cada una es su propio hexágono con sus 6 burbujas. Más
-// de 4 no caben sin que las órbitas choquen: la vista pasa sola al modo
-// agrupado (2-dic-2026, pedido del usuario para vendedores con 15-20
-// tiendas): un hexágono grande por marketplace con la SUMA de sus tiendas,
-// y un anillo alrededor de ZIX con un punto por tienda.
+// Las 4 tiendas que más venden hoy son hexágonos grandes con sus 6
+// burbujas (más de 4 no caben sin que las órbitas choquen). Las demás
+// (2-dic-2026, pedido del usuario para vendedores con 15-20 tiendas) flotan
+// alrededor en pequeño; al tocar una pasa a grande en el lugar de la 4.ª y
+// al tocarla otra vez todo vuelve al orden normal.
 export const MAX_CUENTAS_CONSTELACION = 4;
-// Puntos que caben en el anillo sin montarse. Las que pasen de aquí (las de
-// menos movimiento) solo suman en las tarjetas de arriba, con aviso.
-export const MAX_TIENDAS_ANILLO = 30;
+// Tiendas que se dibujan en total (grandes + flotantes) sin montarse. Las
+// que pasen de aquí (las que menos venden) solo suman en las tarjetas.
+export const MAX_TIENDAS_CONSTELACION = 30;
 
-export function modoAgrupado(cuentas: number): boolean {
-  return cuentas > MAX_CUENTAS_CONSTELACION;
-}
-
-export type GrupoMarketplace = NodoCuenta & { tiendas: number };
-
-// Un nodo por marketplace con la suma de sus tiendas (Mercado Libre
-// primero). El id es fijo («grupo-ml», «grupo-falabella») para que
-// burbujasQueSubieron compare un refresco con el anterior igual que con
-// cuentas sueltas.
-export function agruparPorMarketplace(cuentas: NodoCuenta[]): GrupoMarketplace[] {
-  return (["ml", "falabella"] as const).flatMap((marketplace) => {
-    const suyas = cuentas.filter((c) => c.marketplace === marketplace);
-    if (suyas.length === 0) return [];
-    const conteos = conteosVacios();
-    for (const c of suyas) for (const e of ESTADOS_CONSTELACION) conteos[e] += c.conteos[e];
-    return [
-      {
-        id: `grupo-${marketplace}`,
-        nombre: NOMBRE_MARKETPLACE[marketplace],
-        marketplace,
-        movimientos: suyas.reduce((s, c) => s + c.movimientos, 0),
-        conteos,
-        tiendas: suyas.length,
-      },
-    ];
-  });
-}
-
-// Orden de los puntos del anillo: por marketplace y luego por nombre. NO
-// por movimiento: si no, los puntos cambiarían de lugar en cada refresco y
-// nadie encontraría su tienda.
-export function ordenAnillo(cuentas: NodoCuenta[]): NodoCuenta[] {
-  const peso = { ml: 0, falabella: 1 } as const;
-  return [...cuentas].sort((a, b) => peso[a.marketplace] - peso[b.marketplace] || a.nombre.localeCompare(b.nombre) || a.id.localeCompare(b.id));
+// Qué tiendas van grandes y cuáles flotan. `cuentas` llega ordenada (las
+// que más venden primero). La elegida (una flotante que se tocó) cambia de
+// lugar con la 4.ª grande: esa pasa a flotar en el sitio que dejó la
+// elegida, así las demás no se mueven.
+export function repartirTiendas(
+  cuentas: NodoCuenta[],
+  elegida: string | null
+): { grandes: NodoCuenta[]; flotantes: NodoCuenta[]; elegida: string | null } {
+  const grandes = cuentas.slice(0, MAX_CUENTAS_CONSTELACION);
+  const flotantes = cuentas.slice(MAX_CUENTAS_CONSTELACION);
+  const i = elegida ? flotantes.findIndex((c) => c.id === elegida) : -1;
+  if (i < 0) return { grandes, flotantes, elegida: null };
+  const cuarta = grandes[grandes.length - 1];
+  return {
+    grandes: [...grandes.slice(0, -1), flotantes[i]],
+    flotantes: flotantes.map((c, k) => (k === i ? cuarta : c)),
+    elegida: flotantes[i].id,
+  };
 }
 
 // Substatus de ML (lib/ml/despachos.ts, tabla oficial /shipment_statuses).
