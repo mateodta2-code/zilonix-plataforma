@@ -2,6 +2,17 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.11 — 2026-12-02
+
+Solo lo de Sharel: «Actualizar SKU desde ML» usa `GET /items/bulk` (reemplazo documentado del multiget `/items?ids=`, que Mercado Libre deprecó y en producción ya responde 403) y muestra el error real (#867, Refs #828). Sin migraciones.
+
+### fix-sku-ml-bulk
+
+- «Actualizar SKU desde ML» (`/panel/sku/sin-vincular`) vuelve a leer el SKU: usa `GET /items/bulk` en lugar del multiget `/items?ids=`, que Mercado Libre deprecó y ya responde 403 (Refs #828).
+- Cada fallo de lectura de un ítem queda en el log (status y código corto de ML, sin tokens ni cuerpo) y en la publicación con un código por causa (401, 403, 404, 429, red, otro).
+- El aviso sale en rojo con el motivo real cuando no se pudo leer ninguna publicación, y la pantalla muestra cuántas publicaciones tienen cada error.
+- El botón queda deshabilitado con «Leyendo… (puede tardar un minuto)» mientras corre, y una segunda lectura simultánea de la misma empresa se rechaza con aviso.
+
 ## v0.5.10 — 2026-12-02
 
 Solo lo de Franky (Inventario): archivar con stock, pestañas «Vigentes» y «Archivados» y confirmaciones en ventana emergente (#833), descarga del kardex más clara (#840) y actualización masiva de productos por archivo (#851). Sin migraciones.

@@ -9,7 +9,8 @@ import { normalizarParametro, normalizarTextoBusqueda } from "@/lib/filtros-list
 import { contarEnMaestraSinInventario, listarPublicacionesSinSkuFiltradas, listarSkus } from "@/lib/ml/sku";
 import { actualizarSkuDesdeMlAction, vincularAction } from "./actions";
 import { AvisosUrl } from "@/components/inventario/Avisos";
-import { contarSkuSinLeer } from "@/lib/ml/sku-publicacion";
+import { contarSkuSinLeer, motivoErrorSkuMl, resumirErroresSkuMl } from "@/lib/ml/sku-publicacion";
+import { BotonActualizarSku } from "./BotonActualizarSku";
 import { Boton, BotonLink, clasesBoton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
@@ -68,11 +69,12 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
     q: normalizarParametro(searchParams.q),
     orden: normalizarParametro(searchParams.orden),
   };
-  const [resultado, skus, enMaestraSinInventario, skuSinLeer] = await Promise.all([
+  const [resultado, skus, enMaestraSinInventario, skuSinLeer, erroresSku] = await Promise.all([
     listarPublicacionesSinSkuFiltradas(empresa.id, { busqueda: filtros.q, orden: filtros.orden, pagina: normalizarParametro(searchParams.pagina) }),
     listarSkus(empresa.id),
     contarEnMaestraSinInventario(empresa.id),
     contarSkuSinLeer(empresa.id),
+    resumirErroresSkuMl(empresa.id),
   ]);
 
   const hayFiltrosActivos = Boolean(normalizarTextoBusqueda(filtros.q) || filtros.orden);
@@ -86,13 +88,24 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
         descripcion="Una publicación queda vinculada si está enlazada a tu inventario o si su SKU de Mercado Libre está en la tabla maestra."
         accion={
           <form action={actualizarSkuDesdeMlAction}>
-            <Boton type="submit" variante="secundario">
-              {skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"}
-            </Boton>
+            <BotonActualizarSku texto={skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"} />
           </form>
         }
       />
       <AvisosUrl searchParams={searchParams} />
+
+      {erroresSku.length > 0 && (
+        <div className={styles.resumenErroresSku} role="status">
+          <p className={styles.tituloResumenErrores}>Errores al leer el SKU desde Mercado Libre</p>
+          <ul>
+            {erroresSku.map((e) => (
+              <li key={e.codigo}>
+                {e.total} {e.total === 1 ? "publicación" : "publicaciones"}: {motivoErrorSkuMl(e.codigo)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {enMaestraSinInventario > 0 && (
         <p className={styles.avisoInventario}>
