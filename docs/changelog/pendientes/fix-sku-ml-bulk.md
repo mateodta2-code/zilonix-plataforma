@@ -1,4 +1,0 @@
-- «Actualizar SKU desde ML» (`/panel/sku/sin-vincular`) vuelve a leer el SKU: usa `GET /items/bulk` en lugar del multiget `/items?ids=`, que Mercado Libre deprecó y ya responde 403 (Refs #828).
-- Cada fallo de lectura de un ítem queda en el log (status y código corto de ML, sin tokens ni cuerpo) y en la publicación con un código por causa (401, 403, 404, 429, red, otro).
-- El aviso sale en rojo con el motivo real cuando no se pudo leer ninguna publicación, y la pantalla muestra cuántas publicaciones tienen cada error.
-- El botón queda deshabilitado con «Leyendo… (puede tardar un minuto)» mientras corre, y una segunda lectura simultánea de la misma empresa se rechaza con aviso.
