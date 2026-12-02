@@ -21,14 +21,15 @@
 // Disponible 0 se manda como available_quantity 0 (no se pausa a mano):
 // supuesto de la pregunta abierta 3, sin confirmar con un caso real.
 //
-// Hoy corre por empresa, desde el botón "Sincronizar ahora" de
-// /panel/inventario/configuracion. El cron para todas las empresas
-// necesita su propio usuario de base (como publicidad_trabajador_user)
-// y queda para la 1.1. Toda llamada a ML pasa por lib/ml/cliente.ts.
+// Corre por empresa: desde el botón "Sincronizar ahora" y, solo, desde el
+// cron (lib/trabajos/sincronizarStockMlProgramada.ts, usuario
+// stock_trabajador_user). Una vendedora con convenio de bodega publica lo que
+// hay en la bodega de la dueña (stock_bodega_convenio) además de lo suyo.
+// Toda llamada a ML pasa por lib/ml/cliente.ts.
 
-import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, publicaciones, syncStockMl } from "@/db/schema";
+import { cuentasMl, publicaciones, skus, syncStockMl } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { cantidadAPublicar, motivoDeItem, type ItemMlStock, type ResultadoPublicacion } from "@/lib/inventario/calculos";
 import { leerConfiguracionInventario } from "@/lib/inventario/configuracion";
@@ -38,6 +39,12 @@ import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 
 export const ESPERA_MS = 60_000;
 const LOTE_SKUS = 50;
+const ESPERA_REINTENTO_BASE_MS = 60_000;
+const ESPERA_REINTENTO_MAX_MS = 6 * 60 * 60_000;
+
+// Espera creciente entre reintentos (Refs #855): 1, 2, 4… minutos hasta 6 h,
+// calculada en SQL al fallar (base * 2^intentos). El SKU sigue pendiente todo
+// ese tiempo; solo se borra la marca cuando ML aceptó todas las publicaciones.
 
 export type ResultadoSyncStock = {
   estado: "apagado" | "ok" | "cortado_por_limite";
@@ -72,10 +79,31 @@ export async function sincronizarStockMlEmpresa(
     tx
       .select({ skuId: syncStockMl.skuId, marca: syncStockMl.pendienteDesdeTs })
       .from(syncStockMl)
-      .where(and(eq(syncStockMl.empresaId, empresaId), isNotNull(syncStockMl.pendienteDesdeTs), lte(syncStockMl.pendienteDesdeTs, limite)))
+      .where(
+        and(
+          eq(syncStockMl.empresaId, empresaId),
+          isNotNull(syncStockMl.pendienteDesdeTs),
+          lte(syncStockMl.pendienteDesdeTs, limite),
+          // En espera por un reintento (backoff): no se toca antes de su hora.
+          or(isNull(syncStockMl.proximoIntentoTs), lte(syncStockMl.proximoIntentoTs, ahora))
+        )
+      )
       .orderBy(syncStockMl.pendienteDesdeTs)
       .limit(LOTE_SKUS)
   );
+
+  // Lo que la dueña tiene en la bodega del convenio, por código de SKU
+  // (mayúscula): la función de base solo devuelve lo de ESTA empresa.
+  const convenio = new Map<string, number>();
+  const codigos = new Map<string, string>();
+  if (pendientes.length > 0) {
+    const filas = (await dbComoEmpresa(empresaId, (tx) => tx.execute(sql`select sku, sum(disponible)::int as total from stock_bodega_convenio() group by sku`))) as unknown as { sku: string; total: number }[];
+    for (const f of filas) convenio.set(f.sku.trim().toUpperCase(), Number(f.total));
+    const cods = await dbComoEmpresa(empresaId, (tx) =>
+      tx.select({ id: skus.id, codigo: skus.codigo }).from(skus).where(and(eq(skus.empresaId, empresaId), inArray(skus.id, pendientes.map((p) => p.skuId))))
+    );
+    for (const c of cods) codigos.set(c.id, c.codigo.trim().toUpperCase());
+  }
 
   const tokens = new Map<string, string | null>();
   async function tokenDe(cuentaMlId: string): Promise<string | null> {
@@ -90,7 +118,8 @@ export async function sincronizarStockMlEmpresa(
     await dbComoEmpresa(empresaId, (tx) =>
       tx.update(syncStockMl).set({ pendienteDesdeTs: null }).where(and(eq(syncStockMl.empresaId, empresaId), eq(syncStockMl.skuId, skuId)))
     );
-    const cantidad = cantidadAPublicar((await disponiblePublicado(empresaId, [skuId])).get(skuId) ?? 0, config.bufferMl);
+    const propio = (await disponiblePublicado(empresaId, [skuId])).get(skuId) ?? 0;
+    const cantidad = cantidadAPublicar(propio + (convenio.get(codigos.get(skuId) ?? "") ?? 0), config.bufferMl);
     const pubs = await dbComoEmpresa(empresaId, (tx) =>
       tx
         .select({ itemId: publicaciones.publicacionIdExterno, cuentaMlId: publicaciones.cuentaMlId })
@@ -115,7 +144,11 @@ export async function sincronizarStockMlEmpresa(
       await dbComoEmpresa(empresaId, (tx) =>
         tx
           .update(syncStockMl)
-          .set({ pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())` })
+          .set({
+            pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())`,
+            intentos: sql`${syncStockMl.intentos} + 1`,
+            proximoIntentoTs: sql`now() + (least(${ESPERA_REINTENTO_BASE_MS}::double precision * power(2, ${syncStockMl.intentos}), ${ESPERA_REINTENTO_MAX_MS}::double precision) * interval '1 millisecond')`,
+          })
           .where(and(eq(syncStockMl.empresaId, empresaId), eq(syncStockMl.skuId, skuId)))
       );
       if (error instanceof LimiteMercadoLibreError) {
@@ -139,7 +172,14 @@ export async function sincronizarStockMlEmpresa(
           ultimoResultado: texto.slice(0, 200),
           // Un rechazo de ML (ej. not_modifiable mientras revisa la
           // publicación) se reintenta en la próxima corrida.
-          ...(fallo > 0 ? { pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())` } : {}),
+          // Con backoff; ML confirmando todo reinicia los intentos.
+          ...(fallo > 0
+            ? {
+                pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())`,
+                intentos: sql`${syncStockMl.intentos} + 1`,
+                proximoIntentoTs: sql`now() + (least(${ESPERA_REINTENTO_BASE_MS}::double precision * power(2, ${syncStockMl.intentos}), ${ESPERA_REINTENTO_MAX_MS}::double precision) * interval '1 millisecond')`,
+              }
+            : { intentos: 0, proximoIntentoTs: null }),
         })
         .where(and(eq(syncStockMl.empresaId, empresaId), eq(syncStockMl.skuId, skuId)));
     });

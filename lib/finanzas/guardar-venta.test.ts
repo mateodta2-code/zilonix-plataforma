@@ -112,6 +112,23 @@ describe("guardarVentaFinanzas (issue #130)", () => {
     });
   });
 
+  // Issue #805: si /items falló en el webhook la foto quedaba null para siempre.
+  it("completa imagen_url si estaba vacía, y nunca pisa una foto que ya existe", async () => {
+    const sinFoto = venta({ lineas: [{ skuCodigo: "FOTO-1" }] });
+    const primera = await guardarVentaFinanzas(empresaId, cuentaMlId, sinFoto);
+    expect((await leer(primera.pedidoId)).lineas[0].imagenUrl).toBeNull();
+
+    await guardarVentaFinanzas(empresaId, cuentaMlId, { ...sinFoto, lineas: [{ ...sinFoto.lineas[0], imagenUrl: "https://a/primera.jpg" }] });
+    expect((await leer(primera.pedidoId)).lineas[0].imagenUrl).toBe("https://a/primera.jpg");
+
+    await guardarVentaFinanzas(empresaId, cuentaMlId, { ...sinFoto, lineas: [{ ...sinFoto.lineas[0], imagenUrl: "https://a/otra.jpg" }] });
+    expect((await leer(primera.pedidoId)).lineas[0].imagenUrl).toBe("https://a/primera.jpg");
+
+    // Una sincronización que otra vez no la trae tampoco la borra.
+    await guardarVentaFinanzas(empresaId, cuentaMlId, sinFoto);
+    expect((await leer(primera.pedidoId)).lineas[0].imagenUrl).toBe("https://a/primera.jpg");
+  });
+
   it("cambiar el costo de la maestra o el valor Flex no cambia ventas congeladas; sí las nuevas", async () => {
     await costo("CAMBIA-1", { costo: "10000", empaque: "0", envioAgencia: "0" });
     const vieja = await guardarVentaFinanzas(empresaId, cuentaMlId, venta({ formaEntrega: "flex", lineas: [{ skuCodigo: "CAMBIA-1" }] }));

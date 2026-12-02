@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasFalabella, pedidosFalabella, pedidosFalabellaEventos } from "@/db/schema";
 import { llamarFalabella } from "@/lib/falabella/cliente";
+import { consultarImagenesProductos } from "@/lib/falabella/producto";
 import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
 import { parsearMontoFalabella } from "@/lib/falabella/montos";
@@ -53,6 +54,8 @@ type ItemOrdenFalabella = {
   PaidPrice: string | number;
   Status: string;
   Currency: string;
+  // MainImage de GetProducts (por SellerSku); se guarda dentro del item, sin migración.
+  ImagenUrl?: string;
 };
 
 function estadoDeOrden(orden: OrdenFalabella): string {
@@ -162,6 +165,17 @@ export async function importarPedidos(
   const { ordenes, truncado } = await obtenerOrdenes(credenciales, desde);
   const itemsPorOrden = await itemsDeTodas(credenciales, ordenes);
 
+  // Issue #805: GetOrderItems no trae foto. Una sola consulta GetProducts por
+  // lote de SKU. Es un extra: si falla, los pedidos se importan igual (sin
+  // foto, y la próxima sincronización lo reintenta). El log no lleva datos.
+  let imagenes = new Map<string, string>();
+  try {
+    const skusLote = [...itemsPorOrden.values()].flat().map((i) => i.Sku).filter((s): s is string => typeof s === "string" && s !== "");
+    imagenes = await consultarImagenesProductos(credenciales, skusLote);
+  } catch (error) {
+    console.warn("[falabella] no se pudieron leer las fotos de los productos:", error instanceof Error ? error.name : "error");
+  }
+
   // Issue #422: los montos se normalizan ANTES de abrir la transacción —
   // un formato no reconocido corta acá, con campo y OrderId, sin haber
   // tocado la base.
@@ -169,6 +183,7 @@ export async function importarPedidos(
     const orderId = orden.OrderId;
     const items = (itemsPorOrden.get(orderId) ?? []).map((item) => ({
       ...item,
+      ...(typeof item.Sku === "string" && imagenes.has(item.Sku.trim()) ? { ImagenUrl: imagenes.get(item.Sku.trim()) } : {}),
       ItemPrice: parsearMontoFalabella(item.ItemPrice, { campo: "ItemPrice", orderId }),
       PaidPrice: parsearMontoFalabella(item.PaidPrice, { campo: "PaidPrice", orderId }),
     }));
@@ -189,15 +204,36 @@ export async function importarPedidos(
   // Las órdenes que no existían (para la notificación de venta nueva).
   const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
-    // Constelación (1-dic-2026): estado guardado antes de esta sincronización.
+    // Revisión de Pablo (#805): el upsert reemplaza `items` completo; si
+    // GetProducts falló o no trajo el SKU, la ImagenUrl ya guardada se
+    // perdía. Se lee lo existente (misma transacción RLS) y se conserva.
     const previas = filas.length === 0
       ? []
       : await tx
-          .select({ id: pedidosFalabella.pedidoIdExterno, estado: pedidosFalabella.estado })
+          .select({ id: pedidosFalabella.pedidoIdExterno, items: pedidosFalabella.items, estado: pedidosFalabella.estado })
           .from(pedidosFalabella)
           .where(and(eq(pedidosFalabella.empresaId, empresaId), inArray(pedidosFalabella.pedidoIdExterno, filas.map((f) => f.orderId))));
+    const imagenPrevia = new Map<string, Map<string, string>>();
+    // Constelación (1-dic-2026): estado guardado antes de esta sincronización.
     const estadoPrevio = new Map(previas.map((p) => [p.id, p.estado]));
     const eventos: (typeof pedidosFalabellaEventos.$inferInsert)[] = [];
+    for (const previa of previas) {
+      const porSku = new Map<string, string>();
+      if (Array.isArray(previa.items)) {
+        for (const it of previa.items as { Sku?: unknown; ImagenUrl?: unknown }[]) {
+          if (typeof it?.Sku === "string" && typeof it.ImagenUrl === "string" && it.ImagenUrl !== "") porSku.set(it.Sku.trim(), it.ImagenUrl);
+        }
+      }
+      imagenPrevia.set(previa.id, porSku);
+    }
+    for (const fila of filas) {
+      const previas = imagenPrevia.get(fila.orderId);
+      if (!previas || previas.size === 0) continue;
+      fila.items = fila.items.map((item) => {
+        const sku = typeof item.Sku === "string" ? item.Sku.trim() : "";
+        return !item.ImagenUrl && previas.has(sku) ? { ...item, ImagenUrl: previas.get(sku) } : item;
+      });
+    }
     for (const { orderId, numeroOrden, fecha, total, moneda, estado, items, envioCiudad, envioDepartamento } of filas) {
       try {
         const [fila] = await tx

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { guardarMetaVentasDiaAction, leerEnVivoAction, quitarMetaVentasDiaAction } from "@/app/panel/en-vivo/actions";
 import { Boton } from "@/components/marco/Boton";
@@ -65,7 +66,9 @@ const VISTAS: { valor: Vista; etiqueta: string }[] = [
   { valor: "constelacion", etiqueta: "Constelación" },
 ];
 
-export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; puedeFijarMeta: boolean }) {
+export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: string; inicial: DatosEnVivo; puedeFijarMeta: boolean }) {
+  const router = useRouter();
+  const cambioEmpresa = useRef(false);
   const [datos, setDatos] = useState(inicial);
   const [ahora, setAhora] = useState(() => new Date());
   const [cometas, setCometas] = useState<Cometa[]>([]);
@@ -122,8 +125,17 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
   const refrescar = useCallback(async () => {
     try {
-      const r = await leerEnVivoAction();
-      if (!r.ok) return;
+      if (cambioEmpresa.current) return;
+      const r = await leerEnVivoAction(empresaId);
+      if (!r.ok) {
+        // La empresa activa ya no es la de esta pantalla: se deja de sondear
+        // y se repinta con la empresa real (issue #842).
+        if (r.cambioEmpresa) {
+          cambioEmpresa.current = true;
+          router.refresh();
+        }
+        return;
+      }
       const d = r.datos;
       setDesconectado(false);
       const recien = idsNuevos(vistas.current, d.ultimas);
@@ -147,7 +159,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
     } catch {
       setDesconectado(true);
     }
-  }, [celebrar]);
+  }, [celebrar, empresaId, router]);
 
   useEffect(() => {
     const intervalo = window.setInterval(() => {
@@ -210,7 +222,11 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
   async function guardarMeta() {
     setAvisoMeta(null);
-    const r = await guardarMetaVentasDiaAction(textoMeta, datos.moneda);
+    const r = await guardarMetaVentasDiaAction(empresaId, textoMeta, datos.moneda);
+    if (!r.ok && r.cambioEmpresa) {
+      cambioEmpresa.current = true;
+      router.refresh();
+    }
     if (!r.ok) return setAvisoMeta(r.mensaje);
     setEditandoMeta(false);
     setTextoMeta("");
@@ -219,7 +235,11 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
 
   async function quitarMeta() {
     setAvisoMeta(null);
-    const r = await quitarMetaVentasDiaAction(datos.moneda);
+    const r = await quitarMetaVentasDiaAction(empresaId, datos.moneda);
+    if (!r.ok && r.cambioEmpresa) {
+      cambioEmpresa.current = true;
+      router.refresh();
+    }
     if (!r.ok) return setAvisoMeta(r.mensaje);
     setEditandoMeta(false);
     await refrescar();
@@ -265,7 +285,7 @@ export function EnVivo({ inicial, puedeFijarMeta }: { inicial: DatosEnVivo; pued
       </header>
 
       {vista === "constelacion" ? (
-        <Constelacion prueba={pruebaConstelacion} />
+        <Constelacion empresaId={empresaId} prueba={pruebaConstelacion} />
       ) : (
       <div className={styles.cuerpo}>
         <div className={styles.cifras}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { leerConstelacionAction } from "@/app/panel/en-vivo/actions";
 import { SEGUNDOS_REFRESCO } from "@/lib/en-vivo/calculo";
@@ -128,7 +129,8 @@ function hora(ts: string): string {
   return new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", timeZone: "America/Bogota" }).format(new Date(ts));
 }
 
-export function Constelacion({ prueba }: { prueba: number }) {
+export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba: number }) {
+  const router = useRouter();
   const [datos, setDatos] = useState<DatosConstelacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [particulas, setParticulas] = useState<Particula[]>([]);
@@ -197,8 +199,11 @@ export function Constelacion({ prueba }: { prueba: number }) {
 
   const refrescar = useCallback(async () => {
     try {
-      const r = await leerConstelacionAction();
-      if (!r.ok) return setError(r.mensaje);
+      const r = await leerConstelacionAction(empresaId);
+      if (!r.ok) {
+        if (r.cambioEmpresa) router.refresh();
+        return setError(r.mensaje);
+      }
       const d = r.datos;
       setError(null);
       lanzar(burbujasQueSubieron(anteriores.current, d.cuentas), d.cuentas);
@@ -219,7 +224,7 @@ export function Constelacion({ prueba }: { prueba: number }) {
     } catch {
       setError("Sin conexión: se reintenta solo.");
     }
-  }, [lanzar, celebrar]);
+  }, [lanzar, celebrar, empresaId, router]);
 
   useEffect(() => {
     void refrescar();

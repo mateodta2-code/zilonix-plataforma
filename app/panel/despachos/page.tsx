@@ -43,6 +43,7 @@ import { EnviarABodega } from "./EnviarABodega";
 import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
+import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
@@ -176,6 +177,10 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
     conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
       ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
       : new Map();
+  const motivoNoAutomatico =
+    pestañaFiltro === "pendientes" && conveniosActivos.length > 0
+      ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
+      : new Map<string, string>();
   const convenioNombrePorId = new Map(convenios.comoVendedora.map((c) => [c.id, c.bodegaNombre]));
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
@@ -231,6 +236,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                   d={{
                     id: d.id,
                     vendedora: d.vendedoraNombre,
+                    automatico: d.automatico,
                     cuentaNickname: c?.cuentaNickname ?? null,
                     numeroPedido: d.numeroPedido,
                     comprador: null,
@@ -370,9 +376,11 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                 estado: convenioPorPedido.get(d.pedidoIdExterno)!.estado,
                                 bodega: convenioNombrePorId.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId) ?? "convenio",
                                 guia: convenioPorPedido.get(d.pedidoIdExterno)!.guia,
+                                automatico: convenioPorPedido.get(d.pedidoIdExterno)!.automatico,
                               }
                             : null
                         }
+                        motivoNoAutomatico={motivoNoAutomatico.get(d.pedidoIdExterno) ?? null}
                       />
                     )}
                     {puedeModificar && pestañaFiltro === "pendientes" && esFlex(d.logisticType) && (

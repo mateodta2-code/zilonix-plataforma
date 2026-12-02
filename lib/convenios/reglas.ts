@@ -53,3 +53,87 @@ export function agruparLineasConvenio<T extends { sku: string; cantidad: number 
   if (acumulado.size === 0) throw new Error("El pedido no tiene productos para enviar.");
   return [...acumulado].map(([sku, cantidad]) => ({ sku, cantidad }));
 }
+
+// Despacho automático al convenio (2-dic, Refs #849) — decisión pura, sin base
+// de datos: la usan el gancho de ventas (crear el despacho) y la tarjeta de
+// Despachos (explicar por qué NO se creó solo), así las dos nunca se contradicen.
+export const HORAS_VENTA_RECIENTE_AUTOMATICO = 72;
+
+export type MotivoSinDespachoAutomatico =
+  | "no_pagado"
+  | "full"
+  | "ya_despachado"
+  | "venta_vieja"
+  | "convenio_inactivo"
+  | "sku_no_coincide"
+  | "sin_stock"
+  | "proveedor_no_coincide";
+
+export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico, string> = {
+  no_pagado: "No se despachó solo: el pedido no está pagado",
+  full: "No se despachó solo: el pedido es de Full",
+  ya_despachado: "No se despachó solo: el pedido ya salió",
+  venta_vieja: "No se despachó solo: la venta no es reciente",
+  convenio_inactivo: "No se despachó solo: el convenio no está activo",
+  sku_no_coincide: "No se despachó solo: el SKU no está en el convenio",
+  sin_stock: "No se despachó solo: sin stock suficiente en el convenio",
+  proveedor_no_coincide: "No se despachó solo: algún producto no es de este proveedor",
+};
+
+export type ConvenioParaDecision = {
+  id: string;
+  estado: string;
+  modo: string;
+  creadoTs: Date;
+  decididoTs: Date | null;
+  terceroId: string | null;
+  // Modo bodega: disponible por SKU (en mayúscula) de SU bodega. Modo proveedor: se ignora.
+  stock: Map<string, number>;
+};
+
+export type EntradaDecisionAutomatica = {
+  pedido: { estado: string; fecha: Date; esFull: boolean; yaDespachado: boolean };
+  lineas: { sku: string; cantidad: number }[];
+  convenios: ConvenioParaDecision[];
+  // Maestra de la vendedora: tercero de cada SKU (en mayúscula); ausente = sin proveedor.
+  terceroPorSku: Map<string, string | null>;
+  ahora: Date;
+};
+
+export type DecisionAutomatica = { despachar: true; convenioId: string } | { despachar: false; motivo: MotivoSinDespachoAutomatico };
+
+export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): DecisionAutomatica {
+  const no = (motivo: MotivoSinDespachoAutomatico): DecisionAutomatica => ({ despachar: false, motivo });
+  if (e.pedido.estado !== "paid") return no("no_pagado");
+  if (e.pedido.esFull) return no("full");
+  if (e.pedido.yaDespachado) return no("ya_despachado");
+  const activos = e.convenios.filter((c) => c.estado === "activo").sort((a, b) => a.creadoTs.getTime() - b.creadoTs.getTime() || a.id.localeCompare(b.id));
+  if (activos.length === 0) return no("convenio_inactivo");
+
+  let lineas: { sku: string; cantidad: number }[];
+  try {
+    lineas = agruparLineasConvenio(e.lineas);
+  } catch {
+    return no("sku_no_coincide");
+  }
+  const limite = e.ahora.getTime() - HORAS_VENTA_RECIENTE_AUTOMATICO * 3600_000;
+  let peor: MotivoSinDespachoAutomatico = "venta_vieja";
+  let hayReciente = false;
+  for (const c of activos) {
+    if (e.pedido.fecha.getTime() < limite || (c.decididoTs && e.pedido.fecha.getTime() <= c.decididoTs.getTime())) continue;
+    hayReciente = true;
+    if (c.modo === "proveedor") {
+      if (lineas.every((l) => c.terceroId !== null && e.terceroPorSku.get(l.sku) === c.terceroId)) return { despachar: true, convenioId: c.id };
+      peor = "proveedor_no_coincide";
+      continue;
+    }
+    const enConvenio = lineas.filter((l) => c.stock.has(l.sku));
+    if (enConvenio.length < lineas.length) {
+      if (peor !== "sin_stock" && peor !== "proveedor_no_coincide") peor = "sku_no_coincide";
+      continue;
+    }
+    if (lineas.every((l) => (c.stock.get(l.sku) ?? 0) >= l.cantidad)) return { despachar: true, convenioId: c.id };
+    peor = "sin_stock";
+  }
+  return no(hayReciente ? peor : "venta_vieja");
+}

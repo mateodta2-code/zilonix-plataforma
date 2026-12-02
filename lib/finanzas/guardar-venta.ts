@@ -199,13 +199,16 @@ async function guardarLineas(tx: Tx, empresaId: string, pedidoId: string, venta:
       })
       .onConflictDoUpdate({
         target: [pedidoItems.pedidoId, pedidoItems.linea],
-        // Solo lo que ML sigue moviendo. Título e imagen quedan como
-        // se guardaron la primera vez.
+        // Solo lo que ML sigue moviendo. El título queda como se guardó la
+        // primera vez. La imagen también, salvo que estuviera vacía (issue
+        // #805: si /items falló en el webhook, la foto quedaba null para
+        // siempre): se completa, y una foto ya guardada nunca se pisa.
         // El SKU: solo sin congelar y solo si ML trae uno (un SKU ya
         // guardado no se borra porque ML deje de mandarlo).
         set: {
           comisionMl: comisiones[i],
           fleteMl: fletes[i],
+          imagenUrl: sql`coalesce(${pedidoItems.imagenUrl}, ${linea.imagenUrl})`,
           ...(!congelada && codigo
             ? {
                 // Guarda en SQL además del `congelada` leído antes: si otra

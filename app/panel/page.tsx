@@ -149,7 +149,7 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
           solo ventas.consultar: el enlace del checklist sigue esa regla. */}
       <ChecklistOnboarding empresaId={activa.id} puedeConectarMl={puedeConectarMl} puedeVerPedidos={vePedidosYDespachos} />
 
-      {enVivo && <EnVivo inicial={enVivo} puedeFijarMeta={rolNombre === "Dueño"} />}
+      {enVivo && <EnVivo key={activa.id} empresaId={activa.id} inicial={enVivo} puedeFijarMeta={rolNombre === "Dueño"} />}
 
       {finanzas ? (
         <InicioFinanzas {...finanzas} operacion={operacion} />

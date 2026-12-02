@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { respuestaSiEmpresaCambio } from "@/app/api/ml/publicar/_ayudantes";
 import { NextRequest, NextResponse } from "next/server";
 import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
@@ -76,6 +77,8 @@ export async function POST(request: NextRequest) {
   const empresaId = cookies().get("empresa_actual")?.value;
   const empresa = propias.find((e) => e.id === empresaId) ?? propias[0];
   if (!empresa) return NextResponse.json({ error: "Sin empresa activa." }, { status: 400 });
+  const respuestaEmpresa = respuestaSiEmpresaCambio(request, empresa.id);
+  if (respuestaEmpresa) return respuestaEmpresa;
 
   try {
     await requierePermiso(usuario.id, empresa.id, "inventario", "crear");
