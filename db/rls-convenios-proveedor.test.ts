@@ -1,12 +1,14 @@
+import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { conveniosBodega, despachoConvenioItems, despachosConvenio, pedidos, stockBodega, terceros } from "./schema";
+import { conveniosBodega, despachoConvenioItems, despachosConvenio, membresias, pedidos, roles, stockBodega, terceros } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
 import { crearVentaDePrueba } from "./test-utils/venta";
 import { crearBodega } from "../lib/inventario/bodegas";
+import { SinPermisoError } from "../lib/permisos";
 import { cambiarVisibilidadBodega, ConvenioError, decidirConvenio, listarConvenios, solicitarConvenio } from "../lib/convenios/bodegas";
-import { enviarPedidoAConvenio, listarDespachosConvenioComoDuena, marcarDespachadoConvenio } from "../lib/convenios/despachos";
+import { enviarPedidoAConvenio, listarDespachosConvenioComoDuena, listarDespachosConvenioComoDuenaConContexto, marcarDespachadoConvenio } from "../lib/convenios/despachos";
 
 // Convenio de PROVEEDOR (Refs #830) — contra Postgres real. A es el
 // proveedor (dueña de la bodega, p. ej. Infinity), B el comercio (vendedora,
@@ -18,6 +20,7 @@ describe("convenio de proveedor (RLS + lib)", () => {
   let empresaC: string;
   let usuarioA: string;
   let usuarioB: string;
+  let usuarioC: string;
   let bodegaA: string;
   let bodegaA2: string;
   let terceroB: string;
@@ -44,6 +47,16 @@ describe("convenio de proveedor (RLS + lib)", () => {
     empresaC = dos.empresaAId;
     usuarioA = uno.usuarioAId;
     usuarioB = uno.usuarioBId;
+    usuarioC = dos.usuarioAId;
+    // listarDespachosConvenioComoDuenaConContexto exige ventas.consultar:
+    // A y C entran como Dueño de su propia empresa (y de ninguna otra).
+    for (const [empresaId, usuarioId] of [[empresaA, usuarioA], [empresaC, usuarioC]]) {
+      const rolId = randomUUID();
+      await dbComoEmpresa(empresaId, async (tx) => {
+        await tx.insert(roles).values({ id: rolId, nombre: "Dueño", empresaId });
+        await tx.insert(membresias).values({ id: randomUUID(), usuarioId, empresaId, rolId });
+      });
+    }
     bodegaA = (await crearBodega(empresaA, usuarioA, { nombre: `Infinity ${sufijo}`, tipo: "propia" })).id;
     bodegaA2 = (await crearBodega(empresaA, usuarioA, { nombre: `Infinity 2 ${sufijo}`, tipo: "propia" })).id;
     // Solo bodegaA es pública desde el inicio; bodegaA2 se publica solo en la
@@ -112,15 +125,35 @@ describe("convenio de proveedor (RLS + lib)", () => {
     ).rejects.toThrow();
   });
 
-  it("A aprueba; al enviar, las líneas van sin precio de venta", async () => {
+  // Refs #830: el proveedor usa el precio de venta para controlar precios,
+  // así que en modo proveedor el pedido llega CON precio (el #832 lo anulaba).
+  it("A aprueba; en modo proveedor el pedido llega con su precio de venta", async () => {
     await decidirConvenio(empresaA, usuarioA, convenioId, "activo");
     ({ despachoId } = await enviarPedidoAConvenio(empresaB, usuarioB, numeroPedido, convenioId));
     const lineasA = (await listarDespachosConvenioComoDuena(empresaA)).find((d) => d.id === despachoId)?.lineas;
-    expect(lineasA).toEqual([expect.objectContaining({ sku: "REF-1", cantidad: 1, precioUnitario: null })]);
+    expect(lineasA).toEqual([expect.objectContaining({ sku: "REF-1", cantidad: 1, precioUnitario: "50000.00" })]);
     const itemsB = await dbComoEmpresa(empresaB, (tx) => tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId)));
-    expect(itemsB.map((i) => i.precioUnitario)).toEqual([null]);
+    expect(itemsB.map((i) => i.precioUnitario)).toEqual(["50000.00"]);
     expect(await dbComoEmpresa(empresaC, (tx) => tx.select().from(despachosConvenio))).toHaveLength(0);
     expect(await dbComoEmpresa(empresaC, (tx) => tx.select().from(despachoConvenioItems))).toHaveLength(0);
+  });
+
+  it("la tarjeta de A trae cuenta y fecha de la venta de B; C no ve el despacho", async () => {
+    const filas = await listarDespachosConvenioComoDuenaConContexto(usuarioA, empresaA);
+    const fila = filas.find((f) => f.despacho.id === despachoId);
+    expect(fila?.contexto).toMatchObject({ cuentaNickname: "VENDEDOR_PRUEBA" });
+    expect(fila?.contexto?.fechaPedido).toBeInstanceOf(Date);
+    expect([...(fila?.contexto?.items.keys() ?? [])]).toEqual(["REF-1"]);
+    expect(await listarDespachosConvenioComoDuena(empresaC)).toHaveLength(0);
+  });
+
+  it("sin membresía en la empresa no se lee el contexto (SinPermisoError)", async () => {
+    await expect(listarDespachosConvenioComoDuenaConContexto(usuarioB, empresaA)).rejects.toBeInstanceOf(SinPermisoError);
+    await expect(listarDespachosConvenioComoDuenaConContexto(usuarioC, empresaA)).rejects.toBeInstanceOf(SinPermisoError);
+  });
+
+  it("otra empresa sin despachos de convenio recibe []", async () => {
+    expect(await listarDespachosConvenioComoDuenaConContexto(usuarioC, empresaC)).toEqual([]);
   });
 
   it("al marcar despachado no se exige el SKU ni se mueve el stock de A", async () => {
