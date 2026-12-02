@@ -267,7 +267,7 @@ export async function leerUtilidadMes(empresaId: string, usuarioId: string, ahor
 }
 
 // Inicio (13-nov): la misma lectura para cualquier tramo (hoy, el mes o
-// el rango del filtro; hasta 31 días, el tope de listarVentasUtilidad).
+// el rango del filtro; hasta 366 días, el tope de listarVentasUtilidad).
 // `margen` = porcentaje_utilidad del detalle: utilidad ÷ recaudo de las
 // ventas CON costo, el mismo «% util» de Finanzas → Ventas.
 export async function leerUtilidadTramo(

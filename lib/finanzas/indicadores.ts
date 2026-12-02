@@ -12,7 +12,8 @@
 //   IVA de configuracion_finanzas.iva_publicidad si está configurado.
 // - Utilidad después de publicidad: utilidad − publicidad (con IVA).
 //   Sin filas de publicidad en el tramo se resta $0 y se dice.
-// Rango máximo: 31 días (tope de listarVentasUtilidad).
+// Rango máximo: 366 días, el mismo de Finanzas → Ventas y utilidad
+// (RANGO_MAXIMO_DIAS_FINANZAS). Pedido del 2-dic: filtrar Inicio por un año.
 
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { leerConfiguracionFinanzas } from "@/lib/configuracion-finanzas";
@@ -30,7 +31,7 @@ import {
   type UtilidadMes,
 } from "./tablero";
 import { aCentavos, desdeCentavos } from "./utilidad-venta";
-import { RANGO_MAXIMO_DIAS } from "./ventas-pantalla";
+import { RANGO_MAXIMO_DIAS_FINANZAS } from "./ventas-pantalla";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -42,14 +43,14 @@ function hoyBogota(ahora: Date): string {
   return new Date(ahora.getTime() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-// Días de Bogotá AAAA-MM-DD, «hasta» incluido. Máximo 31 días.
+// Días de Bogotá AAAA-MM-DD, «hasta» incluido. Máximo 366 días (un año).
 export function tramoDeFechas(desde: string, hasta: string): { tramo: Tramo } | { error: string } {
   const d = limitesDiaBogota(desde);
   const h = limitesDiaBogota(hasta);
   if (!d || !h) return { error: "Las fechas tienen que ir como AAAA-MM-DD y ser días reales." };
   if (h.finExclusivo <= d.inicio) return { error: "La fecha «hasta» no puede ser anterior a «desde»." };
   const dias = Math.round((h.finExclusivo.getTime() - d.inicio.getTime()) / DIA_MS);
-  if (dias > RANGO_MAXIMO_DIAS) return { error: `El rango puede tener como máximo ${RANGO_MAXIMO_DIAS} días (pediste ${dias}).` };
+  if (dias > RANGO_MAXIMO_DIAS_FINANZAS) return { error: `El rango puede tener como máximo ${RANGO_MAXIMO_DIAS_FINANZAS} días, un año (pediste ${dias}).` };
   return { tramo: { inicio: d.inicio, finExclusivo: h.finExclusivo, desdeTexto: desde, hastaTexto: hasta, dias } };
 }
 

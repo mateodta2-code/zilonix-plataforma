@@ -8,6 +8,7 @@ import {
   normalizarBusqueda,
   ventaCoincideBusqueda,
   porcentajeVentasConCosto,
+  RANGO_MAXIMO_DIAS,
   RANGO_MAXIMO_DIAS_FINANZAS,
   resolverRangoVentas,
   resumirPorCuenta,
@@ -166,10 +167,11 @@ describe("resolverRangoVentas (issue #131 Parte A)", () => {
     expect(mesActualBogota(new Date("2028-02-10T12:00:00Z"))).toEqual({ desde: "2028-02-01", hasta: "2028-02-29" });
   });
 
-  it("valida el rango con un error claro: máximo 31 días, hasta no antes de desde, días reales", () => {
+  it("valida el rango con un error claro: máximo 366 días, hasta no antes de desde, días reales", () => {
     const ahora = new Date("2026-10-28T12:00:00Z");
     expect(resolverRangoVentas("2026-10-01", "2026-10-31", ahora).rango?.desde).toBe("2026-10-01");
-    expect(resolverRangoVentas("2026-10-01", "2026-11-01", ahora).error).toMatch(/máximo 31 días/);
+    expect(resolverRangoVentas("2026-10-01", "2026-11-01", ahora).rango?.hasta).toBe("2026-11-01");
+    expect(resolverRangoVentas("2025-10-01", "2026-11-01", ahora).error).toMatch(/máximo 366 días/);
     expect(resolverRangoVentas("2026-10-10", "2026-10-09", ahora).error).toMatch(/anterior/);
     expect(resolverRangoVentas("2026-02-30", "2026-03-01", ahora).error).toMatch(/AAAA-MM-DD/);
     // Una sola fecha = ese día.
@@ -187,8 +189,10 @@ describe("resolverRangoVentas con tope de Finanzas (1 año)", () => {
     expect(resolverRangoVentas("2025-11-27", "2026-11-27", ahora, RANGO_MAXIMO_DIAS_FINANZAS).rango?.desde).toBe("2025-11-27");
     expect(resolverRangoVentas("2027-12-31", "2028-12-31", ahora, RANGO_MAXIMO_DIAS_FINANZAS).error).toMatch(/máximo 366 días \(pediste 367\)/);
   });
-  it("sin tope explícito sigue en 31 días (Pedidos no cambia)", () => {
-    expect(resolverRangoVentas("2026-10-01", "2026-11-01", ahora).error).toMatch(/máximo 31 días/);
+  it("sin tope explícito también es 1 año (Pedidos, desde el 2-dic)", () => {
+    expect(RANGO_MAXIMO_DIAS).toBe(366);
+    expect(resolverRangoVentas("2025-11-27", "2026-11-27", ahora).rango?.desde).toBe("2025-11-27");
+    expect(resolverRangoVentas("2027-12-31", "2028-12-31", ahora).error).toMatch(/máximo 366 días \(pediste 367\)/);
   });
 });
 
