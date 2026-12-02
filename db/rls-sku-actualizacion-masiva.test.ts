@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { auditoria, costosSku, kardexMovimientos, skus, stockBodega } from "./schema";
+import { auditoria, costosSku, kardexMovimientos, membresias, roles, skus, stockBodega } from "./schema";
 import { crearDosEmpresas, type ContextoDosEmpresas } from "./test-utils/aislamiento";
 import type { Celda, FilaArchivo } from "../lib/importar-archivo";
 import { crearBodega } from "../lib/inventario/bodegas";
@@ -24,6 +24,18 @@ function archivo(...lineas: string[][]): FilaArchivo[] {
     numeroFila: i + 1,
     celdas: celdas.map((c): Celda => (c === "" ? { tipo: "vacia" } : { tipo: "texto", valor: c })),
   }));
+}
+
+// La actualización masiva exige inventario.modificar (y finanzas.modificar
+// para costo/precio): cada usuario de prueba entra como Dueño de su propia
+// empresa (y de ninguna otra). Así el caso de aislamiento prueba que B no
+// encuentra el SKU de A por RLS, no que le falta permiso.
+async function hacerDueno(empresaId: string, usuarioId: string) {
+  const rolId = randomUUID();
+  await dbComoEmpresa(empresaId, async (tx) => {
+    await tx.insert(roles).values({ id: rolId, nombre: "Dueño", empresaId });
+    await tx.insert(membresias).values({ id: randomUUID(), usuarioId, empresaId, rolId });
+  });
 }
 
 async function skuDe(empresaId: string, skuId: string) {
@@ -57,6 +69,8 @@ describe("actualización masiva de productos (Refs #280)", () => {
 
   beforeAll(async () => {
     c = await crearDosEmpresas();
+    await hacerDueno(c.empresaAId, c.usuarioAId);
+    await hacerDueno(c.empresaBId, c.usuarioBId);
     ({ id: bodegaA } = await crearBodega(c.empresaAId, c.usuarioAId, { nombre: "Principal", tipo: "propia" }));
   });
 
