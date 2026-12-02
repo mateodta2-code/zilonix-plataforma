@@ -5,7 +5,7 @@ import { leerEnVivo, type DatosEnVivo } from "@/lib/en-vivo/datos";
 import { leerConstelacion, type DatosConstelacion } from "@/lib/en-vivo/constelacion";
 import { leerMontoMeta } from "@/lib/en-vivo/calculo";
 import { guardarMetaVentasDia, quitarMetaVentasDia } from "@/lib/en-vivo/meta-dia";
-import { usuarioYEmpresaActiva } from "@/lib/inventario/sesion";
+import { EmpresaCambiadaError, exigirEmpresaEsperada } from "@/lib/inventario/sesion";
 import { requiereDueno, requierePermiso, SinPermisoError, SoloDuenoError } from "@/lib/permisos";
 
 // Inicio «En vivo» (29-nov). El bloque de Inicio vuelve a pedir los datos
@@ -13,12 +13,21 @@ import { requiereDueno, requierePermiso, SinPermisoError, SoloDuenoError } from 
 // lib/en-vivo/datos.ts). La meta de ventas del día la fija o la quita solo
 // el Dueño.
 
-export type ResultadoEnVivo = { ok: true; datos: DatosEnVivo } | { ok: false; mensaje: string };
-export type ResultadoMeta = { ok: true } | { ok: false; mensaje: string };
-export type ResultadoConstelacion = { ok: true; datos: DatosConstelacion } | { ok: false; mensaje: string };
+export type ResultadoEnVivo = { ok: true; datos: DatosEnVivo } | { ok: false; mensaje: string; cambioEmpresa?: true };
+export type ResultadoMeta = { ok: true } | { ok: false; mensaje: string; cambioEmpresa?: true };
+export type ResultadoConstelacion = { ok: true; datos: DatosConstelacion } | { ok: false; mensaje: string; cambioEmpresa?: true };
 
-export async function leerEnVivoAction(): Promise<ResultadoEnVivo> {
-  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+function sinEmpresa(error: unknown): null {
+  if (error instanceof EmpresaCambiadaError) return null;
+  throw error;
+}
+
+const CAMBIO_EMPRESA = { ok: false, cambioEmpresa: true, mensaje: "Cambiaste de empresa; se recarga la pantalla." } as const;
+
+export async function leerEnVivoAction(empresaIdEsperada: string): Promise<ResultadoEnVivo> {
+  const sesion = await exigirEmpresaEsperada(empresaIdEsperada).catch(sinEmpresa);
+  if (!sesion) return CAMBIO_EMPRESA;
+  const { usuarioId, empresaId } = sesion;
   try {
     await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
     return { ok: true, datos: await leerEnVivo(empresaId, usuarioId) };
@@ -30,8 +39,10 @@ export async function leerEnVivoAction(): Promise<ResultadoEnVivo> {
 
 // Vista «Constelación» (1-dic-2026): mismo permiso que el resto de En vivo.
 // Solo se pide mientras esa vista está abierta.
-export async function leerConstelacionAction(): Promise<ResultadoConstelacion> {
-  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+export async function leerConstelacionAction(empresaIdEsperada: string): Promise<ResultadoConstelacion> {
+  const sesion = await exigirEmpresaEsperada(empresaIdEsperada).catch(sinEmpresa);
+  if (!sesion) return CAMBIO_EMPRESA;
+  const { usuarioId, empresaId } = sesion;
   try {
     await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
     return { ok: true, datos: await leerConstelacion(empresaId, usuarioId) };
@@ -52,8 +63,10 @@ async function soloDueno(usuarioId: string, empresaId: string): Promise<Resultad
   }
 }
 
-export async function guardarMetaVentasDiaAction(monto: unknown, moneda: unknown): Promise<ResultadoMeta> {
-  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+export async function guardarMetaVentasDiaAction(empresaIdEsperada: string, monto: unknown, moneda: unknown): Promise<ResultadoMeta> {
+  const sesion = await exigirEmpresaEsperada(empresaIdEsperada).catch(sinEmpresa);
+  if (!sesion) return CAMBIO_EMPRESA;
+  const { usuarioId, empresaId } = sesion;
   const sinPermiso = await soloDueno(usuarioId, empresaId);
   if (sinPermiso) return sinPermiso;
   const valor = leerMontoMeta(monto);
@@ -64,8 +77,10 @@ export async function guardarMetaVentasDiaAction(monto: unknown, moneda: unknown
   return { ok: true };
 }
 
-export async function quitarMetaVentasDiaAction(moneda: unknown): Promise<ResultadoMeta> {
-  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+export async function quitarMetaVentasDiaAction(empresaIdEsperada: string, moneda: unknown): Promise<ResultadoMeta> {
+  const sesion = await exigirEmpresaEsperada(empresaIdEsperada).catch(sinEmpresa);
+  if (!sesion) return CAMBIO_EMPRESA;
+  const { usuarioId, empresaId } = sesion;
   const sinPermiso = await soloDueno(usuarioId, empresaId);
   if (sinPermiso) return sinPermiso;
   if (typeof moneda !== "string" || !/^[A-Z]{3}$/.test(moneda)) return { ok: false, mensaje: "Moneda no válida." };
