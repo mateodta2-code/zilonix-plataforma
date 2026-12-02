@@ -4,14 +4,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { auditoria, configuracionFinanzas, pedidoItems, pedidosFinanzas } from "@/db/schema";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
-import { guardarConfiguracionFinanzas, guardarValorFlex, leerConfiguracionFinanzas } from "@/lib/configuracion-finanzas";
+import {
+  guardarConfiguracionFinanzas,
+  guardarIvaPublicidad,
+  guardarValorFlex,
+  IvaPublicidadInvalidoError,
+  leerConfiguracionFinanzas,
+  normalizarIvaPublicidad,
+} from "@/lib/configuracion-finanzas";
 import { guardarCostoSku } from "@/lib/costos-sku";
 import { guardarVentaFinanzas } from "@/lib/finanzas/guardar-venta";
 import type { VentaMl } from "@/lib/finanzas/venta-ml";
 import { MontoInvalidoError } from "@/lib/finanzas/montos";
 import { SinPermisoError } from "@/lib/permisos";
 import { crearEmpresaConPermisos } from "@/lib/test-utils/empresa-con-permiso";
-import { guardarValorFlexAction } from "./actions";
+import { guardarIvaPublicidadAction, guardarValorFlexAction } from "./actions";
 
 // Issue #126 (slice urgente, Sharel 30-oct) — valor Flex por empresa,
 // contra Postgres real. Solo se simula la sesión y la navegación de Next
@@ -183,5 +190,115 @@ describe("valor Flex desde Finanzas → Configuración (issue #126)", () => {
     // Y una configuración de la empresa existe solo para ella.
     const filas = await dbComoEmpresa(e.empresaId, (tx) => tx.select().from(configuracionFinanzas).where(eq(configuracionFinanzas.empresaId, e.empresaId)));
     expect(filas).toHaveLength(1);
+  });
+});
+
+async function enviarIva(ivaPublicidad: string): Promise<string> {
+  const datos = new FormData();
+  datos.set("ivaPublicidad", ivaPublicidad);
+  try {
+    await guardarIvaPublicidadAction(datos);
+  } catch (error) {
+    const mensaje = (error as Error).message;
+    if (mensaje.startsWith("REDIRECT:")) return decodeURIComponent(mensaje.slice("REDIRECT:".length));
+    throw error;
+  }
+  throw new Error("la acción no redirigió");
+}
+
+describe("IVA de publicidad desde Finanzas → Configuración (issues #143 y #126)", () => {
+  beforeEach(() => Object.assign(sesion, { usuarioId: "", empresaId: "" }));
+
+  it("normaliza el texto sin pasar por float", () => {
+    for (const [entrada, salida] of [
+      ["19", "19.00"],
+      ["19.0", "19.00"],
+      ["19.00", "19.00"],
+      ["19,00", "19.00"],
+      [" 19,5 ", "19.50"],
+      ["0", "0.00"],
+      ["100", "100.00"],
+      ["100.00", "100.00"],
+    ]) {
+      expect(normalizarIvaPublicidad(entrada)).toBe(salida);
+    }
+    // Vacío vuelve a «sin configurar».
+    expect(normalizarIvaPublicidad("")).toBeNull();
+    expect(normalizarIvaPublicidad("   ")).toBeNull();
+    for (const malo of ["-1", "100.01", "101", "19.001", "19.999", "1e2", "abc", "19%", "1.000", "19.", ".5"]) {
+      expect(() => normalizarIvaPublicidad(malo), malo).toThrow(IvaPublicidadInvalidoError);
+    }
+  });
+
+  it("guarda el IVA, no borra el Flex ya guardado y redirige con el ok", async () => {
+    const e = await crearEmpresaConPermisos("IVA con Flex", MODIFICAR);
+    await guardarValorFlex(e.empresaId, e.usuarioId, "10000");
+    Object.assign(sesion, { usuarioId: e.usuarioId, empresaId: e.empresaId });
+
+    const destino = await enviarIva("19,00");
+    expect(destino).toContain("/panel/finanzas/configuracion?ok=IVA de publicidad guardado.");
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toMatchObject({
+      flexValor: "10000.00",
+      ivaPublicidad: "19.00",
+      plazoVencimientoDias: 3,
+      actualizadaPor: e.usuarioId,
+    });
+    // El 0 también es un IVA válido.
+    expect(await enviarIva("0")).toContain("?ok=");
+    expect((await leerConfiguracionFinanzas(e.empresaId))?.ivaPublicidad).toBe("0.00");
+    expect((await leerConfiguracionFinanzas(e.empresaId))?.flexValor).toBe("10000.00");
+    // Vacío vuelve a «sin configurar» sin tocar el Flex.
+    expect(await enviarIva("")).toContain("?ok=IVA de publicidad guardado.");
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toMatchObject({ ivaPublicidad: null, flexValor: "10000.00" });
+  });
+
+  it("sin fila, enviar vacío no crea la fila", async () => {
+    const e = await crearEmpresaConPermisos("IVA vacío sin fila", MODIFICAR);
+    Object.assign(sesion, { usuarioId: e.usuarioId, empresaId: e.empresaId });
+    expect(await enviarIva("")).toContain("?ok=");
+    expect(await enviarIva("   ")).toContain("?ok=");
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toBeNull();
+  });
+
+  it("sin fila de configuración la crea con el IVA y el Flex en null", async () => {
+    const e = await crearEmpresaConPermisos("IVA sin fila", MODIFICAR);
+    expect(await guardarIvaPublicidad(e.empresaId, e.usuarioId, "100")).toMatchObject({ ivaPublicidad: "100.00" });
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toMatchObject({ ivaPublicidad: "100.00", flexValor: null, plazoVencimientoDias: 3 });
+  });
+
+  it("valor inválido: redirige con el error y no guarda nada", async () => {
+    const e = await crearEmpresaConPermisos("IVA inválido", MODIFICAR);
+    Object.assign(sesion, { usuarioId: e.usuarioId, empresaId: e.empresaId });
+    for (const malo of ["-1", "100.01", "101", "19.001", "abc"]) {
+      expect(await enviarIva(malo)).toContain("?error=IVA de publicidad: tiene que ser un porcentaje entre 0 y 100, con hasta 2 decimales.");
+    }
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toBeNull();
+  });
+
+  it("sin finanzas.modificar: SinPermisoError, por la acción y llamando la función directo", async () => {
+    const e = await crearEmpresaConPermisos("IVA solo consulta", [{ modulo: "finanzas", accion: "consultar" }]);
+    Object.assign(sesion, { usuarioId: e.usuarioId, empresaId: e.empresaId });
+    await expect(enviarIva("19")).rejects.toBeInstanceOf(SinPermisoError);
+    await expect(guardarIvaPublicidad(e.empresaId, e.usuarioId, "19")).rejects.toBeInstanceOf(SinPermisoError);
+    // El permiso va antes que la validación: un valor malo tampoco pasa de ahí.
+    await expect(guardarIvaPublicidad(e.empresaId, e.usuarioId, "abc")).rejects.toBeInstanceOf(SinPermisoError);
+    expect(await leerConfiguracionFinanzas(e.empresaId)).toBeNull();
+  });
+
+  it("A/B: la empresa B no ve ni cambia el IVA de A", async () => {
+    const a = await crearEmpresaConPermisos("IVA A", MODIFICAR);
+    const b = await crearEmpresaConPermisos("IVA B", MODIFICAR);
+    await guardarIvaPublicidad(a.empresaId, a.usuarioId, "19");
+    // B no ve la fila de A, ni siquiera filtrando por su empresa_id.
+    const vistasPorB = await dbComoEmpresa(b.empresaId, (tx) =>
+      tx.select().from(configuracionFinanzas).where(eq(configuracionFinanzas.empresaId, a.empresaId))
+    );
+    expect(vistasPorB).toHaveLength(0);
+    expect(await leerConfiguracionFinanzas(b.empresaId)).toBeNull();
+    // Un usuario de B no puede guardar en A.
+    await expect(guardarIvaPublicidad(a.empresaId, b.usuarioId, "5")).rejects.toBeInstanceOf(SinPermisoError);
+    await guardarIvaPublicidad(b.empresaId, b.usuarioId, "5");
+    expect((await leerConfiguracionFinanzas(a.empresaId))?.ivaPublicidad).toBe("19.00");
+    expect((await leerConfiguracionFinanzas(b.empresaId))?.ivaPublicidad).toBe("5.00");
   });
 });
