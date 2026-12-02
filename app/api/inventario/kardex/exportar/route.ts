@@ -4,7 +4,8 @@ import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { listarTrazabilidadParaExportar, parsearFiltroTrazabilidad, TOPE_EXPORTAR_TRAZABILIDAD } from "@/lib/inventario/trazabilidad";
-import { armarCsv, fechaArchivoBogota, fechaIsoBogota, type ValorCsv } from "@/lib/csv-exportar";
+import { armarCsv, fechaArchivoBogota, type ValorCsv } from "@/lib/csv-exportar";
+import { armarDescargaKardex } from "@/lib/inventario/exportar-kardex";
 import { armarXlsx, parsearFormatoExportar, TIPO_CONTENIDO_XLSX, type FormatoExportar } from "@/lib/xlsx-exportar";
 
 // Issue #280 — «Descargar CSV» y «Descargar Excel» (?formato=xlsx) de /panel/inventario/kardex: los
@@ -33,47 +34,9 @@ export async function GET(request: NextRequest) {
   const filtro = parsearFiltroTrazabilidad(request.nextUrl.searchParams);
   const { filas, recortado } = await listarTrazabilidadParaExportar(empresa.id, filtro);
 
-  const encabezados = [
-    "fecha",
-    "tipo",
-    "origen",
-    "sku",
-    "bodega",
-    "delta_disponible",
-    "delta_reservado",
-    "saldo_disponible",
-    "saldo_reservado",
-    "actor",
-    "referencia",
-    "nota",
-    // Columnas nuevas AL FINAL: las 12 de arriba siguen en el mismo
-    // orden para no romper a quien ya usa el archivo.
-    "producto",
-    "cantidad",
-    "saldo_antes",
-    "saldo_despues",
-    "responsable_email",
-  ];
-  const cuerpo: ValorCsv[][] = filas.map((f) => [
-    fechaIsoBogota(f.ts),
-    f.tipo,
-    f.origen,
-    f.skuCodigo,
-    f.bodegaNombre,
-    f.deltaDisponible,
-    f.deltaReservado,
-    f.saldoDisponible,
-    f.saldoReservado,
-    f.actorTipo === "sistema" ? "sistema" : (f.responsableNombre ?? "persona"),
-    f.referenciaId,
-    f.nota,
-    f.productoNombre,
-    f.cantidad,
-    f.saldoAntes,
-    f.saldoDespues,
-    f.responsableEmail,
-  ]);
-  if (recortado) cuerpo.push([`Archivo recortado a ${TOPE_EXPORTAR_TRAZABILIDAD} filas: filtra por SKU, bodega o fechas para ver el resto`]);
+  // Las columnas las arma una función pura (lib/inventario/exportar-kardex.ts):
+  // las mismas 11, en el mismo orden, en CSV y en Excel.
+  const { encabezados, cuerpo } = armarDescargaKardex(filas, { recortado, tope: TOPE_EXPORTAR_TRAZABILIDAD });
 
   return respuestaArchivo(formato, "kardex", "Trazabilidad", encabezados, cuerpo);
 }
