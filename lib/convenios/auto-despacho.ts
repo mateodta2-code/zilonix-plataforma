@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, costosSku, despachosConvenio, despachosMl, pedidoItems, pedidos } from "@/db/schema";
+import { conveniosBodega, costosSku, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
 import { decidirDespachoAutomatico, MENSAJE_SIN_DESPACHO_AUTOMATICO, type ConvenioParaDecision, type DecisionAutomatica } from "./reglas";
 import { enviarPedidoAConvenio } from "./despachos";
 
@@ -12,9 +12,10 @@ import { enviarPedidoAConvenio } from "./despachos";
 // Solo ventas de ML (tabla pedidos): Falabella vive en pedidos_falabella y no
 // pasa por despachos_convenio.
 //
-// FUERA de este PR: descontar el stock de la bodega al crear el despacho
-// (necesita migración / función SECURITY DEFINER). Hoy sigue descontándose
-// cuando la dueña marca el despacho (marcarDespachadoConvenio).
+// Refs #855: al crearse el despacho el stock de la dueña se aparta (reserva)
+// en la misma transacción; si la venta se cancela, se libera
+// (liberarConvenioDePedidoCancelado); al marcar despachado la reserva pasa a
+// salida sin descontar dos veces (marcarDespachadoConvenio).
 
 type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 type FilaStock = { bodega_id: string; sku: string; disponible: number | string };
@@ -102,6 +103,8 @@ export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: 
   if (!evaluado || evaluado.conDespacho) return { creado: false, motivo: "ya_existia" };
   if (!evaluado.decision.despachar) return { creado: false, motivo: evaluado.decision.motivo };
   const r = await enviarPedidoAConvenio(empresaId, null, evaluado.numero, evaluado.decision.convenioId, { automatico: true });
+  // La reserva bloqueada decide: sin stock no se crea el despacho (la venta sí queda).
+  if (r.sinStock) return { creado: false, motivo: "sin_stock" };
   return { creado: !r.yaExistia, motivo: r.yaExistia ? "ya_existia" : undefined };
 }
 
@@ -115,4 +118,25 @@ export async function motivosSinDespachoAutomatico(empresaId: string, numerosPed
     if (!e.conDespacho && !e.decision.despachar) salida.set(e.numero, MENSAJE_SIN_DESPACHO_AUTOMATICO[e.decision.motivo]);
   }
   return salida;
+}
+
+// Gancho de guardarOrdenMl para ventas canceladas (Refs #855): libera el stock
+// apartado y cancela el despacho si seguía pendiente. Idempotente (la función
+// de base devuelve «ya_cancelado»); un despacho ya despachado no se toca.
+export async function liberarConvenioDePedidoCancelado(empresaId: string, pedidoId: string): Promise<{ liberado: boolean }> {
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const [cancelada] = await tx
+      .select({ estado: pedidos.estado, cancelada: pedidosFinanzas.cancelada })
+      .from(pedidos)
+      .leftJoin(pedidosFinanzas, and(eq(pedidosFinanzas.empresaId, pedidos.empresaId), eq(pedidosFinanzas.pedidoId, pedidos.id)))
+      .where(and(eq(pedidos.empresaId, empresaId), eq(pedidos.id, pedidoId)));
+    if (!cancelada || !(cancelada.cancelada === true || cancelada.estado.toLowerCase() === "cancelled")) return { liberado: false };
+    const [despacho] = await tx
+      .select({ id: despachosConvenio.id, estado: despachosConvenio.estado })
+      .from(despachosConvenio)
+      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.pedidoId, pedidoId)));
+    if (!despacho || despacho.estado !== "pendiente") return { liberado: false };
+    const [{ liberar }] = (await tx.execute(sql`select liberar_stock_convenio(${despacho.id}::uuid) as liberar`)) as unknown as { liberar: string }[];
+    return { liberado: liberar === "cancelado" };
+  });
 }

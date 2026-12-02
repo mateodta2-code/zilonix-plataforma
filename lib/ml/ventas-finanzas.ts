@@ -17,7 +17,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { guardarVentaFinanzas, type ResultadoGuardarVenta } from "@/lib/finanzas/guardar-venta";
 import { rellenarImagenesPedidos } from "@/lib/trabajos/rellenarImagenesPedidos";
 import { sincronizarInventarioPedido } from "@/lib/inventario/pedidos-ml";
-import { despacharAutomaticoAConvenio } from "@/lib/convenios/auto-despacho";
+import { despacharAutomaticoAConvenio, liberarConvenioDePedidoCancelado } from "@/lib/convenios/auto-despacho";
 import {
   imagenDesdeItemMl,
   publicacionesDesdeItemsMl,
@@ -189,6 +189,8 @@ export async function guardarOrdenMl(
   // webhook; el siguiente aviso lo reintenta. Idempotente en base.
   try {
     await despacharAutomaticoAConvenio(empresaId, guardada.pedidoId);
+    // Refs #855: una venta que se cae libera el stock apartado en la dueña.
+    await liberarConvenioDePedidoCancelado(empresaId, guardada.pedidoId);
   } catch (error) {
     console.error(`[convenios] el despacho automático de la orden ${orden.id} no se pudo crear:`, error instanceof Error ? error.message : "error desconocido");
   }
