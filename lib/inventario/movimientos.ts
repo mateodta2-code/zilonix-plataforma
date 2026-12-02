@@ -223,8 +223,18 @@ async function despuesDeMoverTx(tx: Tx, empresaId: string, skuIds: string[], pub
     .values(afectados.map((skuId) => ({ empresaId, skuId, pendienteDesdeTs: new Date() })))
     .onConflictDoUpdate({
       target: [syncStockMl.empresaId, syncStockMl.skuId],
-      set: { pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())` },
+      set: {
+        pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())`,
+        // Marca nueva (estaba limpia): no hereda un backoff viejo de hasta 6 h.
+        proximoIntentoTs: sql`case when ${syncStockMl.pendienteDesdeTs} is null then null else ${syncStockMl.proximoIntentoTs} end`,
+        intentos: sql`case when ${syncStockMl.pendienteDesdeTs} is null then 0 else ${syncStockMl.intentos} end`,
+      },
     });
+
+  // Reposición automática (Refs #855): si esta empresa es dueña de una bodega
+  // con convenio, las vendedoras que publican ese SKU también quedan
+  // pendientes (la función de base valida que sean SKU de esta empresa).
+  await tx.execute(sql`select marcar_sync_stock_convenio(ARRAY[${sql.join(afectados.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[])`);
 
   const config = await leerConfiguracionInventarioTx(tx, empresaId);
   if (config.umbralUltimaUnidad <= 0) return;
