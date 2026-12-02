@@ -219,8 +219,8 @@ export const RANGO_MAXIMO_DIAS = 31;
 // Finanzas → Ventas y utilidad (pedido del 27-nov): hasta 1 año de una
 // vez (primero se pidió 3 meses = 92 días). 366 para que quepa un año
 // bisiesto completo.
-// Pedidos e indicadores siguen con 31: no se pidió allá y Pedidos pinta
-// cada venta.
+// Inicio también usa 366 desde el 2-dic (pedido del usuario). Pedidos
+// sigue con 31: pinta cada venta.
 export const RANGO_MAXIMO_DIAS_FINANZAS = 366;
 const DIA_MS = 24 * 60 * 60 * 1000;
 

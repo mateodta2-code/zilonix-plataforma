@@ -17,11 +17,13 @@ import type { VentaMl } from "./venta-ml";
 // pura sin base; la lectura contra Postgres real.
 
 describe("tramos de Inicio", () => {
-  it("rango de días de Bogotá con «hasta» incluido; máximo 31 días", () => {
+  it("rango de días de Bogotá con «hasta» incluido; máximo 366 días (un año)", () => {
     const r = tramoDeFechas("2026-11-01", "2026-11-13");
     expect(r).toMatchObject({ tramo: { desdeTexto: "2026-11-01", hastaTexto: "2026-11-13", dias: 13 } });
     if ("tramo" in r) expect(r.tramo.inicio.toISOString()).toBe("2026-11-01T05:00:00.000Z");
-    expect(tramoDeFechas("2026-10-01", "2026-11-13")).toMatchObject({ error: expect.stringContaining("31 días") });
+    expect(tramoDeFechas("2026-10-01", "2026-11-13")).toMatchObject({ tramo: { dias: 44 } });
+    expect(tramoDeFechas("2025-12-03", "2026-12-02")).toMatchObject({ tramo: { dias: 365 } });
+    expect(tramoDeFechas("2025-11-01", "2026-12-02")).toMatchObject({ error: expect.stringContaining("366 días") });
     expect(tramoDeFechas("2026-11-10", "2026-11-01")).toMatchObject({ error: expect.stringContaining("anterior") });
     expect(tramoDeFechas("13/11/2026", "2026-11-13")).toMatchObject({ error: expect.any(String) });
   });

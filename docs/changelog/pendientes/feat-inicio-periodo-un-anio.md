@@ -1,0 +1,1 @@
+- Inicio: el filtro «Período elegido» (Desde/Hasta) acepta hasta 1 año (366 días), igual que Finanzas → Ventas y utilidad; antes el tope era 31 días. El texto de ayuda dice «Hasta 1 año (366 días)». Si Falabella pasa el tope de órdenes por consulta, sale la nota de que su utilidad entra incompleta (ya existía). Pedidos sigue con 31 días. Sin migración.
