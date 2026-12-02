@@ -22,6 +22,7 @@ import { definirKitAction } from "./actions";
 import { crearProductoAction, editarProductoAction } from "./crear/actions";
 import { BotonSkuAleatorio } from "./crear/BotonSkuAleatorio";
 import { CargaMasivaClient } from "./crear/CargaMasivaClient";
+import { ActualizacionMasivaClient } from "./crear/ActualizacionMasivaClient";
 import { ComponentesKit } from "./ComponentesKit";
 import { AccionesSku } from "./AccionesSku";
 import {
@@ -142,7 +143,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
     <>
       <EncabezadoPagina
         titulo="Crear producto (SKU)"
-        descripcion="Crea y edita tus productos (SKU, costo, precio y stock inicial), cárgalos en masa o por CSV, arma kits y enlaza tus publicaciones de Mercado Libre. El stock inicial entra al kardex como «Inventario inicial»."
+        descripcion="Crea y edita tus productos (SKU, costo, precio y stock inicial), cárgalos en masa o por CSV, actualízalos en masa con un Excel (Actualización masiva), arma kits y enlaza tus publicaciones de Mercado Libre. El stock inicial entra al kardex como «Inventario inicial»."
         accion={
           <BotonLink href="/panel/publicar" variante="primario">
             Publicar en Mercado Libre
@@ -289,6 +290,19 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
                 <CargaMasivaClient bodegas={bodegas.map((b) => ({ id: b.id, nombre: b.nombre, esPrincipal: b.esPrincipal }))} />
               </Tarjeta>
             </>
+          )}
+
+          {puedeModificar && (
+            // Fuera de puedeCrear: quien puede modificar pero no crear
+            // también actualiza en masa.
+            <Tarjeta className={styles.tarjeta}>
+              <h2 className={styles.tituloSeccion}>Actualización masiva</h2>
+              <ActualizacionMasivaClient
+                puedeCambiarCostos={tienePermiso(permisos, "finanzas", "modificar")}
+                totalVigentes={conteos.vigentes}
+                totalArchivados={conteos.archivados}
+              />
+            </Tarjeta>
           )}
 
           {puedeModificar && (
