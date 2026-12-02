@@ -6,7 +6,7 @@ import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso } from "@/lib/permisos";
 import { vincularPublicacionASku } from "@/lib/ml/sku";
-import { actualizarSkuPublicacionesEmpresa } from "@/lib/trabajos/actualizarSkuPublicacionesMl";
+import { actualizarSkuPublicacionesEmpresa, CorridaSkuEnCursoError } from "@/lib/trabajos/actualizarSkuPublicacionesMl";
 import { mensajeActualizarSku } from "@/lib/ml/sku-publicacion";
 
 export async function vincularAction(formData: FormData) {
@@ -47,6 +47,11 @@ export async function actualizarSkuDesdeMlAction() {
     const r = await actualizarSkuPublicacionesEmpresa(empresa.id);
     mensaje = mensajeActualizarSku(r);
   } catch (error) {
+    // Issue #828 — otra corrida de la misma empresa sigue en curso.
+    if (error instanceof CorridaSkuEnCursoError) {
+      mensaje = { clave: "error", texto: "Ya hay una lectura de SKU en curso para tu empresa: espera a que termine (puede tardar un minuto) y recarga la página." };
+      redirect(`/panel/sku/sin-vincular?${new URLSearchParams({ [mensaje.clave]: mensaje.texto }).toString()}`);
+    }
     console.error("[sin-vincular] no se pudo actualizar el SKU desde ML:", error instanceof Error ? error.name : "error");
     mensaje = { clave: "error", texto: "No se pudo leer el SKU desde Mercado Libre. Intenta de nuevo en unos minutos." };
   }

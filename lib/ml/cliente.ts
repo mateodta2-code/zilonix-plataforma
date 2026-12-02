@@ -291,6 +291,55 @@ export async function pedirLecturaMl<T>(
   return { ok: true, data: (await res.json()) as T };
 }
 
+// Issue #828 — Mercado Libre deprecó el multiget GET /items?ids= (migrar
+// antes del 25/10/2026) y en producción ya responde 403 a cada lote. El
+// reemplazo documentado (developers.mercadolibre.com.ar/items-y-busquedas,
+// «Migración de consultas múltiples») es GET /items/bulk?ids=, con tres
+// cambios: `code` pasa a llamarse `status_code`, cada fila trae `id` en la
+// raíz y los campos se eligen con prefijo `body.` (attributes=body.id,…).
+// Máximo 20 ids por llamada, igual que antes.
+// include_attributes=all solo está documentado para GET /items/{id}
+// (Variaciones); en bulk se manda igual y, si ML lo rechaza con 400, el
+// llamador repite sin él (lib/ml/sku-publicacion.ts).
+export const MAX_IDS_ITEMS_BULK = 20;
+const PATRON_CAMPO_ITEM = /^[a-z_]+$/;
+
+export type FilaItemsBulkMl = { id: string | null; status: number | null; body: unknown };
+
+// Lee una fila tolerando los dos formatos: status_code (bulk) o code
+// (multiget viejo), y id en la raíz o, si falta, el de body.
+export function filaItemsBulkMl(fila: unknown): FilaItemsBulkMl {
+  if (!fila || typeof fila !== "object") return { id: null, status: null, body: null };
+  const f = fila as Record<string, unknown>;
+  const statusCrudo = f.status_code ?? f.code;
+  const status = typeof statusCrudo === "number" ? statusCrudo : typeof statusCrudo === "string" && /^\d{3}$/.test(statusCrudo) ? Number(statusCrudo) : null;
+  const body = f.body ?? null;
+  const idBody = body && typeof body === "object" ? (body as { id?: unknown }).id : null;
+  const idCrudo = typeof f.id === "string" ? f.id : typeof idBody === "string" ? idBody : null;
+  return { id: idCrudo && PATRON_ID_PRODUCTO_O_ITEM.test(idCrudo) ? idCrudo : null, status, body };
+}
+
+// Lectura de hasta 20 ítems por GET /items/bulk. Los ids se validan antes
+// de armar la URL (nunca llega a ML algo fuera de PATRON_ID_PRODUCTO_O_ITEM)
+// y los campos son nombres fijos del llamador, nunca datos del usuario.
+// 401/403/429/5xx lanzan las clases de siempre (pedirLecturaMl).
+export async function leerItemsBulkMl(
+  ids: string[],
+  token: string,
+  campos: string[],
+  opciones: { includeAttributesAll?: boolean } = {}
+): Promise<RespuestaLecturaMl<FilaItemsBulkMl[]>> {
+  if (ids.length === 0 || ids.length > MAX_IDS_ITEMS_BULK) throw new Error("Lote de ítems inválido — no se llamó a Mercado Libre.");
+  for (const id of ids) exigirId(id, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  for (const campo of campos) if (!PATRON_CAMPO_ITEM.test(campo)) throw new Error("Campo de ítem inválido — no se llamó a Mercado Libre.");
+  let query = `?ids=${ids.join(",")}`;
+  if (campos.length > 0) query += `&attributes=${campos.map((c) => `body.${c}`).join(",")}`;
+  if (opciones.includeAttributesAll) query += "&include_attributes=all";
+  const resp = await pedirLecturaMl<unknown>("/items/bulk", token, { query });
+  if (!resp.ok) return resp;
+  return { ok: true, data: Array.isArray(resp.data) ? resp.data.map(filaItemsBulkMl) : [] };
+}
+
 async function pedirTolerante<T>(url: string, token?: string): Promise<{ ok: true; data: T } | { ok: false; status: number }> {
   try {
     return await pedir<T>(url, token);
