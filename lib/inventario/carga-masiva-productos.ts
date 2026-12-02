@@ -143,7 +143,7 @@ function textoCelda(celda: Celda | undefined): string {
   return !celda || celda.tipo === "vacia" ? "" : celda.valor.trim();
 }
 
-function normalizarEncabezado(texto: string): string {
+export function normalizarEncabezado(texto: string): string {
   return texto
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
