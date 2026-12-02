@@ -167,6 +167,7 @@ type ResultadoPublicaciones = { publicaciones: PublicacionMl[]; omitidas: number
 const MOTIVO_ERROR_SKU: Record<CodigoErrorSkuMl, string> = {
   mp_401: "status=401",
   mp_403: "status=403 (sin permiso para leer la publicación)",
+  mp_404: "status=404 (publicación no encontrada)",
   mp_429: "status=429",
   mp_http: "status=4xx o fila sin datos",
   mp_red: "error de red o Mercado Libre no disponible",

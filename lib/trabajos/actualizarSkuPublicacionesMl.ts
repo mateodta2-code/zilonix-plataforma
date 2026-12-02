@@ -7,7 +7,7 @@
 //   error), después las que tienen error o se leyeron hace más tiempo,
 //   desempate por id. Así una publicación con error permanente no ocupa
 //   siempre el tope y corridas sucesivas recorren todo el catálogo.
-// - Lotes de 20 por GET /items?ids=… (lib/ml/sku-publicacion.ts), cada
+// - Lotes de 20 por GET /items/bulk?ids=… (lib/ml/sku-publicacion.ts), cada
 //   lote se guarda antes de pedir el siguiente: un corte no pierde lo hecho.
 // - Idempotente: volver a leer reemplaza con el mismo dato.
 // - 429 agotado o 401: la corrida corta, deja el código en las que faltan
@@ -20,6 +20,8 @@ import { LimiteMercadoLibreError, MlNoAutorizadoError } from "@/lib/ml/cliente";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import {
   codigoErrorSkuMl,
+  type CodigoErrorSkuMl,
+  type ErroresPorCodigoSkuMl,
   type Esperar,
   guardarErrorSkuPublicacion,
   guardarSkuPublicacion,
@@ -38,7 +40,28 @@ export type ResultadoActualizarSku = {
   // Publicaciones de cuentas activas que siguen sin SKU leído (solo lo
   // llena actualizarSkuPublicacionesEmpresa; 0 en la de una cuenta).
   pendientes: number;
+  // Issue #828 — cuántas fallaron por cada código, para que el aviso diga
+  // el motivo real (403, 404, 429…) en vez de un genérico.
+  errores: ErroresPorCodigoSkuMl;
 };
+
+function sumarError(r: ResultadoActualizarSku, codigo: CodigoErrorSkuMl, cantidad = 1): void {
+  r.conError += cantidad;
+  r.errores[codigo] = (r.errores[codigo] ?? 0) + cantidad;
+}
+
+// Issue #828 — en producción se pulsó ~10 veces un botón que tarda ~70 s y
+// hubo corridas solapadas. Candado en memoria por empresa (mismo enfoque
+// que el límite de 2 minutos de Falabella): una segunda corrida simultánea
+// se rechaza con aviso. Por proceso: alcanza con un solo servicio web.
+const corridasEnCurso = new Set<string>();
+
+export class CorridaSkuEnCursoError extends Error {
+  constructor() {
+    super("Ya hay una lectura de SKU en curso para esta empresa.");
+    this.name = "CorridaSkuEnCursoError";
+  }
+}
 
 export async function actualizarSkuPublicacionesMl(
   empresaId: string,
@@ -46,7 +69,7 @@ export async function actualizarSkuPublicacionesMl(
   opciones: { tope?: number; esperar?: Esperar; token?: string } = {}
 ): Promise<ResultadoActualizarSku> {
   const tope = opciones.tope ?? TOPE_PUBLICACIONES_POR_CORRIDA;
-  const resultado: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0 };
+  const resultado: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0, errores: {} };
 
   const filas = await dbComoEmpresa(empresaId, (tx) =>
     tx
@@ -75,7 +98,7 @@ export async function actualizarSkuPublicacionesMl(
       if (error instanceof LimiteMercadoLibreError || error instanceof MlNoAutorizadoError) {
         const codigo = codigoErrorSkuMl(error);
         for (const externo of lote) await guardarErrorSkuPublicacion(empresaId, idPorExterno.get(externo)!, codigo);
-        resultado.conError += lote.length;
+        sumarError(resultado, codigo, lote.length);
         resultado.cortada = codigo === "mp_401" ? "401" : "429";
         break;
       }
@@ -89,8 +112,9 @@ export async function actualizarSkuPublicacionesMl(
         resultado.actualizadas += 1;
       } else {
         // Id con formato inválido o fila sin datos: mp_http.
-        await guardarErrorSkuPublicacion(empresaId, publicacionId, lectura.errores.get(externo) ?? "mp_http");
-        resultado.conError += 1;
+        const codigo = lectura.errores.get(externo) ?? "mp_http";
+        await guardarErrorSkuPublicacion(empresaId, publicacionId, codigo);
+        sumarError(resultado, codigo);
       }
     }
   }
@@ -100,13 +124,23 @@ export async function actualizarSkuPublicacionesMl(
 // Todas las cuentas conectadas de la empresa, una tras otra. Un 401 de una
 // cuenta no frena a las demás; un 429 sí corta (el límite es de la app).
 export async function actualizarSkuPublicacionesEmpresa(empresaId: string, opciones: { tope?: number; esperar?: Esperar } = {}): Promise<ResultadoActualizarSku> {
+  if (corridasEnCurso.has(empresaId)) throw new CorridaSkuEnCursoError();
+  corridasEnCurso.add(empresaId);
+  try {
+    return await actualizarSkuEmpresaSinCandado(empresaId, opciones);
+  } finally {
+    corridasEnCurso.delete(empresaId);
+  }
+}
+
+async function actualizarSkuEmpresaSinCandado(empresaId: string, opciones: { tope?: number; esperar?: Esperar }): Promise<ResultadoActualizarSku> {
   const cuentas = await dbComoEmpresa(empresaId, (tx) =>
     tx
       .select({ id: cuentasMl.id })
       .from(cuentasMl)
       .where(and(eq(cuentasMl.empresaId, empresaId), isNull(cuentasMl.desconectadaTs)))
   );
-  const total: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0 };
+  const total: ResultadoActualizarSku = { revisadas: 0, actualizadas: 0, conError: 0, cortada: null, pendientes: 0, errores: {} };
   for (const cuenta of cuentas) {
     let r: ResultadoActualizarSku;
     try {
@@ -120,6 +154,7 @@ export async function actualizarSkuPublicacionesEmpresa(empresaId: string, opcio
     total.revisadas += r.revisadas;
     total.actualizadas += r.actualizadas;
     total.conError += r.conError;
+    for (const [codigo, n] of Object.entries(r.errores) as [CodigoErrorSkuMl, number][]) total.errores[codigo] = (total.errores[codigo] ?? 0) + n;
     if (r.cortada) total.cortada = r.cortada;
     if (r.cortada === "429") break;
   }
