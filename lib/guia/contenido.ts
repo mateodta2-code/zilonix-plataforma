@@ -296,7 +296,10 @@ export const GUIA: GrupoGuia[] = [
           "Fija tu meta de margen: el semáforo marca en verde, amarillo o rojo cada producto contra esa meta.",
           "Mira el historial para saber qué cambió en las campañas y cuándo.",
         ],
-        consejos: ["Esta pantalla no modifica campañas en Mercado Libre: los cambios se hacen allá."],
+        consejos: [
+          "Esta pantalla no modifica campañas en Mercado Libre: los cambios se hacen allá.",
+          "No hay que tocar ningún botón: mientras tengas la página abierta, la publicidad se actualiza sola al entrar y cada 30 minutos. Arriba a la derecha ves «Actualizado hace X min». Mercado Libre renueva las métricas de anuncios una vez al día, cerca de las 10 a. m., así que el gasto y las ventas de hoy pueden ir un día atrás.",
+        ],
       },
     ],
   },

@@ -80,6 +80,20 @@
   gap: 8px;
 }
 
+/* «Actualizado hace X min · se actualiza sola» (2-dic-2026): reemplaza
+   al botón «Actualizar ahora». */
+.estadoActualizar {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto);
+  white-space: nowrap;
+}
+
+.estadoActualizarNota {
+  font-weight: 400;
+  color: var(--texto-suave);
+}
+
 .notaActualizando {
   font-size: 13px;
   color: var(--texto-suave);
