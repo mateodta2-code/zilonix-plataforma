@@ -52,7 +52,7 @@ import styles from "./page.module.css";
 // arriba los indicadores de HOY, en la mitad la meta del mes con su
 // avance en utilidad después de publicidad, y abajo los mismos
 // indicadores del mes en curso o del rango del filtro (?desde=&hasta=,
-// hasta 31 días), con las gráficas por cuenta y la operación (pedidos,
+// hasta 366 días, un año), con las gráficas por cuenta y la operación (pedidos,
 // despachos, SKU). Sin ese permiso Inicio queda con las tarjetas de
 // siempre y no se lee ni se pinta nada de finanzas; cada lectura de
 // lib/finanzas/ vuelve a pedir el permiso.

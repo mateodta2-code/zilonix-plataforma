@@ -25,7 +25,9 @@ import {
 // lib/falabella/pedidos.ts (Statuses de GetOrders v2).
 const ESTADOS_QUE_NO_SON_VENTA = ["canceled", "failed"];
 
-// Tope de órdenes por consulta: el rango ya es de máximo 31 días.
+// Tope de órdenes por consulta (el rango llega a 366 días en Finanzas e
+// Inicio): si se pasa, la lectura llega con recortado=true y la pantalla
+// avisa que la cifra de Falabella es parcial.
 export const TOPE_ORDENES_UTILIDAD = 3000;
 
 // Historial para estimar órdenes sin reporte: los últimos 120 días de

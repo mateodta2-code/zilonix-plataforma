@@ -22,7 +22,7 @@ import styles from "./inicio.module.css";
 // 2. Meta del mes: avance de la utilidad DESPUÉS de publicidad contra la
 //    meta que fija el Dueño (#125/#126), bien explicado.
 // 3. Período: los mismos indicadores para el mes en curso o el rango del
-//    filtro (hasta 31 días), con las gráficas por cuenta y la operación.
+//    filtro (hasta 366 días, un año), con las gráficas por cuenta y la operación.
 // Solo pinta: todo se lee en app/panel/page.tsx.
 
 type Props = {
@@ -315,7 +315,7 @@ export function InicioFinanzas(props: Props) {
             )}
           </form>
           {filtro.error && <p className={styles.avisoError}>{filtro.error} Se muestra el mes en curso.</p>}
-          <p className={styles.ayuda}>Hasta 31 días. {filtro.esMesActual ? "La variación es contra los mismos días del mes anterior." : ""}</p>
+          <p className={styles.ayuda}>Hasta 1 año (366 días). {filtro.esMesActual ? "La variación es contra los mismos días del mes anterior." : ""}</p>
         </Tarjeta>
         <Tarjetas ind={periodo} completo tablero={tablero} />
 
