@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { BotonMenuMovil } from "./BotonMenuMovil";
-import { cambiarEmpresaActiva } from "@/app/panel/actions";
-import { Boton } from "./Boton";
+import { SelectorEmpresa } from "./SelectorEmpresa";
 import { BotonCerrarSesion } from "./BotonCerrarSesion";
 import { IconoBuscar, IconoCampana, iconoDeClave } from "./iconos";
 import { SaludoHeader } from "./SaludoHeader";
@@ -38,18 +37,9 @@ export function BarraSuperior({
         <SaludoHeader nombre={usuario.nombre} />
 
         {empresasPropias.length > 1 && (
-          // Mismo form y misma server action de siempre
-          // (app/panel/actions.ts) — solo se ve más compacto acá.
-          <form action={cambiarEmpresaActiva} className={styles.formEmpresa}>
-            <select name="empresaId" defaultValue={empresaActivaId} className={styles.select}>
-              {empresasPropias.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.nombre}
-                </option>
-              ))}
-            </select>
-            <Boton type="submit">Cambiar</Boton>
-          </form>
+          <div className={styles.formEmpresa}>
+            <SelectorEmpresa empresaActivaId={empresaActivaId} empresas={empresasPropias} />
+          </div>
         )}
       </div>
 
