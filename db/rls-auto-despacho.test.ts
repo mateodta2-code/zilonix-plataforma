@@ -71,8 +71,10 @@ describe("despacho automático al convenio", () => {
     const deA = await dbComoEmpresa(A, (tx) => tx.select().from(despachosConvenio));
     expect(deA).toHaveLength(1);
     expect(deA[0].vendedoraNombre).toBeTruthy();
-    const [stock] = await dbComoEmpresa(A, (tx) => tx.select({ d: stockBodega.disponible }).from(stockBodega).where(eq(stockBodega.bodegaId, bodegaA)));
-    expect(stock.d).toBe(3);
+    // Refs #855: el stock se aparta al entrar la orden (disponible baja, reservado sube).
+    const [stock] = await dbComoEmpresa(A, (tx) => tx.select({ d: stockBodega.disponible, r: stockBodega.reservado }).from(stockBodega).where(eq(stockBodega.bodegaId, bodegaA)));
+    expect(stock.d + stock.r).toBe(3);
+    expect(stock.r).toBeGreaterThan(0);
   });
 
   it("sin stock suficiente o SKU distinto → ninguno, con motivo en español", async () => {

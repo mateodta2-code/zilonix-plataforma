@@ -533,6 +533,13 @@
       "when": 1796162009865,
       "tag": "0075_previous_genesis",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796243367300,
+      "tag": "0076_even_invaders",
+      "breakpoints": true
     }
   ]
 }

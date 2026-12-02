@@ -247,6 +247,29 @@ GRANT USAGE ON SCHEMA public TO publicidad_trabajador_user;
 GRANT SELECT (id, empresa_id, desconectada_ts, creado_ts) ON cuentas_ml TO publicidad_trabajador_user;
 GRANT SELECT ON publicidad_sincronizaciones TO publicidad_trabajador_user;
 
+-- 1g) Refs #855 — séptimo usuario de base: stock_trabajador_user. Lo crea
+-- Mateo a mano, una vez en staging y otra en producción, al correr este
+-- script (el deploy no lo crea; CAMBIAR_EN_RAILWAY es un marcador, nunca
+-- una contraseña). Después carga DATABASE_URL_STOCK en Railway. El cron de
+-- stock a Mercado Libre solo necesita saber QUÉ empresas tienen SKU
+-- pendientes (empresa_id y pendiente_desde_ts / proximo_intento_ts de
+-- sync_stock_ml): nada de tokens, nada de escrituras. Todo lo demás pasa por
+-- dbComoEmpresa()/app_user cuando ya se sabe la empresa. Sumar una columna al
+-- SELECT de lib/trabajos/sincronizarStockMlProgramada.ts sin sumarla acá da
+-- permission denied. No lee `empresas`: la suspensión se revisa con
+-- empresaEstaSuspendida() ya con la empresa en mano.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'stock_trabajador_user') THEN
+    CREATE ROLE stock_trabajador_user WITH LOGIN PASSWORD 'CAMBIAR_EN_RAILWAY';
+  END IF;
+END $$;
+GRANT CONNECT ON DATABASE railway TO stock_trabajador_user;
+GRANT USAGE ON SCHEMA public TO stock_trabajador_user;
+GRANT SELECT (empresa_id, pendiente_desde_ts, proximo_intento_ts) ON sync_stock_ml TO stock_trabajador_user;
+DROP POLICY IF EXISTS stock_trabajador_lee_pendientes ON sync_stock_ml;
+CREATE POLICY stock_trabajador_lee_pendientes ON sync_stock_ml FOR SELECT TO stock_trabajador_user USING (true);
+
 -- 1f) Issue #422 — sexto usuario de base: falabella_trabajador_user.
 -- Lo crea Mateo a mano al correr este script contra el Postgres del
 -- ambiente (el deploy no lo crea). CAMBIAR_EN_RAILWAY es un marcador,
@@ -2154,3 +2177,264 @@ $fn$;
 REVOKE ALL ON FUNCTION borrar_suscripcion_push_vencida(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION borrar_suscripcion_push_vencida(text) TO app_user;
 
+
+-- ============================================================
+-- Refs #855 — reserva de stock de convenio y sync a todas las tiendas
+-- ============================================================
+-- Un SKU pendiente de enviar a Mercado Libre en la dueña Y en cada
+-- vendedora con convenio de bodega activo que lo tenga (mismo código, sin
+-- kits ni archivados): la vendedora publica lo que hay en la bodega de la
+-- dueña (stock_bodega_convenio()), así que cuando ese saldo cambia hay que
+-- repasar sus publicaciones. Interna: no se concede a nadie. La dueña sale
+-- del argumento SOLO para las funciones de abajo, que la derivan de la sesión
+-- o del despacho; nunca de lo que mande la petición.
+CREATE OR REPLACE FUNCTION _marcar_sync_stock_convenio(p_duena uuid, p_sku_ids uuid[])
+RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF p_sku_ids IS NULL OR cardinality(p_sku_ids) = 0 THEN RETURN; END IF;
+  INSERT INTO sync_stock_ml (empresa_id, sku_id, pendiente_desde_ts)
+  SELECT s.empresa_id, s.id, now() FROM skus s
+  WHERE s.empresa_id = p_duena AND s.id = ANY (p_sku_ids)
+  ON CONFLICT (empresa_id, sku_id) DO UPDATE SET pendiente_desde_ts = coalesce(sync_stock_ml.pendiente_desde_ts, now());
+
+  INSERT INTO sync_stock_ml (empresa_id, sku_id, pendiente_desde_ts)
+  SELECT DISTINCT vs.empresa_id, vs.id, now()
+  FROM skus ds
+  JOIN convenios_bodega c ON c.empresa_duena_id = ds.empresa_id AND c.estado = 'activo' AND c.modo = 'bodega'
+  JOIN skus vs ON vs.empresa_id = c.empresa_vendedora_id AND upper(vs.codigo) = upper(ds.codigo)
+    AND NOT vs.es_kit AND vs.archivado_en IS NULL
+  WHERE ds.empresa_id = p_duena AND ds.id = ANY (p_sku_ids)
+  ON CONFLICT (empresa_id, sku_id) DO UPDATE SET pendiente_desde_ts = coalesce(sync_stock_ml.pendiente_desde_ts, now());
+END
+$fn$;
+REVOKE ALL ON FUNCTION _marcar_sync_stock_convenio(uuid, uuid[]) FROM PUBLIC;
+
+-- Reposición (cualquier entrada o ajuste de la dueña): lo llama
+-- aplicarMovimientosTx con los SKU que movió. La dueña ES la empresa de la
+-- sesión; nunca un id que mande la petición.
+CREATE OR REPLACE FUNCTION marcar_sync_stock_convenio(p_sku_ids uuid[])
+RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE actual uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
+BEGIN
+  IF actual IS NULL THEN RAISE EXCEPTION 'Sin empresa en la sesión.'; END IF;
+  PERFORM _marcar_sync_stock_convenio(actual, p_sku_ids);
+END
+$fn$;
+REVOKE ALL ON FUNCTION marcar_sync_stock_convenio(uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION marcar_sync_stock_convenio(uuid[]) TO app_user;
+
+-- Aparta (reserva) el stock de un despacho pendiente en la bodega de la
+-- dueña. Interna (sin chequeo de sesión: la usa el wrapper y el backfill).
+-- Idempotente por despacho (stock_reserva + clave del kardex). Bloquea la
+-- fila del despacho y luego las filas de saldo en orden de SKU, así dos
+-- órdenes simultáneas del mismo SKU se serializan y la segunda ve el saldo
+-- ya descontado. Devuelve: reservado | ya_reservado | sin_stock | sin_sku |
+-- no_aplica. Nunca aparta a medias.
+CREATE OR REPLACE FUNCTION _reservar_stock_convenio(p_despacho_id uuid)
+RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  d despachos_convenio%ROWTYPE;
+  modo_c text;
+  n_items int;
+  n_skus int;
+  r record;
+  s stock_bodega%ROWTYPE;
+  linea_n int := 0;
+  grupo uuid := gen_random_uuid();
+  ids uuid[] := '{}';
+BEGIN
+  SELECT * INTO d FROM despachos_convenio WHERE id = p_despacho_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'no_aplica'; END IF;
+  IF d.stock_reserva = 'reservado' THEN RETURN 'ya_reservado'; END IF;
+  IF d.stock_reserva <> 'sin_reserva' OR d.estado <> 'pendiente' THEN RETURN 'no_aplica'; END IF;
+  SELECT modo INTO modo_c FROM convenios_bodega WHERE id = d.convenio_id;
+  IF modo_c IS DISTINCT FROM 'bodega' THEN RETURN 'no_aplica'; END IF;
+
+  SELECT count(*) INTO n_items FROM despacho_convenio_items WHERE despacho_id = d.id;
+  SELECT count(*) INTO n_skus
+  FROM despacho_convenio_items i
+  JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku AND NOT k.es_kit
+  WHERE i.despacho_id = d.id;
+  IF n_items = 0 OR n_skus <> n_items THEN RETURN 'sin_sku'; END IF;
+
+  -- Filas de saldo que falten, y revisión de TODO antes de mover nada.
+  INSERT INTO stock_bodega (empresa_id, bodega_id, sku_id)
+  SELECT d.empresa_duena_id, d.bodega_id, k.id
+  FROM despacho_convenio_items i
+  JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
+  WHERE i.despacho_id = d.id
+  ON CONFLICT DO NOTHING;
+  FOR r IN
+    SELECT k.id AS sku_id, i.cantidad
+    FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
+    WHERE i.despacho_id = d.id
+    ORDER BY k.id
+  LOOP
+    SELECT * INTO s FROM stock_bodega
+    WHERE empresa_id = d.empresa_duena_id AND bodega_id = d.bodega_id AND sku_id = r.sku_id FOR UPDATE;
+    IF s.disponible < r.cantidad THEN RETURN 'sin_stock'; END IF;
+  END LOOP;
+
+  FOR r IN
+    SELECT k.id AS sku_id, i.cantidad
+    FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
+    WHERE i.despacho_id = d.id
+    ORDER BY k.id
+  LOOP
+    linea_n := linea_n + 1;
+    UPDATE stock_bodega SET disponible = disponible - r.cantidad, reservado = reservado + r.cantidad, actualizado_ts = now()
+    WHERE empresa_id = d.empresa_duena_id AND bodega_id = d.bodega_id AND sku_id = r.sku_id
+    RETURNING * INTO s;
+    INSERT INTO kardex_movimientos (empresa_id, ts, grupo_id, linea, clave_idempotencia, tipo, origen, bodega_id, sku_id,
+      delta_disponible, delta_reservado, delta_en_transito, saldo_disponible, saldo_reservado, saldo_en_transito,
+      referencia_id, actor_tipo, usuario_id, nota)
+    VALUES (d.empresa_duena_id, now(), grupo, linea_n, 'convenio:' || d.id || ':reserva', 'reserva', 'convenio', d.bodega_id, r.sku_id,
+      -r.cantidad, r.cantidad, 0, s.disponible, s.reservado, s.en_transito,
+      d.id::text, CASE WHEN d.creado_por IS NULL THEN 'sistema' ELSE 'persona' END, d.creado_por,
+      'Apartado por la venta de ' || d.vendedora_nombre || ' · pedido ' || d.numero_pedido);
+    ids := ids || r.sku_id;
+  END LOOP;
+  UPDATE despachos_convenio SET stock_reserva = 'reservado' WHERE id = d.id;
+  PERFORM _marcar_sync_stock_convenio(d.empresa_duena_id, ids);
+  RETURN 'reservado';
+END
+$fn$;
+REVOKE ALL ON FUNCTION _reservar_stock_convenio(uuid) FROM PUBLIC;
+
+-- Wrapper para la app: solo la VENDEDORA de ese despacho (la sesión) lo
+-- reserva, al crearlo.
+CREATE OR REPLACE FUNCTION reservar_stock_convenio(p_despacho_id uuid)
+RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE actual uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
+BEGIN
+  IF actual IS NULL OR NOT EXISTS (SELECT 1 FROM despachos_convenio WHERE id = p_despacho_id AND empresa_vendedora_id = actual) THEN
+    RAISE EXCEPTION 'Ese despacho no existe.';
+  END IF;
+  RETURN _reservar_stock_convenio(p_despacho_id);
+END
+$fn$;
+REVOKE ALL ON FUNCTION reservar_stock_convenio(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION reservar_stock_convenio(uuid) TO app_user;
+
+-- Libera lo apartado de un despacho PENDIENTE cuando se cancela la venta y
+-- lo marca 'cancelado'. Idempotente: un despacho ya cancelado no libera dos
+-- veces; uno despachado no se toca (la mercancía ya salió). Puede cancelarlo
+-- la vendedora (la venta se cayó) o la dueña.
+CREATE OR REPLACE FUNCTION liberar_stock_convenio(p_despacho_id uuid)
+RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  actual uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
+  d despachos_convenio%ROWTYPE;
+  r record;
+  s stock_bodega%ROWTYPE;
+  linea_n int := 0;
+  grupo uuid := gen_random_uuid();
+  ids uuid[] := '{}';
+BEGIN
+  SELECT * INTO d FROM despachos_convenio WHERE id = p_despacho_id FOR UPDATE;
+  IF actual IS NULL OR NOT FOUND OR actual NOT IN (d.empresa_vendedora_id, d.empresa_duena_id) THEN
+    RAISE EXCEPTION 'Ese despacho no existe.';
+  END IF;
+  IF d.estado = 'cancelado' THEN RETURN 'ya_cancelado'; END IF;
+  IF d.estado <> 'pendiente' THEN RETURN 'no_pendiente'; END IF;
+
+  IF d.stock_reserva = 'reservado' THEN
+    FOR r IN
+      SELECT k.id AS sku_id, i.cantidad
+      FROM despacho_convenio_items i
+      JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
+      WHERE i.despacho_id = d.id
+      ORDER BY k.id
+    LOOP
+      linea_n := linea_n + 1;
+      UPDATE stock_bodega SET disponible = disponible + r.cantidad, reservado = reservado - r.cantidad, actualizado_ts = now()
+      WHERE empresa_id = d.empresa_duena_id AND bodega_id = d.bodega_id AND sku_id = r.sku_id
+      RETURNING * INTO s;
+      INSERT INTO kardex_movimientos (empresa_id, ts, grupo_id, linea, clave_idempotencia, tipo, origen, bodega_id, sku_id,
+        delta_disponible, delta_reservado, delta_en_transito, saldo_disponible, saldo_reservado, saldo_en_transito,
+        referencia_id, actor_tipo, usuario_id, nota)
+      VALUES (d.empresa_duena_id, now(), grupo, linea_n, 'convenio:' || d.id || ':liberacion', 'liberacion', 'convenio', d.bodega_id, r.sku_id,
+        r.cantidad, -r.cantidad, 0, s.disponible, s.reservado, s.en_transito,
+        d.id::text, 'sistema', NULL,
+        'Liberado: se canceló la venta de ' || d.vendedora_nombre || ' · pedido ' || d.numero_pedido);
+      ids := ids || r.sku_id;
+    END LOOP;
+    UPDATE despachos_convenio SET stock_reserva = 'liberado' WHERE id = d.id;
+    PERFORM _marcar_sync_stock_convenio(d.empresa_duena_id, ids);
+  END IF;
+  UPDATE despachos_convenio SET estado = 'cancelado' WHERE id = d.id;
+  RETURN 'cancelado';
+END
+$fn$;
+REVOKE ALL ON FUNCTION liberar_stock_convenio(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION liberar_stock_convenio(uuid) TO app_user;
+
+-- Despacho marcado por la dueña: convierte lo apartado en salida
+-- (confirmación: baja `reservado`, el disponible ya bajó al apartar). Nunca
+-- descuenta dos veces: solo actúa si stock_reserva = 'reservado'. Devuelve
+-- 'confirmado' o 'sin_reserva' (despacho viejo o de proveedor: el llamador
+-- sigue con la salida directa de siempre).
+CREATE OR REPLACE FUNCTION confirmar_stock_convenio(p_despacho_id uuid)
+RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  actual uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
+  d despachos_convenio%ROWTYPE;
+  r record;
+  s stock_bodega%ROWTYPE;
+  linea_n int := 0;
+  grupo uuid := gen_random_uuid();
+BEGIN
+  SELECT * INTO d FROM despachos_convenio WHERE id = p_despacho_id FOR UPDATE;
+  IF actual IS NULL OR NOT FOUND OR d.empresa_duena_id <> actual THEN RAISE EXCEPTION 'Ese despacho no existe.'; END IF;
+  IF d.estado <> 'pendiente' THEN RAISE EXCEPTION 'Ese despacho ya no está pendiente.'; END IF;
+  IF d.stock_reserva <> 'reservado' THEN RETURN 'sin_reserva'; END IF;
+  FOR r IN
+    SELECT k.id AS sku_id, i.cantidad
+    FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
+    WHERE i.despacho_id = d.id
+    ORDER BY k.id
+  LOOP
+    linea_n := linea_n + 1;
+    UPDATE stock_bodega SET reservado = reservado - r.cantidad, actualizado_ts = now()
+    WHERE empresa_id = d.empresa_duena_id AND bodega_id = d.bodega_id AND sku_id = r.sku_id
+    RETURNING * INTO s;
+    INSERT INTO kardex_movimientos (empresa_id, ts, grupo_id, linea, clave_idempotencia, tipo, origen, bodega_id, sku_id,
+      delta_disponible, delta_reservado, delta_en_transito, saldo_disponible, saldo_reservado, saldo_en_transito,
+      referencia_id, actor_tipo, usuario_id, nota)
+    VALUES (d.empresa_duena_id, now(), grupo, linea_n, 'convenio:' || d.id || ':confirmacion', 'confirmacion', 'convenio', d.bodega_id, r.sku_id,
+      0, -r.cantidad, 0, s.disponible, s.reservado, s.en_transito,
+      d.id::text, 'sistema', NULL,
+      'Despachado: venta de ' || d.vendedora_nombre || ' · pedido ' || d.numero_pedido);
+  END LOOP;
+  UPDATE despachos_convenio SET stock_reserva = 'confirmado' WHERE id = d.id;
+  RETURN 'confirmado';
+END
+$fn$;
+REVOKE ALL ON FUNCTION confirmar_stock_convenio(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION confirmar_stock_convenio(uuid) TO app_user;
+
+-- Backfill (idempotente): despachos pendientes anteriores a la reserva.
+-- Los que no alcanzan stock o no tienen SKU quedan 'sin_reserva' y siguen el
+-- camino de siempre (la salida se descuenta al marcar despachado).
+DO $$
+DECLARE x record;
+BEGIN
+  FOR x IN SELECT id FROM despachos_convenio WHERE estado = 'pendiente' AND stock_reserva = 'sin_reserva' ORDER BY creado_ts LOOP
+    PERFORM _reservar_stock_convenio(x.id);
+  END LOOP;
+END $$;

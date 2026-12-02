@@ -2358,6 +2358,10 @@ export const syncStockMl = pgTable(
     ultimaCantidadEnviada: integer("ultima_cantidad_enviada"),
     // Texto corto para la pantalla. Nunca un token ni el cuerpo crudo de ML.
     ultimoResultado: text("ultimo_resultado"),
+    // Reintentos con espera creciente (Refs #855): si ML falla, el SKU sigue
+    // pendiente y no se vuelve a intentar antes de proximo_intento_ts.
+    intentos: integer("intentos").notNull().default(0),
+    proximoIntentoTs: timestamp("proximo_intento_ts", { withTimezone: true }),
   },
   (t) => ({
     skuUnico: unique("sync_stock_ml_empresa_sku_unico").on(t.empresaId, t.skuId),
@@ -3511,6 +3515,10 @@ export const despachosConvenio = pgTable(
     tipoEnvio: text("tipo_envio"),
     vendedoraNombre: text("vendedora_nombre").notNull(),
     estado: text("estado").notNull().default("pendiente"),
+    // Reserva de stock en la bodega de la dueña (Refs #855). Solo la tocan
+    // reservar_stock_convenio / liberar_stock_convenio y marcarDespachadoConvenio:
+    // sin_reserva (legado o proveedor) → reservado → confirmado (salió) | liberado (se canceló).
+    stockReserva: text("stock_reserva").notNull().default("sin_reserva"),
     guia: text("guia"),
     creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
     despachadoPor: uuid("despachado_por").references(() => usuarios.id, { onDelete: "set null" }),
@@ -3521,7 +3529,8 @@ export const despachosConvenio = pgTable(
     pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.pedidoId),
     porDuena: index("despachos_convenio_duena_idx").on(t.empresaDuenaId, t.estado, t.creadoTs),
     porVendedora: index("despachos_convenio_vendedora_idx").on(t.empresaVendedoraId, t.creadoTs),
-    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado')`),
+    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado')`),
+    reservaValida: check("despachos_convenio_stock_reserva_valida", sql`${t.stockReserva} in ('sin_reserva', 'reservado', 'confirmado', 'liberado')`),
   })
 );
 

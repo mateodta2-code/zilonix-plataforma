@@ -226,6 +226,11 @@ async function despuesDeMoverTx(tx: Tx, empresaId: string, skuIds: string[], pub
       set: { pendienteDesdeTs: sql`coalesce(${syncStockMl.pendienteDesdeTs}, now())` },
     });
 
+  // Reposición automática (Refs #855): si esta empresa es dueña de una bodega
+  // con convenio, las vendedoras que publican ese SKU también quedan
+  // pendientes (la función de base valida que sean SKU de esta empresa).
+  await tx.execute(sql`select marcar_sync_stock_convenio(ARRAY[${sql.join(afectados.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[])`);
+
   const config = await leerConfiguracionInventarioTx(tx, empresaId);
   if (config.umbralUltimaUnidad <= 0) return;
   const despues = await disponiblePublicadoTx(tx, empresaId, afectados);

@@ -25,7 +25,7 @@ export type DespachoConvenio = {
   pedidoId: string;
   numeroPedido: string;
   tipoEnvio: string | null;
-  estado: "pendiente" | "despachado";
+  estado: "pendiente" | "despachado" | "cancelado";
   guia: string | null;
   // true si lo creó el sistema al confirmarse la venta (creado_por nulo).
   automatico: boolean;
@@ -110,6 +110,14 @@ export async function enviarPedidoAConvenio(
         precioUnitario: detalle.get(l.sku)?.precio ?? null,
       }))
     );
+    // Apartar el stock de la dueña AL ENTRAR la orden (Refs #855), en la misma
+    // transacción: si falla algo, no queda un despacho sin su reserva. En el
+    // camino automático, si dos órdenes se pelearon la última unidad y esta
+    // perdió, se deshace todo (el pedido queda sin despacho y la tarjeta dice
+    // por qué). En el manual se conserva el comportamiento de siempre: se envía
+    // aunque falte stock y la dueña lo resuelve al despachar.
+    const [{ reservar }] = (await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`)) as unknown as { reservar: string }[];
+    if (opciones.automatico && reservar === "sin_stock") throw new ConvenioError("No alcanzó el stock de la bodega para esta venta.");
     await registrarAuditoria(tx, {
       empresaId,
       usuarioId,
@@ -148,7 +156,7 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
     pedidoId: c.pedidoId,
     numeroPedido: c.numeroPedido,
     tipoEnvio: c.tipoEnvio,
-    estado: c.estado as "pendiente" | "despachado",
+    estado: c.estado as "pendiente" | "despachado" | "cancelado",
     guia: c.guia,
     automatico: c.creadoPor === null,
     creadoTs: c.creadoTs,
@@ -286,13 +294,20 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
       .where(and(eq(despachosConvenio.id, despachoId), eq(despachosConvenio.empresaDuenaId, empresaId)));
     if (!despacho) throw new ConvenioError("Ese despacho no existe.");
     if (despacho.estado === "despachado") throw new ConvenioError("Ese despacho ya está marcado como despachado.");
+    if (despacho.estado === "cancelado") throw new ConvenioError("Ese despacho se canceló: la venta se cayó.");
     const [convenio] = await tx
       .select({ modo: conveniosBodega.modo })
       .from(conveniosBodega)
       .where(and(eq(conveniosBodega.id, despacho.convenioId), eq(conveniosBodega.empresaDuenaId, empresaId)));
     if (!convenio) throw new ConvenioError("Ese despacho no existe.");
 
-    if (convenio.modo !== "proveedor") {
+    // Si el despacho ya tenía el stock apartado (Refs #855), la reserva se
+    // convierte en salida y NO se vuelve a descontar. Solo los despachos sin
+    // reserva (anteriores o sin stock al entrar) siguen el descuento directo.
+    const [{ confirmar }] = (await tx.execute(sql`select confirmar_stock_convenio(${despachoId}::uuid) as confirmar`)) as unknown as { confirmar: string }[];
+    const yaReservado = confirmar === "confirmado";
+
+    if (convenio.modo !== "proveedor" && !yaReservado) {
       const items = await tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId));
       const codigos = items.map((i) => i.sku);
       const propios = await tx
