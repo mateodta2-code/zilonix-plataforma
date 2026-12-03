@@ -1,0 +1,144 @@
+/* Issue #128 — vista previa de «Vincular combos». Misma superficie
+   oscura, borde plata-azul y filetes azules que .filtros de
+   page.module.css (y que TarjetaKpi): solo tokens de globals.css. */
+.panel {
+  position: relative;
+  isolation: isolate;
+  margin-bottom: 20px;
+  padding: 18px 18px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radio-tarjeta);
+  background:
+    radial-gradient(140px 72px at 100% 0%, var(--acento-resplandor-zona-oscura), transparent 72%) padding-box,
+    var(--tarjeta-fondo-capa) padding-box,
+    var(--degradado-plata-borde) border-box;
+  overflow: hidden;
+
+  /* Mismo bloque de colores de zona oscura que .filtros (issue #186):
+     así se lee igual en tema claro y oscuro. */
+  color: var(--texto);
+  --degradado-plata-texto: var(--degradado-plata-texto-zona-oscura);
+  --plata-etiqueta: var(--plata-etiqueta-zona-oscura);
+  --texto-suave: var(--texto-suave-zona-oscura);
+  --texto: var(--texto-zona-oscura);
+  --exito-texto: var(--kpi-exito-texto);
+  --peligro-texto: var(--kpi-peligro-texto);
+}
+
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--azul-metal-3), transparent);
+  pointer-events: none;
+}
+
+.panel::before {
+  top: 0;
+}
+
+.panel::after {
+  bottom: 0;
+}
+
+.cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.titulo {
+  margin: 0;
+}
+
+.descripcion {
+  margin: 6px 0 14px;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  max-width: 480px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 480px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vacio {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
+.idExterno {
+  color: var(--texto-suave);
+  font-size: 12.5px;
+}
+
+.codigo {
+  font-family: ui-monospace, monospace;
+  font-size: 12.5px;
+}
+
+.estado {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.estado[data-estado="listo"] {
+  color: var(--exito-texto);
+}
+
+.estado[data-estado="ya_existe"] {
+  color: var(--acento-fuerte);
+}
+
+.estado[data-estado="falta_base"] {
+  color: var(--peligro-texto);
+}
+
+.faltan {
+  display: block;
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+
+.acciones {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.faltantes {
+  margin-top: 16px;
+}
+
+.listaCodigos {
+  margin: 4px 0 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 12.5px;
+  word-break: break-word;
+}
+
+.enlace {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+  text-decoration: none;
+}
+
+.enlace:hover {
+  text-decoration: underline;
+  color: var(--azul-metal-3);
+}
