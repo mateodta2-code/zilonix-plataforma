@@ -354,9 +354,18 @@
 
 .mapaRecuadro {
   fill: none;
-  stroke: var(--borde-zona-oscura);
+  /* 2-dic-2026: antes con --borde-zona-oscura casi no se veía. */
+  stroke: var(--texto-suave-zona-oscura);
+  stroke-opacity: 0.45;
   stroke-width: 0.12;
   stroke-dasharray: 0.4 0.3;
+}
+
+.mapaRecuadroNombre {
+  text-anchor: middle;
+  font-size: 0.85px;
+  font-weight: 600;
+  fill: var(--texto-suave-zona-oscura);
 }
 
 .mapaVenta {

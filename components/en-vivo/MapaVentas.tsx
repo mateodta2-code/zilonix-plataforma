@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { VentasDepartamento } from "@/lib/en-vivo/datos";
-import { COLUMNAS, DEPARTAMENTO_POR_CODIGO, FILAS, proyectar, PUNTOS_SILUETA } from "@/lib/en-vivo/mapa-colombia";
+import { COLUMNAS, DEPARTAMENTO_POR_CODIGO, FILAS, ISLAS_SAN_ANDRES, proyectar, PUNTOS_SILUETA, RECUADRO_SAN_ANDRES } from "@/lib/en-vivo/mapa-colombia";
 import styles from "./EnVivo.module.css";
 
 // Inicio «En vivo», mapa (29-nov): silueta de Colombia en puntos y un
@@ -57,8 +57,15 @@ export function MapaVentas({
   return (
     <div className={styles.mapaDibujo}>
       <svg viewBox={`-1 -1 ${COLUMNAS + 1} ${FILAS + 1}`} overflow="visible" className={styles.mapa} role="img" aria-label="Mapa de Colombia con las ventas de hoy por departamento">
-        {/* Recuadro de San Andrés: está a 700 km del continente. */}
-        <rect x={-0.6} y={-0.6} width={4.2} height={3.4} rx={0.6} className={styles.mapaRecuadro} />
+        {/* Recuadro de San Andrés y Providencia: están a 700 km del
+            continente. Las islas van en puntos, como el resto del país. */}
+        <rect x={RECUADRO_SAN_ANDRES.x} y={RECUADRO_SAN_ANDRES.y} width={RECUADRO_SAN_ANDRES.ancho} height={RECUADRO_SAN_ANDRES.alto} rx={0.6} className={styles.mapaRecuadro} />
+        {ISLAS_SAN_ANDRES.map((p) => (
+          <circle key={`isla-${p.x}-${p.y}`} cx={p.x} cy={p.y} r={0.26} className={styles.mapaPunto} />
+        ))}
+        <text x={RECUADRO_SAN_ANDRES.x + RECUADRO_SAN_ANDRES.ancho / 2} y={RECUADRO_SAN_ANDRES.y + RECUADRO_SAN_ANDRES.alto + 0.95} className={styles.mapaRecuadroNombre}>
+          San Andrés
+        </text>
         {PUNTOS_SILUETA.map((p) => (
           <circle key={`${p.x}-${p.y}`} cx={p.x} cy={p.y} r={0.26} className={styles.mapaPunto} />
         ))}
@@ -101,11 +108,13 @@ export function RankingDepartamentos({
   sinUbicar,
   cometas,
   formatear,
+  deAyer = false,
 }: {
   porDepartamento: VentasDepartamento[];
   sinUbicar: number;
   cometas: readonly Cometa[];
   formatear: (valor: number) => string;
+  deAyer?: boolean;
 }) {
   const destellos = useMemo(() => new Set(cometas.map((c) => c.codigo)), [cometas]);
   const circulos = usarCirculos(porDepartamento);
@@ -114,7 +123,9 @@ export function RankingDepartamentos({
     <div className={styles.mapaLista}>
       <p className={styles.etiqueta}>Por departamento</p>
       {circulos.length === 0 ? (
-        <p className={styles.vacio}>Todavía no hay ventas hoy. Cuando entre una con destino, se enciende su departamento en el mapa.</p>
+        <p className={styles.vacio}>
+          {deAyer ? "Ayer no hubo ventas con destino." : "Todavía no hay ventas hoy. Cuando entre una con destino, se enciende su departamento en el mapa."}
+        </p>
       ) : (
         <ol className={styles.ranking}>
           {circulos.slice(0, MAX_RANKING).map((c) => (
@@ -128,7 +139,7 @@ export function RankingDepartamentos({
       )}
       {sinUbicar > 0 && (
         <p className={styles.aviso}>
-          {sinUbicar} {sinUbicar === 1 ? "venta" : "ventas"} de hoy sin ubicar (guardadas antes del mapa o sin destino).
+          {sinUbicar} {sinUbicar === 1 ? "venta" : "ventas"} de {deAyer ? "ayer" : "hoy"} sin ubicar (guardadas antes del mapa o sin destino).
         </p>
       )}
     </div>
