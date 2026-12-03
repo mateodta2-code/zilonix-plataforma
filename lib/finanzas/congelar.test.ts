@@ -235,8 +235,8 @@ describe("congelarPaquete con SKU combo X2/X3 (Sharel, 29-oct-2026)", () => {
     expect(r.ordenes[0]).toMatchObject({ congelar: true, empaque: "1000.00", envio: "0.00", lineas: [{ costo: "20000.00" }] });
   });
 
-  it("AGUJA2 y BASEX4 no son combo: siguen sin costo", () => {
-    for (const skuCodigo of ["AGUJA2", "BASEX4"]) {
+  it("AGUJA2 no es combo: sigue sin costo", () => {
+    for (const skuCodigo of ["AGUJA2"]) {
       const r = congelarPaquete(
         entrada({
           maestra: new Map([["AGUJA", BASE], ["BASE", BASE]]),
@@ -245,5 +245,17 @@ describe("congelarPaquete con SKU combo X2/X3 (Sharel, 29-oct-2026)", () => {
       );
       expect(r.ordenes[0]).toMatchObject({ congelar: false, estadoCosteo: "sin_costo", lineas: [{ costo: null, origenCosto: null }] });
     }
+  });
+
+  // Refs #128 (Sharel, 3-dic-2026): X4-X9 de una sola base ya tiene costo
+  // (base × N), por el parser común de combos.
+  it("BASEX4 toma el costo de la base × 4", () => {
+    const r = congelarPaquete(
+      entrada({
+        maestra: new Map([["BASE", BASE]]),
+        ordenes: [{ pedidoId: "p1", lineas: [{ linea: 1, cantidad: 1, valorLinea: "1.00", skuCodigo: "BASEX4" }] }],
+      })
+    );
+    expect(r.ordenes[0].lineas[0]).toMatchObject({ costo: "40000.00", origenCosto: "combo_base" });
   });
 });

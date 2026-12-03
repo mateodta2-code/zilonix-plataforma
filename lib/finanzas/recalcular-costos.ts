@@ -26,7 +26,7 @@ import { costosSku, pedidoItems, pedidos, pedidosFinanzas, ventasCorrecciones } 
 import { registrarAuditoria } from "@/lib/auditoria";
 import { normalizarSkuCodigo } from "@/lib/costos-sku";
 import { requierePermiso } from "@/lib/permisos";
-import { codigosParaMaestra, parsearComboSku, resolverCostoSku, type MaestraSku, type OrigenCosto } from "./combo-sku";
+import { codigosParaMaestra, describirCombo, resolverCostoSku, type MaestraSku, type OrigenCosto } from "./combo-sku";
 import { aCentavos, desdeCentavos } from "./utilidad-venta";
 
 type Tx = typeof db;
@@ -145,8 +145,8 @@ export async function previsualizarRecalculoCostos(empresaId: string, usuarioId:
 
 // "BASEX2, costo de BASE × 2" para las que toman el costo de la base.
 function etiquetaSku(c: Pick<CambioCosto, "skuCodigo" | "origen">): string {
-  const combo = c.origen === "combo_base" ? parsearComboSku(c.skuCodigo) : null;
-  return combo ? `${c.skuCodigo}, costo de ${combo.base} × ${combo.multiplicador}` : c.skuCodigo;
+  const combo = c.origen === "combo_base" ? describirCombo(c.skuCodigo) : null;
+  return combo ? `${c.skuCodigo}, costo de ${combo}` : c.skuCodigo;
 }
 
 function claveCambio(c: Pick<CambioCosto, "pedidoId" | "linea" | "antes" | "despues">): string {
