@@ -60,8 +60,10 @@ describe("lista unificada — partes puras", () => {
       productosFalabellaAgrupados([
         { Name: "Perro", Sku: "P-1", ImagenUrl: "https://http2.mlstatic.com/a.jpg" },
         { Name: "Gato", Sku: "G-1", ImagenUrl: "https://host-no-confirmado.ejemplo/g.jpg" },
+        // Host real de MainImage (developers.falabella.com, «Consultar Productos»).
+        { Name: "Robot", Sku: "R-1", ImagenUrl: "https://sellercenter-static.falabella.com/x/robot.jpeg" },
       ]).map((p) => p.imagenUrl)
-    ).toEqual(["https://http2.mlstatic.com/a.jpg", null]);
+    ).toEqual(["https://http2.mlstatic.com/a.jpg", null, "https://sellercenter-static.falabella.com/x/robot.jpeg"]);
   });
 });
 
