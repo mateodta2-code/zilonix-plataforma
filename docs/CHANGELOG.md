@@ -30,6 +30,14 @@ Solo lo de Sharel (SKU y combos): «Actualizar SKU desde ML» lee bien `/items/b
   - Las ventas ya importadas de un combo X10 a X99 siguen sin costo hasta usar «Aplicar costos de la maestra» o «Recalcular costo». Sin migración.
   - Bases con guion: el SKU se lee primero entero como BASE × N (X2 a X99), sin partir por guion. `BASE-9X25` = `BASE-9` × 25 si `BASE-9` tiene costo, y vincula si `BASE-9` está en la maestra. Solo si esa base no existe se prueba el combo de varias partes; `A-BX2` y `FULANT5514X3-FULCHAS512X3` no cambian. Borrar `BASE-9` sigue avisando si hay `BASE-9X2` o `BASE-9X25` publicados o vendidos.
 
+## v0.5.13 — 2026-12-03
+
+Solo lo de Santiago: fotos de Falabella (#878). Sin migraciones.
+
+### fotos-falabella-csp
+
+- **2026-12-02** — Fotos de Falabella: ninguna foto de producto de Falabella se veía (Pedidos y «Publicado vs stock en Falabella» mostraban las iniciales). Causa: la política de seguridad de la página (`img-src` en `next.config.mjs`) y la lista de hosts de foto (`HOSTS_FOTO_CON_SUBDOMINIO`, que usa Pedidos para decidir si muestra la foto) no permitían el dominio de las fotos de Falabella (`sellercenter-static.falabella.com`), así que el navegador las bloqueaba aunque Zilonix ya las tuviera guardadas. Se suma `*.falabella.com` a ambos (un test ya exige que estén sincronizados). Sin migración, sin cambios de datos: las fotos ya guardadas aparecen solas al desplegar.
+
 ## v0.5.12 — 2026-12-02
 
 Solo lo de Santiago: Publicidad se actualiza sola, sin el botón «Actualizar ahora» (#872), y también por detrás al abrir Inicio (#875). En vivo: San Andrés visible en el mapa, «Hoy | Ayer» y la plata vendida en la Constelación (#876). Sin migraciones. En producción el cron de publicidad sigue apagado, así que la actualización automática es lo que mantiene los datos al día.
