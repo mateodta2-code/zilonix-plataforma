@@ -17,6 +17,19 @@ export type ParteCombo = { codigoBase: string; cantidad: number };
 // lib/ml/sku-vinculacion.test.ts cruza los dos.
 export const PATRON_PARTE = /^(.+)X([2-9]|[1-9][0-9])$/;
 
+// El SKU ENTERO como combo de una sola base, SIN partir por guion:
+// «BASE-9X25» → BASE-9 × 25 (la base puede llevar guion: BASE-9, FUL-9).
+// null si no termina en X2 … X99 o no queda base. Es la lectura que se
+// prueba primero (después de la fila exacta) en el costo, en la
+// vinculación (primer brazo de skuEnMaestraSql) y al proteger una base
+// que se quiere borrar. Solo si esa base no existe se prueba el combo de
+// varias partes (parsearComboMulti). Hasta el 3-dic-2026 esta ruta era
+// solo X2/X3 (parsearComboSku) y BASE-9X25 no se leía como BASE-9 × 25.
+export function parsearComboEntero(sku: string): ParteCombo | null {
+  const m = PATRON_PARTE.exec(sku);
+  return m ? { codigoBase: m[1], cantidad: Number(m[2]) } : null;
+}
+
 // Recibe el sku_ml (ya normalizado en la base; se vuelve a normalizar
 // por si acaso). null = no parece combo. Exige al menos una parte con
 // X≥2, o dos partes o más. Una parte vacía (guion doble, al inicio o al

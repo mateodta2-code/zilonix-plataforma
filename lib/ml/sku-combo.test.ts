@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codigosComboDeBase } from "@/lib/sku/combo";
+import { codigosComboDeBase, parsearComboEntero } from "@/lib/sku/combo";
 import { clasificarCombo, parsearComboMulti } from "./sku-combo";
 
 // Issue #128 — formatos reales de combo en sku_ml (captura de Sharel).
@@ -134,5 +134,14 @@ describe("codigosComboDeBase", () => {
     expect(codigos).toContain("FULBEN5952X25");
     expect(codigos.at(-1)).toBe("FULBEN5952X99");
     for (const [i, c] of codigos.entries()) expect(parsearComboMulti(c), c).toEqual([{ codigoBase: "FULBEN5952", cantidad: i + 2 }]);
+  });
+});
+
+describe("parsearComboEntero", () => {
+  it("lee el SKU entero sin partir por guion: BASE-9X2 y BASE-9X25 son BASE-9 × N", () => {
+    expect(parsearComboEntero("BASE-9X2")).toEqual({ codigoBase: "BASE-9", cantidad: 2 });
+    expect(parsearComboEntero("BASE-9X25")).toEqual({ codigoBase: "BASE-9", cantidad: 25 });
+    expect(parsearComboEntero("FULBEN5952X25")).toEqual({ codigoBase: "FULBEN5952", cantidad: 25 });
+    for (const sku of ["BASE-9", "BASEX1", "BASEX01", "BASEX100", "X25", "AGUJA2"]) expect(parsearComboEntero(sku), sku).toBeNull();
   });
 });

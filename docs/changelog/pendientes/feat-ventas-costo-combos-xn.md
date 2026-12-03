@@ -7,3 +7,4 @@
 - Promociones: un SKU X4 a X99 sin fila propia toma el costo de la base para la ganancia estimada. El precio mínimo sigue saliendo solo de la fila exacta o del mínimo combo X2/X3; para X4 a X99 no se inventa piso.
 - Vinculación de publicaciones con la maestra (`skuEnMaestraSql`): mismo patrón X2 a X99 que el parser de combos. Una publicación `BASEX25-ROJOX2` ahora cuenta como vinculada si `BASE` y `ROJO` están en la maestra.
 - Las ventas ya importadas de un combo X10 a X99 siguen sin costo hasta usar «Aplicar costos de la maestra» o «Recalcular costo». Sin migración.
+- Bases con guion: el SKU se lee primero entero como BASE × N (X2 a X99), sin partir por guion. `BASE-9X25` = `BASE-9` × 25 si `BASE-9` tiene costo, y vincula si `BASE-9` está en la maestra. Solo si esa base no existe se prueba el combo de varias partes; `A-BX2` y `FULANT5514X3-FULCHAS512X3` no cambian. Borrar `BASE-9` sigue avisando si hay `BASE-9X2` o `BASE-9X25` publicados o vendidos.

@@ -106,11 +106,7 @@ describe("resolverCostoSku: combos por partes", () => {
   it("X10, X25 y X99 de una sola base: costo × N, empaque y envío una vez", () => {
     const base = fila("1234.56", { empaque: "600.00", envioAgencia: "4000.00" });
     const m = new Map([["FULBEN5952", base]]);
-    expect(resolverCostoSku("FULBEN5952X25", m)).toEqual({
-      costoUnitario: "30864.00",
-      origen: "combo_base",
-      filaCargos: { costo: "30864.00", empaque: "600.00", empaqueProveedor: null, envioAgencia: "4000.00" },
-    });
+    expect(resolverCostoSku("FULBEN5952X25", m)).toEqual({ costoUnitario: "30864.00", origen: "combo_base", filaCargos: base });
     expect(resolverCostoSku("FULBEN5952X10", m)).toMatchObject({ costoUnitario: "12345.60", origen: "combo_base" });
     expect(resolverCostoSku("FULBEN5952X99", m)).toMatchObject({ costoUnitario: "122221.44", origen: "combo_base" });
   });
@@ -131,6 +127,17 @@ describe("resolverCostoSku: combos por partes", () => {
     for (const sku of ["BASEX1", "BASEX01", "BASEX100", "AGUJA2", "X25"]) {
       expect(resolverCostoSku(sku, m), sku).toMatchObject({ costoUnitario: null, origen: null });
     }
+  });
+
+  // Base con guion: el SKU entero se lee primero (BASE-9 × N); solo si
+  // BASE-9 no tiene costo se prueba por partes.
+  it("BASE-9X2 y BASE-9X25: base con guion × N; sin BASE-9, por partes", () => {
+    const base9 = fila("100.00", { empaque: "50.00" });
+    const m = new Map([["BASE-9", base9], ["BASE", fila("1.00")], ["9", fila("1.00")]]);
+    expect(resolverCostoSku("BASE-9X2", m)).toEqual({ costoUnitario: "200.00", origen: "combo_base", filaCargos: base9 });
+    expect(resolverCostoSku("BASE-9X25", m)).toEqual({ costoUnitario: "2500.00", origen: "combo_base", filaCargos: base9 });
+    // Sin BASE-9: BASE × 1 + 9 × 25 (combo de varias partes, igual que antes).
+    expect(resolverCostoSku("BASE-9X25", new Map([["BASE", fila("1.00")], ["9", fila("1.00")]]))).toMatchObject({ costoUnitario: "26.00" });
   });
 
   it("FOOX25-BARX2: 25 × FOO + 2 × BAR", () => {

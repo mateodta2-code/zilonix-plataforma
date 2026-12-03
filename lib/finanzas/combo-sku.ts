@@ -19,8 +19,15 @@
 // Empaque y envío de agencia se cobran UNA vez, el MAYOR entre las
 // partes. Si falta alguna base (o no tiene costo), sin costo. Para X2/X3
 // de una sola base el resultado es el mismo de antes (mismo cálculo).
+//
+// Base con guion (3-dic-2026): antes de partir por guion se prueba el SKU
+// ENTERO como BASE × N con N de 2 a 99 (parsearComboEntero): BASE-9X25 =
+// BASE-9 × 25 si BASE-9 tiene costo. Antes eso era solo X2/X3
+// (parsearComboSku); X10-X99 caían al parser por partes y BASE-9X25 se
+// leía como BASE + 9 × 25. Solo si esa base no tiene costo se prueba el
+// combo de varias partes (A-BX2 y FULANT5514X3-FULCHAS512X3 no cambian).
 
-import { parsearComboMulti, type ParteCombo } from "@/lib/sku/combo";
+import { parsearComboEntero, parsearComboMulti, type ParteCombo } from "@/lib/sku/combo";
 import { aCentavos, desdeCentavos } from "./utilidad-venta";
 
 // Una fila de costos_sku con el packing de su proveedor al lado.
@@ -60,11 +67,11 @@ export function resolverCostoSku(sku: string | null, maestra: ReadonlyMap<string
   if (!sku) return { costoUnitario: null, origen: null, filaCargos: undefined };
   const exacta = maestra.get(sku);
   if (exacta && exacta.costo !== null) return { costoUnitario: exacta.costo, origen: "exacto", filaCargos: exacta };
-  const combo = parsearComboSku(sku);
-  const base = combo ? maestra.get(combo.base) : undefined;
+  const combo = parsearComboEntero(sku);
+  const base = combo ? maestra.get(combo.codigoBase) : undefined;
   if (combo && base && base.costo !== null) {
     return {
-      costoUnitario: desdeCentavos(aCentavos(base.costo) * BigInt(combo.multiplicador)),
+      costoUnitario: desdeCentavos(aCentavos(base.costo) * BigInt(combo.cantidad)),
       origen: "combo_base",
       filaCargos: exacta ?? base,
     };
@@ -120,13 +127,14 @@ export function describirCombo(sku: string): string | null {
 }
 
 // Los códigos que hay que leer de costos_sku: cada SKU y, si es combo,
-// su base (X2/X3) o las bases de cada parte. Sin repetidos.
+// su base entera (X2 … X99, sin partir por guion) o las bases de cada
+// parte. Sin repetidos.
 export function codigosParaMaestra(skus: string[]): string[] {
   const codigos = new Set<string>();
   for (const sku of skus) {
     codigos.add(sku);
-    const combo = parsearComboSku(sku);
-    if (combo) codigos.add(combo.base);
+    const combo = parsearComboEntero(sku);
+    if (combo) codigos.add(combo.codigoBase);
     for (const p of parsearComboMulti(sku) ?? []) codigos.add(p.codigoBase);
   }
   return [...codigos];

@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, pedidoItems, pedidosFalabella, publicaciones, publicacionesFalabella, skus, terceros } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { codigosComboDeBase, parsearComboMulti } from "@/lib/sku/combo";
+import { codigosComboDeBase } from "@/lib/sku/combo";
 import { esCero, validarMonto } from "@/lib/finanzas/montos";
 import { TerceroNoEncontradoError } from "@/lib/terceros";
 // Extraída a un módulo propio (rama feat-promociones-aprobacion) para
@@ -315,15 +315,15 @@ async function ventasFalabellaCon(tx: Tx, empresaId: string, codigos: string[]):
 // empresa_id explícito además de RLS.
 export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string, alias: string | null): Promise<UsosCostoSku> {
   const propios = alias ? [sku, alias] : [sku];
-  // Mismo parser que el costeo (parsearComboMulti): BASEX2 … BASEX99 de
-  // una sola parte apuntan a esta base (3-dic-2026: antes solo X2/X3, y
-  // borrar FULBEN5952 no avisaba de las ventas FULBEN5952X25). Van como
-  // parámetros, nunca como patrón SQL. Los combos de varias partes
-  // (A-BASEX2) no entran acá: harían falta búsquedas por texto parcial.
-  const combos = codigosComboDeBase(sku).filter((c) => {
-    const partes = parsearComboMulti(c);
-    return partes?.length === 1 && partes[0].codigoBase === sku;
-  });
+  // BASEX2 … BASEX99 apuntan a esta base: el costeo lee primero el SKU
+  // ENTERO (parsearComboEntero), sin partir por guion, así BASE-9X25 es
+  // BASE-9 × 25. 3-dic-2026: antes solo X2/X3. Ojo: NO filtrar con
+  // parsearComboMulti, que parte por guion y lee BASE-9X2 como BASE + 9 × 2
+  // (rompió el CI de #892 al dejar borrar BASE-9 con BASE-9X2 publicado).
+  // Van como parámetros, nunca como patrón SQL. Los combos de varias
+  // partes (A-BASEX2) no entran acá: harían falta búsquedas por texto
+  // parcial.
+  const combos = codigosComboDeBase(sku);
 
   // pedido_items.sku_codigo ya viene normalizado (CHECK
   // pedido_items_sku_normalizado): comparación directa, usa el índice.
