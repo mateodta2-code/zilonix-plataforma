@@ -8,6 +8,7 @@ import {
   construirFilasNicho,
   direccionInicial,
   EXPLICACION_PUNTAJE,
+  EXPLICACION_RANGO,
   formatearAntiguedad,
   ordenarFilasNicho,
   precioRecomendado,
@@ -16,6 +17,7 @@ import {
   type ColumnaNicho,
   type DireccionOrden,
 } from "@/lib/ml/tablaNicho";
+import { buscarVentasMesMedidas } from "@/lib/seguimiento/seguimientos";
 import { respuestaSiSinPermiso, resolverSesionYEmpresa } from "../../ml/promociones/_ayudantes";
 
 // Tabla "Análisis del nicho" para el botón "Analizar esta página" de la
@@ -104,9 +106,19 @@ export async function POST(request: Request) {
     .filter((p): p is ProductoListado => p !== null);
   const bloque: Bloque = { id: "extension", plataforma: "Mercado Libre", termino: "pagina", queriesUsadas: [], creadoTs: 0, productos };
 
+  // Venta medida de lo que la empresa de la sesión ya sigue (solo lectura,
+  // RLS). Si la lectura falla, se calcula todo como estimado: nunca se
+  // inventa una medición ni se tumba el análisis por esto.
+  let medidas = new Map<string, number>();
+  try {
+    medidas = await buscarVentasMesMedidas(empresa.id, productos.map((p) => p.itemId).filter((id): id is string => id != null));
+  } catch (error) {
+    console.warn("[api/extension/nicho] no se pudo leer Seguimiento; todo va como estimado:", error instanceof Error ? error.message : error);
+  }
+
   const ahora = new Date();
   // Todas las filas son del sitio de la búsqueda (moneda y totales de ese país).
-  const filas = ordenarFilasNicho(construirFilasNicho([bloque], ahora, null).map((f) => ({ ...f, siteId })), columna, direccion);
+  const filas = ordenarFilasNicho(construirFilasNicho([bloque], ahora, null, undefined, medidas).map((f) => ({ ...f, siteId })), columna, direccion);
   const totales = totalesNicho(filas);
   const sitio = datosSitioMl(siteId);
   const puntaje = puntajeNicho(filas);
@@ -115,14 +127,22 @@ export async function POST(request: Request) {
   const moneda = (n: number | null, s: string) => (n != null ? formatearMoneda(n, s) : null);
   const numero = (n: number | null, s: string) => (n != null ? formatearNumero(Math.round(n), datosSitioMl(s).idioma) : null);
 
+  // Rango "mín – máx"; si coinciden (todo medido) se muestra un solo valor.
+  const rango = (min: number | null, max: number | null, fmt: (n: number) => string) =>
+    min == null || max == null ? null : fmt(min) === fmt(max) ? fmt(min) : `${fmt(min)} – ${fmt(max)}`;
+  const c = totales.cobertura;
+  const cobertura = `Se calculó con ${c.usadas} de ${c.total} publicaciones: ${c.medidas} medidas, ${c.estimadas} estimadas y ${c.fuera} fuera (sin antigüedad o sin vendidos, no se suman).`;
+
   return NextResponse.json({
     ok: true,
     sitio: { siteId, nombre: sitio.nombre, moneda: sitio.moneda },
     orden: { columna, direccion },
     totales: {
       vendidos: numero(totales.vendidos, siteId),
-      ventasMes: numero(totales.ventasMes, siteId),
-      factMes: moneda(totales.factMes, siteId),
+      ventasMes: rango(totales.ventasMesMin, totales.ventasMesMax, (n) => numero(n, siteId) as string),
+      factMes: rango(totales.factMesMin, totales.factMesMax, (n) => formatearMoneda(n, siteId)),
+      cobertura,
+      explicacion: EXPLICACION_RANGO,
       aviso: totales.hayOtrosPaises ? `Los totales suman solo ${datosSitioMl(totales.siteId).nombre}.` : null,
     },
     analisis: {

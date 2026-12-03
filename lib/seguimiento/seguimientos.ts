@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { seguimientoAlertas, seguimientoFotos, seguimientosMl } from "@/db/schema";
 import { fechaDiaBogota, rangoDiaBogota } from "@/lib/filtros-listado";
@@ -6,7 +6,7 @@ import { obtenerAccessTokenVigente, obtenerCuentaMlActiva } from "@/lib/ml/cuent
 import { confirmarRecursoProductoMl, obtenerItemMl, obtenerProducto, obtenerVendedor } from "@/lib/ml/cliente";
 import { buscarFotoDeHaceUnMes } from "@/lib/seguimiento/comparativa";
 import { esLinkDeTienda, esLinkTiendaOficialSinIdDeVendedor, interpretarEnlaceProducto, interpretarEnlaceTienda } from "@/lib/seguimiento/link";
-import { ventasDelPeriodo } from "@/lib/seguimiento/ventas";
+import { ventasDelPeriodo, ventasMes30Medidas } from "@/lib/seguimiento/ventas";
 
 // Issue #251 — "tope de 5 tiendas y 5 productos de competencia por
 // comercio, validado en el servidor": DOS pozos separados, no uno
@@ -685,6 +685,32 @@ export async function buscarMedicionSiExiste(empresaId: string, mlIdExterno: str
     if (!foto7d) return null;
 
     return ventasDelPeriodo(ultimaFoto.vendidos, foto7d.vendidos);
+  });
+}
+
+// Issue #883 — ventas/mes MEDIDAS (a 30 días, con ≥14 días entre dos fotos)
+// de las publicaciones que ya están en Seguimiento activo de esta empresa.
+// Solo lectura, bajo RLS. Las que no cumplen no aparecen en el mapa.
+// No reutiliza la ventana de 7 días de buscarMedicionSiExiste.
+export async function buscarVentasMesMedidas(empresaId: string, mlIds: string[]): Promise<Map<string, number>> {
+  const ids = [...new Set(mlIds)];
+  const resultado = new Map<string, number>();
+  if (ids.length === 0) return resultado;
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const seguimientos = await tx
+      .select({ id: seguimientosMl.id, mlIdExterno: seguimientosMl.mlIdExterno })
+      .from(seguimientosMl)
+      .where(and(eq(seguimientosMl.empresaId, empresaId), inArray(seguimientosMl.mlIdExterno, ids), isNull(seguimientosMl.eliminadoTs)));
+    if (seguimientos.length === 0) return resultado;
+    const fotos = await tx
+      .select({ seguimientoId: seguimientoFotos.seguimientoId, fecha: seguimientoFotos.fecha, vendidos: seguimientoFotos.vendidos })
+      .from(seguimientoFotos)
+      .where(and(eq(seguimientoFotos.empresaId, empresaId), inArray(seguimientoFotos.seguimientoId, seguimientos.map((s) => s.id))));
+    for (const s of seguimientos) {
+      const valor = ventasMes30Medidas(fotos.filter((f) => f.seguimientoId === s.id));
+      if (valor != null && s.mlIdExterno) resultado.set(s.mlIdExterno, valor);
+    }
+    return resultado;
   });
 }
 

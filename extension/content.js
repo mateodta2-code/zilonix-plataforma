@@ -933,8 +933,8 @@
     const cifras = elemento("div", "zx-nicho__cifras");
     [
       ["Vendidos (histórico)", d.totales.vendidos],
-      ["Ventas/mes est.", d.totales.ventasMes],
-      ["Facturación mensual est.", d.totales.factMes],
+      ["Ventas/mes (rango)", d.totales.ventasMes],
+      ["Facturación mensual (rango)", d.totales.factMes],
     ].forEach(([etiqueta, valor]) => {
       const c = elemento("div", "zx-nicho__cifra");
       c.appendChild(elemento("span", "zx-nicho__cifra-etq", etiqueta));
@@ -942,6 +942,8 @@
       cifras.appendChild(c);
     });
     caja.appendChild(cifras);
+    if (d.totales.cobertura) caja.appendChild(elemento("p", "zx-nicho__cobertura", d.totales.cobertura));
+    if (d.totales.explicacion) caja.appendChild(elemento("p", "zx-nicho__explicacion", d.totales.explicacion));
     if (d.totales.aviso) caja.appendChild(elemento("p", "zx-nicho__nota", d.totales.aviso));
 
     // Puntaje, concentración y precio recomendado: todo calculado en el

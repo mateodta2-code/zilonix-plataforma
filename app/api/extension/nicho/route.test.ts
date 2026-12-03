@@ -9,6 +9,9 @@ vi.mock("../../ml/promociones/_ayudantes", () => ({
 }));
 vi.mock("@/lib/permisos", () => ({ requierePermiso: (...a: unknown[]) => requierePermiso(...a) }));
 
+const buscarMedidas = vi.fn();
+vi.mock("@/lib/seguimiento/seguimientos", () => ({ buscarVentasMesMedidas: (...a: unknown[]) => buscarMedidas(...a) }));
+
 import { POST } from "./route";
 
 const req = (cuerpo: unknown) => new Request("http://x/api/extension/nicho", { method: "POST", body: JSON.stringify(cuerpo) });
@@ -19,6 +22,23 @@ describe("POST /api/extension/nicho", () => {
     vi.clearAllMocks();
     resolverSesion.mockResolvedValue({ usuario: { id: "u" }, empresa: { id: "e", nombre: "E" } });
     requierePermiso.mockResolvedValue(undefined);
+    buscarMedidas.mockResolvedValue(new Map());
+  });
+
+  it("totales como rango, con cobertura N de M y explicación; una fila medida suma igual a mín y máx (issue #883)", async () => {
+    buscarMedidas.mockResolvedValue(new Map([["MCO1500000101", 10]]));
+    const j = await (await POST(req({ host: "www.mercadolibre.com.co", productos: [p("MCO1500000100", 100, 1000), p("MCO1500000101", 100, 1000), p("MCO1500000102", null, 1000)] }))).json();
+    expect(buscarMedidas).toHaveBeenCalledWith("e", ["MCO1500000100", "MCO1500000101", "MCO1500000102"]);
+    expect(j.totales.factMes).toContain(" – ");
+    expect(j.totales.cobertura).toContain("2 de 3 publicaciones: 1 medidas, 1 estimadas y 1 fuera");
+    expect(j.totales.explicacion).toContain("al menos 14 días");
+  });
+
+  it("si Seguimiento falla, todo va como estimado y no se cae", async () => {
+    buscarMedidas.mockRejectedValue(new Error("db"));
+    const j = await (await POST(req({ host: "www.mercadolibre.com.co", productos: [p("MCO1500000100", 100, 1000)] }))).json();
+    expect(j.ok).toBe(true);
+    expect(j.totales.cobertura).toContain("0 medidas, 1 estimadas");
   });
 
   it("sin sesión devuelve 401 y no calcula nada", async () => {

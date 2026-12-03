@@ -344,7 +344,7 @@ describe("detección al navegar en el panel — issue #881", () => {
     const manifest = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8")) as { version: string; content_scripts: Array<{ js: string[]; matches: string[] }> };
     const puente = manifest.content_scripts.find((c) => c.js.includes("marcador-zilonix.js"))!;
     expect(puente.matches.sort()).toEqual(["*://web-production-af270.up.railway.app/panel/*", "*://web-staging-d979.up.railway.app/panel/*", "https://seller.zilonix.com/panel/*"]);
-    expect(manifest.version).toBe("0.3.52");
+    expect(manifest.version).toBe("0.3.53");
   });
 
   it('"ping-extension" de la página (tras navegar sin recargar) se contesta con "pong-extension" y vuelve a poner el atributo', async () => {

@@ -1343,10 +1343,10 @@ describe("background.js — 'Analizar esta página' (tabla Análisis del nicho)"
     });
   });
 
-  it("manifest: host_permissions seller.zilonix.com, staging y www.falabella.com.co (issue #884), versión 0.3.52", async () => {
+  it("manifest: host_permissions seller.zilonix.com, staging y www.falabella.com.co (issue #884), versión 0.3.53", async () => {
     const m = (await import("./manifest.json")).default as { host_permissions: string[]; version: string };
     expect(m.host_permissions).toEqual(["https://seller.zilonix.com/*", "https://web-staging-d979.up.railway.app/*", "*://www.falabella.com.co/*"]);
-    expect(m.version).toBe("0.3.52");
+    expect(m.version).toBe("0.3.53");
   });
 
   it("issue #884: la extensión acepta 5 términos por escaneo y el peor caso (5 x 15 s) queda bajo el límite del panel (5 x 25 s + 10 s)", async () => {

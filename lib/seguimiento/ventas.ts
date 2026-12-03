@@ -43,3 +43,27 @@ export function elegirVentasMes(estimado: number | null, medido: number | null):
   if (medido != null) return { valor: medido, etiqueta: ETIQUETA_MEDIDO };
   return { valor: estimado, etiqueta: ETIQUETA_ESTIMADO };
 }
+
+// Issue #883 — venta MEDIDA a 30 días para el total del nicho. Distinta de
+// la ventana de ~7 días de buscarMedicionSiExiste (esa devuelve la
+// diferencia cruda): aquí se exigen al menos 14 días entre dos fotos
+// reales y se normaliza a una tasa de 30 días. Puro, sin Postgres.
+export const DIAS_MINIMOS_MEDICION_MES = 14;
+const MS_DIA = 86_400_000;
+
+export type FotoParaMedicion = { fecha: Date; vendidos: number | null };
+
+// La foto más reciente con dato es la "actual"; la "anterior" es la más
+// reciente con dato que quede a ≥14 días de la actual (el par más reciente
+// que cumple). Sin par válido, o con una resta dudosa (null), devuelve
+// null — nunca un número inventado.
+export function ventasMes30Medidas(fotos: readonly FotoParaMedicion[]): number | null {
+  const conDato = fotos.filter((f) => f.vendidos != null).sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
+  const actual = conDato[0];
+  if (!actual) return null;
+  const anterior = conDato.find((f) => (actual.fecha.getTime() - f.fecha.getTime()) / MS_DIA >= DIAS_MINIMOS_MEDICION_MES);
+  if (!anterior) return null;
+  const dias = Math.round((actual.fecha.getTime() - anterior.fecha.getTime()) / MS_DIA);
+  const diferencia = ventasDelPeriodo(actual.vendidos, anterior.vendidos);
+  return diferencia == null ? null : (diferencia / dias) * 30;
+}

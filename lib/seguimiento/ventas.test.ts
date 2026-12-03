@@ -39,3 +39,24 @@ describe("elegirVentasMes — estimado vs medido (issue #222)", () => {
     expect(elegirVentasMes(null, null)).toEqual({ valor: null, etiqueta: ETIQUETA_ESTIMADO });
   });
 });
+
+import { ventasMes30Medidas } from "./ventas";
+
+describe("ventasMes30Medidas — venta medida a 30 días con ≥14 días entre fotos (issue #883)", () => {
+  const d = (dia: number) => new Date(Date.UTC(2026, 10, dia));
+  it("normaliza a 30 días: 20 unidades en 20 días = 30", () => {
+    expect(ventasMes30Medidas([{ fecha: d(1), vendidos: 100 }, { fecha: d(21), vendidos: 120 }])).toBe(30);
+  });
+  it("con menos de 14 días no hay medición", () => {
+    expect(ventasMes30Medidas([{ fecha: d(1), vendidos: 100 }, { fecha: d(14), vendidos: 120 }])).toBeNull();
+  });
+  it("exactamente 14 días sí cuenta, y elige el par más reciente que cumple", () => {
+    const fotos = [{ fecha: d(1), vendidos: 0 }, { fecha: d(10), vendidos: 50 }, { fecha: d(20), vendidos: 60 }, { fecha: d(24), vendidos: 70 }];
+    expect(ventasMes30Medidas(fotos)).toBeCloseTo((20 / 14) * 30);
+  });
+  it("sin dato o resta negativa: null", () => {
+    expect(ventasMes30Medidas([{ fecha: d(1), vendidos: null }, { fecha: d(21), vendidos: 5 }])).toBeNull();
+    expect(ventasMes30Medidas([{ fecha: d(1), vendidos: 50 }, { fecha: d(21), vendidos: 40 }])).toBeNull();
+    expect(ventasMes30Medidas([])).toBeNull();
+  });
+});

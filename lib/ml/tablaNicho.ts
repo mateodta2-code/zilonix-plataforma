@@ -3,7 +3,7 @@
 // escaneados, usando SOLO la lógica de estimación que ya existe
 // (estimarAproximadosListado + antiguedadDias). Nunca inventa un dato:
 // sin vendidos o sin antigüedad la celda queda en null ("—" en pantalla).
-import { antiguedadDias, type PuntoCalibracionId } from "@/lib/seguimiento/aproximados";
+import { antiguedadDias, facturacionMes, ventasMes, type PuntoCalibracionId } from "@/lib/seguimiento/aproximados";
 import { estimarAproximadosListado, type Bloque, type ProductoListado } from "@/lib/ml/listadoCliente";
 import { datosSitioMl, esSiteIdValido, SITE_ID_DEFECTO } from "@/lib/ml/sitios";
 
@@ -27,12 +27,39 @@ export type FilaNicho = {
   factMes: number | null;
   itemId: string | null;
   faltaVendidos: boolean;
+  // Rango de la fila (issue #883). Medida: min = max = venta medida en
+  // Seguimiento. Estimada: min = promedio de toda la vida SIN factor (el
+  // piso "+N" de ML), max = el mismo promedio CON factor. Fuera: todo null.
+  estado: "medida" | "estimada" | "fuera";
+  ventasMesMin: number | null;
+  ventasMesMax: number | null;
+  factMesMin: number | null;
+  factMesMax: number | null;
 };
 
 export type ColumnaNicho = "orden" | "foto" | "titulo" | "precio" | "origen" | "antiguedad" | "ventasMes" | "factMes";
 export type DireccionOrden = "asc" | "desc";
 
-export type TotalesNicho = { siteId: string; vendidos: number | null; ventasMes: number | null; factMes: number | null; hayOtrosPaises: boolean };
+// Cuántas publicaciones del listado entraron al cálculo (issue #883):
+// total = M; usadas = N = medidas + estimadas; fuera = sin antigüedad o sin vendidos.
+// Texto visible en el overlay (issue #883). Sin jerga interna.
+export const EXPLICACION_RANGO =
+  "La facturación mensual es un rango, no un número exacto. En el escaneo inicial se usa el promedio de lo vendido en toda la vida de cada publicación: el mínimo es lo que Mercado Libre muestra como «+N vendidos» y el máximo lo corrige al alza. Las publicaciones que ya están en Seguimiento, con dos revisiones separadas por al menos 14 días, usan la venta medida: las unidades realmente vendidas entre esas dos revisiones, pasadas a 30 días.";
+
+export type CoberturaNicho = { total: number; usadas: number; medidas: number; estimadas: number; fuera: number };
+
+export type TotalesNicho = {
+  siteId: string;
+  vendidos: number | null;
+  ventasMes: number | null;
+  factMes: number | null;
+  ventasMesMin: number | null;
+  ventasMesMax: number | null;
+  factMesMin: number | null;
+  factMesMax: number | null;
+  cobertura: CoberturaNicho;
+  hayOtrosPaises: boolean;
+};
 
 export const COLUMNA_ORDEN_DEFECTO: ColumnaNicho = "factMes";
 
@@ -68,7 +95,10 @@ export function terminosDeBloques(bloques: Bloque[]): string[] {
 // Una fila por publicación; dedupe por itemId (o id de catálogo/link
 // si no hay itemId). Con duplicados gana la fila con más datos.
 // `termino` null = todos los términos juntos.
-export function construirFilasNicho(bloques: Bloque[], ahora: Date, termino: string | null = null, puntos?: PuntoCalibracionId[]): FilaNicho[] {
+// `medidas`: itemId → ventas/mes medidas en Seguimiento (ya pasadas a 30
+// días, con ≥14 días entre fotos). Si el itemId está, esa fila usa el valor
+// medido y no un rango.
+export function construirFilasNicho(bloques: Bloque[], ahora: Date, termino: string | null = null, puntos?: PuntoCalibracionId[], medidas?: ReadonlyMap<string, number>): FilaNicho[] {
   const porClave = new Map<string, FilaNicho>();
   for (const bloque of bloques) {
     if (!bloque.plataforma.startsWith("Mercado Libre")) continue;
@@ -81,6 +111,13 @@ export function construirFilasNicho(bloques: Bloque[], ahora: Date, termino: str
         p.dateCreated != null || idParaAntiguedad != null
           ? antiguedadDias({ dateCreated: p.dateCreated ?? null, mlId: idParaAntiguedad, recursoMl: p.itemId != null ? "item" : p.productId != null ? "product" : null, ahora, puntos })
           : null;
+      const medida = p.itemId != null ? (medidas?.get(p.itemId) ?? null) : null;
+      // Piso: el "+N" que muestra ML llevado a 30 días, sin el factor 1,55/2,2.
+      const vMin = p.senalVentas.tipo === "acumulado_sin_periodo" ? ventasMes(p.senalVentas.valor, dias) : null;
+      const ventasMesMin = medida ?? vMin;
+      const ventasMesMax = medida ?? est.ventasMesEst;
+      const rango = ventasMesMin != null && ventasMesMax != null;
+      const estado: FilaNicho["estado"] = medida != null ? "medida" : rango ? "estimada" : "fuera";
       const fila: FilaNicho = {
         clave,
         orden: porClave.size,
@@ -96,10 +133,15 @@ export function construirFilasNicho(bloques: Bloque[], ahora: Date, termino: str
         tiendaOficial: p.tiendaOficial === true,
         vendidos: p.senalVentas.tipo === "acumulado_sin_periodo" ? p.senalVentas.valor : null,
         antiguedadDias: dias,
-        ventasMes: est.ventasMesEst,
-        factMes: est.facturacionMesEst,
+        ventasMes: medida ?? est.ventasMesEst,
+        factMes: medida != null ? facturacionMes(medida, p.precio) : est.facturacionMesEst,
         itemId: p.itemId,
         faltaVendidos: p.senalVentas.tipo === "ausente" && p.itemId != null && p.link != null,
+        estado,
+        ventasMesMin: rango ? ventasMesMin : null,
+        ventasMesMax: rango ? ventasMesMax : null,
+        factMesMin: rango ? facturacionMes(ventasMesMin, p.precio) : null,
+        factMesMax: rango ? facturacionMes(ventasMesMax, p.precio) : null,
       };
       const previa = porClave.get(clave);
       if (!previa) porClave.set(clave, fila);
@@ -158,7 +200,21 @@ export function totalesNicho(filas: FilaNicho[]): TotalesNicho {
     const v = delSitio.map(pick).filter((n): n is number => n != null);
     return v.length ? v.reduce((a, b) => a + b, 0) : null;
   };
-  return { siteId, vendidos: suma((f) => f.vendidos), ventasMes: suma((f) => f.ventasMes), factMes: suma((f) => f.factMes), hayOtrosPaises: conteo.size > 1 };
+  const medidas = delSitio.filter((f) => f.estado === "medida").length;
+  const estimadas = delSitio.filter((f) => f.estado === "estimada").length;
+  const cobertura: CoberturaNicho = { total: delSitio.length, usadas: medidas + estimadas, medidas, estimadas, fuera: delSitio.length - medidas - estimadas };
+  return {
+    siteId,
+    vendidos: suma((f) => f.vendidos),
+    ventasMes: suma((f) => f.ventasMes),
+    factMes: suma((f) => f.factMes),
+    ventasMesMin: suma((f) => f.ventasMesMin),
+    ventasMesMax: suma((f) => f.ventasMesMax),
+    factMesMin: suma((f) => f.factMesMin),
+    factMesMax: suma((f) => f.factMesMax),
+    cobertura,
+    hayOtrosPaises: conteo.size > 1,
+  };
 }
 
 // ---------------------------------------------------------------------

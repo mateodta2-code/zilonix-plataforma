@@ -217,3 +217,29 @@ describe("precioRecomendado", () => {
     expect(precioRecomendado(filasDe([{ v: 5, precio: 10 }]))).toBeNull();
   });
 });
+
+describe("rango, medidas y cobertura (issue #883)", () => {
+  it("estimada: mín sin factor, máx con factor; medida: mín = máx; fuera no suma", () => {
+    const filas = construirFilasNicho(
+      [bloque("t", [
+        prod({ itemId: "MCO1000000001", senalVentas: { valor: 100, tipo: "acumulado_sin_periodo" }, dateCreated: hace(300) }),
+        prod({ itemId: "MCO1000000002", senalVentas: { valor: 100, tipo: "acumulado_sin_periodo" }, dateCreated: hace(300) }),
+        prod({ itemId: "MCO1000000003", senalVentas: { valor: 0, tipo: "ausente" } as never }),
+      ])],
+      AHORA, null, undefined, new Map([["MCO1000000002", 12]])
+    );
+    const [e, m, f] = filas;
+    expect(e.estado).toBe("estimada");
+    expect(e.ventasMesMax! / e.ventasMesMin!).toBeCloseTo(1.55);
+    expect(m.estado).toBe("medida");
+    expect(m.ventasMesMin).toBe(12);
+    expect(m.ventasMesMax).toBe(12);
+    expect(m.factMesMin).toBe(120_000);
+    expect(f.estado).toBe("fuera");
+    expect(f.factMesMin).toBeNull();
+    const t = totalesNicho(filas);
+    expect(t.cobertura).toEqual({ total: 3, usadas: 2, medidas: 1, estimadas: 1, fuera: 1 });
+    expect(t.factMesMin).toBeCloseTo(e.factMesMin! + 120_000);
+    expect(t.factMesMax).toBeCloseTo(e.factMesMax! + 120_000);
+  });
+});
