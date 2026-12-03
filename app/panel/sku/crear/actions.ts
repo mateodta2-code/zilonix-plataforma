@@ -16,7 +16,16 @@ import {
   type ResultadoCargaMasiva,
   type VistaPreviaCarga,
 } from "@/lib/inventario/carga-masiva-productos";
-import { archivarProducto, desarchivarProducto, eliminarProducto } from "@/lib/inventario/archivar-sku";
+import {
+  archivarProducto,
+  desarchivarProducto,
+  eliminarProducto,
+  evaluarSkus,
+  parsearIdsLote,
+  rutaListaSku,
+  textoAvisoLote,
+  type ResultadoLoteSku,
+} from "@/lib/inventario/archivar-sku";
 import {
   ActualizacionInvalidaError,
   confirmarActualizacionMasiva,
@@ -254,13 +263,22 @@ export async function confirmarActualizacionMasivaAction(formData: FormData): Pr
 // Refs #280 — Archivar / Desarchivar (reversible: inventario.modificar) y
 // Eliminar (destructivo: inventario.anular). Cada acción vuelve a revisar
 // permiso, empresa y, al eliminar, el código escrito y evaluarSku.
+// Al volver se conservan la pestaña y los filtros (q, tipo, orden,
+// pagina): antes se iban a Vigentes sin filtros.
 function rutaDeVista(formData: FormData): string {
-  return formData.get("vista") === "archivados" ? `${RUTA}?archivados=1` : RUTA;
+  return rutaListaSku({
+    q: formData.get("q"),
+    tipo: formData.get("tipo"),
+    orden: formData.get("orden"),
+    pagina: formData.get("pagina"),
+    archivados: formData.get("vista") === "archivados" ? "1" : "",
+  });
 }
 
 export async function archivarProductoAction(formData: FormData) {
   const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
   await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+  const ruta = rutaDeVista(formData);
   let resultado;
   let mensajeError: string | null = null;
   try {
@@ -269,10 +287,10 @@ export async function archivarProductoAction(formData: FormData) {
     mensajeError = avisoDeError(error);
     if (!mensajeError) throw error;
   }
-  if (mensajeError || !resultado) redirect(conAviso(RUTA, "error", mensajeError ?? "No se pudo archivar."));
+  if (mensajeError || !resultado) redirect(conAviso(ruta, "error", mensajeError ?? "No se pudo archivar."));
   redirect(
     conAviso(
-      RUTA,
+      ruta,
       "ok",
       resultado.yaEstaba ? `${resultado.codigo} ya estaba archivado.` : `${resultado.codigo} archivado. Lo ves en la pestaña «Archivados»; su stock y su historial se conservan.`
     )
@@ -282,6 +300,8 @@ export async function archivarProductoAction(formData: FormData) {
 export async function desarchivarProductoAction(formData: FormData) {
   const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
   await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+  // Se queda en Archivados (con sus filtros) para seguir trabajando ahí.
+  const ruta = rutaDeVista(formData);
   let resultado;
   let mensajeError: string | null = null;
   try {
@@ -290,8 +310,53 @@ export async function desarchivarProductoAction(formData: FormData) {
     mensajeError = avisoDeError(error);
     if (!mensajeError) throw error;
   }
-  if (mensajeError || !resultado) redirect(conAviso(`${RUTA}?archivados=1`, "error", mensajeError ?? "No se pudo desarchivar."));
-  redirect(conAviso(RUTA, "ok", `${resultado.codigo} desarchivado: vuelve a salir en las listas.`));
+  if (mensajeError || !resultado) redirect(conAviso(ruta, "error", mensajeError ?? "No se pudo desarchivar."));
+  redirect(conAviso(ruta, "ok", `${resultado.codigo} desarchivado: vuelve a salir en las listas.`));
+}
+
+// Refs #280 — archivar o desarchivar varios SKU de la selección de
+// /panel/sku (inventario.modificar). Hasta 25 (la página); cada uno pasa
+// por archivarProducto / desarchivarProducto, UNO POR UNO: misma regla,
+// mismo bloqueo del componente de kit vigente y una fila de auditoría
+// por SKU. Éxito parcial permitido: el aviso lista los que no se
+// pudieron. Devuelve la URL (misma pestaña y filtros, con el aviso) y el
+// navegador navega sin subir al encabezado.
+export async function archivarSkusEnLoteAction(formData: FormData): Promise<{ ruta: string }> {
+  const { usuarioId, empresaId } = await usuarioYEmpresaActiva();
+  const ruta = rutaDeVista(formData);
+  try {
+    await requierePermiso(usuarioId, empresaId, "inventario", "modificar");
+  } catch (error) {
+    if (error instanceof SinPermisoError) return { ruta: conAviso(ruta, "error", "Tu rol no puede archivar ni desarchivar SKU.") };
+    throw error;
+  }
+  const accionPedida = formData.get("accion");
+  if (accionPedida !== "archivar" && accionPedida !== "desarchivar") return { ruta: conAviso(ruta, "error", "Acción no válida.") };
+  const { ids, excedente } = parsearIdsLote(formData.getAll("skuId"));
+
+  // Solo para nombrar en el aviso los que fallen (la regla la vuelve a
+  // aplicar cada función adentro).
+  const evaluaciones = await evaluarSkus(empresaId, ids);
+  const resultado: ResultadoLoteSku = { accion: accionPedida, hechos: [], yaEstaban: [], fallidos: [], excedente };
+  for (const id of ids) {
+    const codigoConocido = evaluaciones.get(id)?.codigo ?? "SKU desconocido";
+    try {
+      if (accionPedida === "archivar") {
+        const r = await archivarProducto(empresaId, usuarioId, id);
+        (r.yaEstaba ? resultado.yaEstaban : resultado.hechos).push(r.codigo);
+      } else {
+        const r = await desarchivarProducto(empresaId, usuarioId, id);
+        resultado.hechos.push(r.codigo);
+      }
+    } catch (error) {
+      const motivo = avisoDeError(error);
+      if (!motivo) throw error;
+      resultado.fallidos.push({ codigo: codigoConocido, motivo });
+    }
+  }
+  const aviso = textoAvisoLote(resultado);
+  revalidatePath(RUTA);
+  return { ruta: conAviso(ruta, aviso.clave, aviso.mensaje) };
 }
 
 export async function eliminarProductoAction(formData: FormData) {
