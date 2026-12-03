@@ -39,6 +39,18 @@ describe("parsearComboMulti", () => {
     expect(parsearComboMulti("X2")).toBeNull();
   });
 
+  it("casos de Sharel (Refs #128): VITABISGLICINATOX2, X25 dentro de un combo, INV-1", () => {
+    expect(parsearComboMulti("VITABISGLICINATOX2")).toEqual([{ codigoBase: "VITABISGLICINATO", cantidad: 2 }]);
+    expect(parsearComboMulti("FOOX25-BARX2")).toEqual([
+      { codigoBase: "FOOX25", cantidad: 1 },
+      { codigoBase: "BAR", cantidad: 2 },
+    ]);
+    expect(parsearComboMulti("INV-1")).toEqual([
+      { codigoBase: "INV", cantidad: 1 },
+      { codigoBase: "1", cantidad: 1 },
+    ]);
+  });
+
   it("guiones dobles, al inicio o al final, y vacíos: null", () => {
     for (const sku of ["AX2--BX2", "-AX2", "AX2-", "-", "", "   ", null, undefined]) expect(parsearComboMulti(sku), String(sku)).toBeNull();
   });
@@ -79,6 +91,25 @@ describe("clasificarCombo", () => {
   it("el código completo archivado no se enlaza", () => {
     const m = new Map([sku("9", "AX2", { archivado: true }), sku("1", "A")]);
     expect(clasificarCombo("AX2", m).estado).toBe("falta_base");
+  });
+
+  it("falta en inventario: las bases que no están en skus sí están en la maestra", () => {
+    const m = new Map([sku("1", "A")]);
+    expect(clasificarCombo("AX3-BX3", m, new Set(["A", "B"]))).toEqual({
+      estado: "falta_inventario",
+      componentes: [
+        { codigoBase: "A", cantidad: 3, skuId: "1" },
+        { codigoBase: "B", cantidad: 3, skuId: null },
+      ],
+      aCrear: ["B"],
+    });
+    // Ninguna en skus, todas en la maestra (tienda sin inventario de esas bases).
+    expect(clasificarCombo("INV-1", new Map(), new Set(["INV", "1"]))).toMatchObject({ estado: "falta_inventario", aCrear: ["INV", "1"] });
+  });
+
+  it("falta base: alguna base no está en la maestra (aunque otras sí)", () => {
+    const c = clasificarCombo("AX2-BX2", new Map(), new Set(["A"]));
+    expect(c).toMatchObject({ estado: "falta_base", faltantes: ["B"] });
   });
 
   it("un código con guion sin sufijo y sin ninguna base conocida no es combo", () => {

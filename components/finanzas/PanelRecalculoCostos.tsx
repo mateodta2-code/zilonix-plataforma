@@ -13,7 +13,7 @@ import { Boton } from "@/components/marco/Boton";
 import { BarraCarga } from "@/components/marco/BarraCarga";
 import { Campo } from "@/components/marco/Campo";
 import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
-import { parsearComboSku } from "@/lib/finanzas/combo-sku";
+import { describirCombo } from "@/lib/finanzas/combo-sku";
 import { mostrarMonto } from "@/lib/finanzas/montos";
 import type { CambioCosto, OmitidoRecalculo } from "@/lib/finanzas/recalcular-costos";
 import { MENSAJE_FILTRO_VACIO, type EntradaFiltroRecalculo } from "@/lib/finanzas/recalculo-pantalla";
@@ -37,8 +37,7 @@ const ETIQUETA_OMITIDO: Record<OmitidoRecalculo["motivo"], string> = {
 
 function textoOrigen(cambio: CambioCosto): string {
   if (cambio.origen === "exacto") return "fila de la maestra";
-  const combo = parsearComboSku(cambio.skuCodigo);
-  return combo ? `${combo.base} × ${combo.multiplicador}` : "base × N";
+  return describirCombo(cambio.skuCodigo) ?? "base × N";
 }
 
 function plural(n: number, uno: string, varios: string): string {

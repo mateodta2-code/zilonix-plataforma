@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codigosParaMaestra, parsearComboSku, resolverCostoSku, type MaestraSku } from "./combo-sku";
+import { codigosParaMaestra, describirCombo, parsearComboSku, resolverCostoSku, type MaestraSku } from "./combo-sku";
 
 // Issue #130 (maestra de #127) — regla de costo de los SKU combo X2/X3
 // (Sharel, 29-oct-2026). Puras, sin base.
@@ -51,13 +51,81 @@ describe("resolverCostoSku", () => {
 
   it("no combos: AGUJA2, BASEX4 y null quedan sin costo", () => {
     expect(resolverCostoSku("AGUJA2", new Map([["AGUJA", fila("5000.00")]]))).toMatchObject({ costoUnitario: null, origen: null, filaCargos: undefined });
-    expect(resolverCostoSku("BASEX4", new Map([["BASE", fila("5000.00")]]))).toMatchObject({ costoUnitario: null, origen: null, filaCargos: undefined });
     expect(resolverCostoSku(null, new Map([["BASE", fila("5000.00")]]))).toEqual({ costoUnitario: null, origen: null, filaCargos: undefined });
   });
 });
 
 describe("codigosParaMaestra", () => {
   it("agrega la base de los combos sin duplicar", () => {
-    expect(codigosParaMaestra(["BASEX2", "BASEX3", "BASE", "AGUJA2", "OTROX4"])).toEqual(["BASEX2", "BASE", "BASEX3", "AGUJA2", "OTROX4"]);
+    expect(codigosParaMaestra(["BASEX2", "BASEX3", "BASE", "AGUJA2", "OTROX4"])).toEqual(["BASEX2", "BASE", "BASEX3", "AGUJA2", "OTROX4", "OTRO"]);
+  });
+
+  it("agrega las bases de cada parte de un combo con guion (Refs #128)", () => {
+    expect(codigosParaMaestra(["FULANT5514X3-FULCHAS512X3", "A-BX2"])).toEqual([
+      "FULANT5514X3-FULCHAS512X3",
+      // La regla X2/X3 de siempre también lee una base (inofensiva).
+      "FULANT5514X3-FULCHAS512",
+      "FULANT5514",
+      "FULCHAS512",
+      "A-BX2",
+      "A-B",
+      "A",
+      "B",
+    ]);
+  });
+});
+
+// Refs #128 — combos de varias partes y X4-X9 (decisión de Sharel,
+// 3-dic-2026): costo = suma de costo × cantidad; empaque y envío UNA vez,
+// el mayor entre las partes.
+describe("resolverCostoSku: combos por partes", () => {
+  const A = fila("10000.00", { empaque: "500.00", envioAgencia: "8000.00" });
+  const B = fila("2500.50", { empaque: null, empaqueProveedor: "900.00", envioAgencia: "6000.00" });
+
+  it("FULANT5514X3-FULCHAS512X3: 3 × A + 3 × B, empaque y envío el mayor", () => {
+    const r = resolverCostoSku("FULANT5514X3-FULCHAS512X3", new Map([["FULANT5514", A], ["FULCHAS512", B]]));
+    expect(r).toEqual({
+      costoUnitario: "37501.50",
+      origen: "combo_base",
+      filaCargos: { costo: "37501.50", empaque: "900.00", empaqueProveedor: null, envioAgencia: "8000.00" },
+    });
+  });
+
+  it("FULREP5517X2-FULRES5498X2 y parte sin sufijo = 1", () => {
+    expect(resolverCostoSku("FULREP5517X2-FULRES5498X2", new Map([["FULREP5517", A], ["FULRES5498", B]]))).toMatchObject({ costoUnitario: "25001.00" });
+    expect(resolverCostoSku("A-BX2", new Map([["A", A], ["B", B]]))).toMatchObject({ costoUnitario: "15001.00", origen: "combo_base" });
+  });
+
+  it("X4 a X9 de una sola base", () => {
+    expect(resolverCostoSku("BASEX4", new Map([["BASE", fila("5000.00")]]))).toMatchObject({ costoUnitario: "20000.00", origen: "combo_base" });
+    expect(resolverCostoSku("BASEX9", new Map([["BASE", fila("5000.00")]]))).toMatchObject({ costoUnitario: "45000.00", origen: "combo_base" });
+  });
+
+  it("si falta alguna base o no tiene costo, sin costo", () => {
+    expect(resolverCostoSku("AX2-NOX2", new Map([["A", A]]))).toMatchObject({ costoUnitario: null, origen: null });
+    expect(resolverCostoSku("AX2-BX2", new Map([["A", A], ["B", fila(null)]]))).toMatchObject({ costoUnitario: null, origen: null });
+  });
+
+  it("la fila exacta gana sobre las partes; sin costo exacto, cargos de la exacta", () => {
+    const exacta = fila("1.00", { empaque: "1.00" });
+    expect(resolverCostoSku("AX2-BX2", new Map([["AX2-BX2", exacta], ["A", A], ["B", B]]))).toEqual({ costoUnitario: "1.00", origen: "exacto", filaCargos: exacta });
+    const sinCosto = fila(null, { empaque: "1.00" });
+    expect(resolverCostoSku("AX2-BX2", new Map([["AX2-BX2", sinCosto], ["A", A], ["B", B]]))).toEqual({ costoUnitario: "25001.00", origen: "combo_base", filaCargos: sinCosto });
+  });
+
+  it("regresión X2/X3 de una sola base: igual que antes", () => {
+    const base = fila("10000.00", { empaque: "700.00", envioAgencia: "5000.00" });
+    expect(resolverCostoSku("BASEX2", new Map([["BASE", base]]))).toEqual({ costoUnitario: "20000.00", origen: "combo_base", filaCargos: base });
+    expect(resolverCostoSku("BASEX3", new Map([["BASE", base]]))).toEqual({ costoUnitario: "30000.00", origen: "combo_base", filaCargos: base });
+    expect(resolverCostoSku("BASEX2", new Map([["BASE", fila(null)]]))).toEqual({ costoUnitario: null, origen: null, filaCargos: fila(null) });
+    expect(resolverCostoSku("BASEX2", new Map())).toEqual({ costoUnitario: null, origen: null, filaCargos: undefined });
+    // «BASE-X2»: la regla de siempre toma «BASE-» como base.
+    expect(resolverCostoSku("BASE-X2", new Map([["BASE-", base]]))).toEqual({ costoUnitario: "20000.00", origen: "combo_base", filaCargos: base });
+  });
+
+  it("describirCombo", () => {
+    expect(describirCombo("BASEX2")).toBe("BASE × 2");
+    expect(describirCombo("FULANT5514X3-FULCHAS512X3")).toBe("FULANT5514 × 3 + FULCHAS512 × 3");
+    expect(describirCombo("BASE")).toBeNull();
   });
 });

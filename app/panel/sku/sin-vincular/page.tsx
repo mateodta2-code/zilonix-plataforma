@@ -79,7 +79,11 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
     resumirErroresSkuMl(empresa.id),
   ]);
   // Issue #128 — «Vincular combos» abre la vista previa con ?combos=1 (solo lee).
-  const verCombos = normalizarParametro(searchParams.combos) === "1";
+  // Solo si la empresa lleva inventario (algún SKU vigente; mismo criterio
+  // que contarEnMaestraSinInventario): sin inventario el combo ya cuenta
+  // como vinculado por la maestra y no hay nada que enlazar.
+  const llevaInventario = skus.length > 0;
+  const verCombos = llevaInventario && normalizarParametro(searchParams.combos) === "1";
   const vistaCombos = verCombos ? await previsualizarCombos(empresa.id) : null;
 
   const hayFiltrosActivos = Boolean(normalizarTextoBusqueda(filtros.q) || filtros.orden);
@@ -93,9 +97,11 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
         descripcion="Una publicación queda vinculada si está enlazada a tu inventario o si su SKU de Mercado Libre está en la tabla maestra."
         accion={
           <div className={styles.accionesEncabezado}>
-            <BotonLink href="/panel/sku/sin-vincular?combos=1" variante="secundario">
-              Vincular combos
-            </BotonLink>
+            {llevaInventario && (
+              <BotonLink href="/panel/sku/sin-vincular?combos=1" variante="secundario">
+                Vincular combos
+              </BotonLink>
+            )}
             <form action={actualizarSkuDesdeMlAction}>
               <BotonActualizarSku texto={skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"} />
             </form>
