@@ -301,6 +301,21 @@
   fill: var(--texto-suave-zona-oscura);
 }
 
+/* Plata vendida hoy (2-dic-2026): en la tarjeta «Ventas hoy» y bajo ZIX. */
+.tarjetaPlata {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--kpi-exito-texto);
+}
+
+.nucleoPlata {
+  font-weight: 800;
+  fill: var(--kpi-exito-texto);
+}
+
 .nodo {
   fill: var(--superficie-2-zona-oscura);
   stroke: var(--acento-zona-oscura);

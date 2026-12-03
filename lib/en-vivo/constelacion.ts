@@ -3,6 +3,7 @@ import { dbComoEmpresa } from "@/db/empresa-context";
 import { requierePermiso } from "@/lib/permisos";
 import { rangoDiaBogota } from "@/lib/filtros-listado";
 import { ventasFalabellaSql, ventasMlSql } from "@/lib/ventas/ventas-del-dia";
+import { elegirMoneda } from "./calculo";
 
 // Inicio «En vivo» → vista «Constelación» (1-dic-2026). Cada cuenta de
 // Mercado Libre o Falabella es un nodo y alrededor orbitan los estados de
@@ -46,7 +47,7 @@ const DIAS_ENVIOS_ACTIVOS = 30;
 const DIA_MS = 24 * 60 * 60 * 1000;
 
 type FilaEnvio = { cuenta_id: string; status: string | null; substatus: string | null; hoy: boolean; cantidad: number };
-type FilaVentas = { cuenta_id: string; cantidad: number };
+type FilaVentas = { cuenta_id: string; moneda: string; cantidad: number; total: string };
 type FilaMovimiento = { tipo: TipoMovimiento; ref: string; ts: Date | string; cuenta_id: string; pedido: string };
 type FilaConteoMov = { cuenta_id: string; cantidad: number };
 type FilaCuenta = { id: string; nickname: string; marketplace: Marketplace };
@@ -129,12 +130,13 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
          and f.fecha >= ${activosDesde}::timestamptz
        group by 1, 2, 3`)) as unknown as FilaEstadoFalabella[];
 
+    // Ventas de hoy por cuenta y moneda: cantidad y plata (2-dic-2026).
     const ventas = (await tx.execute(sql`
-      select v.cuenta_id, count(*)::int as cantidad from (
-        select cuenta_id from (${ventasHoy}) a
+      select v.cuenta_id, v.moneda, count(*)::int as cantidad, coalesce(sum(v.total), 0)::text as total from (
+        select cuenta_id, moneda, total from (${ventasHoy}) a
         union all
-        select cuenta_id from (${ventasFalabellaHoy}) b
-      ) v group by 1`)) as unknown as FilaVentas[];
+        select cuenta_id, moneda, total from (${ventasFalabellaHoy}) b
+      ) v group by 1, 2`)) as unknown as FilaVentas[];
 
     const ultimos = (await tx.execute(sql`
       select * from (${movimientosSql}) m order by ts desc limit ${MAX_MOVIMIENTOS}`)) as unknown as FilaMovimiento[];
@@ -146,7 +148,7 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
   });
 
   const nodos = new Map<string, NodoCuenta>(
-    cuentas.map((c) => [c.id, { id: c.id, nombre: c.nickname, marketplace: c.marketplace, movimientos: 0, conteos: conteosVacios() }])
+    cuentas.map((c) => [c.id, { id: c.id, nombre: c.nickname, marketplace: c.marketplace, movimientos: 0, conteos: conteosVacios(), vendido: 0 }])
   );
   for (const f of envios) {
     const nodo = nodos.get(f.cuenta_id);
@@ -158,9 +160,21 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
     const estado = clasificarFalabella(f.estado, f.hoy);
     if (nodo && estado) nodo.conteos[estado] += Number(f.cantidad);
   }
+  // La plata se suma solo en la moneda de más pedidos (elegirMoneda, igual
+  // que el contador de En vivo); la cantidad de ventas cuenta todas.
+  const porMoneda = new Map<string, { total: number; pedidos: number }>();
+  for (const f of ventas) {
+    const m = porMoneda.get(f.moneda) ?? { total: 0, pedidos: 0 };
+    m.total += Number(f.total);
+    m.pedidos += Number(f.cantidad);
+    porMoneda.set(f.moneda, m);
+  }
+  const moneda = elegirMoneda([...porMoneda.entries()].map(([moneda, m]) => ({ moneda, total: String(m.total), pedidos: m.pedidos })));
   for (const f of ventas) {
     const nodo = nodos.get(f.cuenta_id);
-    if (nodo) nodo.conteos.ventas += Number(f.cantidad);
+    if (!nodo) continue;
+    nodo.conteos.ventas += Number(f.cantidad);
+    if (f.moneda === moneda) nodo.vendido += Number(f.total);
   }
   for (const f of porCuenta) {
     const nodo = nodos.get(f.cuenta_id);
@@ -179,6 +193,8 @@ export async function leerConstelacion(empresaId: string, usuarioId: string, aho
     generadoTs: ahora.toISOString(),
     totalMovimientos: todas.reduce((s, c) => s + c.movimientos, 0),
     totales,
+    moneda,
+    vendido: todas.reduce((s, c) => s + c.vendido, 0),
     // 4 grandes y el resto flotando (constelacion-reglas.ts).
     cuentas: todas.slice(0, MAX_TIENDAS_CONSTELACION),
     cuentasFuera: Math.max(0, todas.length - MAX_TIENDAS_CONSTELACION),

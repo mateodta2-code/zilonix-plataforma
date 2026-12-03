@@ -66,10 +66,20 @@ const VISTAS: { valor: Vista; etiqueta: string }[] = [
   { valor: "constelacion", etiqueta: "Constelación" },
 ];
 
+// 2-dic-2026 (pedido del usuario): ver también lo de AYER, el día completo
+// comparado contra anteayer. Solo en la vista Mapa; la Constelación es de hoy.
+type Dia = "hoy" | "ayer";
+const DIAS: { valor: Dia; etiqueta: string }[] = [
+  { valor: "hoy", etiqueta: "Hoy" },
+  { valor: "ayer", etiqueta: "Ayer" },
+];
+
 export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: string; inicial: DatosEnVivo; puedeFijarMeta: boolean }) {
   const router = useRouter();
   const cambioEmpresa = useRef(false);
   const [datos, setDatos] = useState(inicial);
+  const datosRef = useRef(inicial);
+  datosRef.current = datos;
   const [ahora, setAhora] = useState(() => new Date());
   const [cometas, setCometas] = useState<Cometa[]>([]);
   const [celebrando, setCelebrando] = useState(false);
@@ -82,6 +92,9 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
   // (envíos por estado y cuenta de ML). Se recuerda en este navegador.
   const [vista, setVista] = useState<Vista>("mapa");
   const [pruebaConstelacion, setPruebaConstelacion] = useState(0);
+  const [dia, setDia] = useState<Dia>("hoy");
+  const diaRef = useRef<Dia>("hoy");
+  const deAyer = dia === "ayer" && vista === "mapa";
   const vistas = useRef(new Set(inicial.ultimas.map((v) => v.id)));
   const totalAnterior = useRef(Number(inicial.hoy.total));
   const conAvisos = useRef(false);
@@ -99,6 +112,18 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
       // Sin localStorage: queda el mapa.
     }
   }, []);
+
+  function elegirDia(nuevo: Dia) {
+    if (nuevo === diaRef.current) return;
+    diaRef.current = nuevo;
+    setDia(nuevo);
+    setCometas([]);
+    // Al volver a hoy, la meta no «se cruza» por saltar desde el total de ayer.
+    totalAnterior.current = Number.POSITIVE_INFINITY;
+    void refrescar().then(() => {
+      if (diaRef.current === "hoy") totalAnterior.current = Number(datosRef.current.hoy.total);
+    });
+  }
 
   function elegirVista(v: Vista) {
     setVista(v);
@@ -126,7 +151,10 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
   const refrescar = useCallback(async () => {
     try {
       if (cambioEmpresa.current) return;
-      const r = await leerEnVivoAction(empresaId);
+      const pedido = diaRef.current;
+      const r = await leerEnVivoAction(empresaId, pedido);
+      // Cambió de Hoy a Ayer (o al revés) mientras llegaba: se descarta.
+      if (pedido !== diaRef.current) return;
       if (!r.ok) {
         // La empresa activa ya no es la de esta pantalla: se deja de sondear
         // y se repinta con la empresa real (issue #842).
@@ -138,6 +166,8 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
       }
       const d = r.datos;
       setDesconectado(false);
+      // Ayer: solo se muestran los datos; nada de estelas, sonido ni meta.
+      if (pedido === "ayer") return setDatos(d);
       const recien = idsNuevos(vistas.current, d.ultimas);
       if (recien.length > 0) {
         recien.forEach((id) => vistas.current.add(id));
@@ -248,7 +278,8 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
   const variacion = variacionPct(datos.hoy.total, datos.ayerMismaHora.total);
   const avance = avanceMeta(total, meta);
   const ticket = datos.hoy.pedidos > 0 ? total / datos.hoy.pedidos : null;
-  const horaActual = (ahora.getUTCHours() + 24 - 5) % 24;
+  // Ayer: el día ya terminó, se ven las 24 horas.
+  const horaActual = deAyer ? 23 : (ahora.getUTCHours() + 24 - 5) % 24;
   const maxHora = Math.max(1, ...datos.porHora, ...datos.ayerPorHora);
   const formatear = (n: number) => plata(n, datos.moneda);
 
@@ -256,10 +287,25 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
     <section ref={bloque} className={[styles.bloque, modoTv ? styles.tv : ""].join(" ")} aria-labelledby="titulo-en-vivo">
       <header className={styles.encabezado}>
         <h2 id="titulo-en-vivo" className={styles.titulo}>
-          <span className={desconectado ? styles.puntoApagado : styles.punto} aria-hidden="true" />
-          En vivo · hoy
+          <span className={desconectado || deAyer ? styles.puntoApagado : styles.punto} aria-hidden="true" />
+          {deAyer ? "Ventas · ayer" : "En vivo · hoy"}
         </h2>
         <div className={styles.encabezadoAcciones}>
+          {vista === "mapa" && (
+            <div className={styles.vistas} role="group" aria-label="Día">
+              {DIAS.map((d) => (
+                <button
+                  key={d.valor}
+                  type="button"
+                  className={dia === d.valor ? styles.vistaActiva : styles.vista}
+                  aria-pressed={dia === d.valor}
+                  onClick={() => elegirDia(d.valor)}
+                >
+                  {d.etiqueta}
+                </button>
+              ))}
+            </div>
+          )}
           <div className={styles.vistas} role="group" aria-label="Vista">
             {VISTAS.map((v) => (
               <button
@@ -273,7 +319,7 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
               </button>
             ))}
           </div>
-          {!modoTv && (
+          {!modoTv && !deAyer && (
             <Boton type="button" variante="fantasma" chico onClick={probarEfecto}>
               ✨ Probar efecto
             </Boton>
@@ -289,8 +335,8 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
       ) : (
       <div className={styles.cuerpo}>
         <div className={styles.cifras}>
-          <p className={styles.etiqueta} title="Mercado Libre + Falabella: pagadas hoy, sin canceladas ni reembolsadas">
-            Vendido hoy
+          <p className={styles.etiqueta} title={`Mercado Libre + Falabella: pagadas ${deAyer ? "ayer" : "hoy"}, sin canceladas ni reembolsadas`}>
+            {deAyer ? "Vendido ayer" : "Vendido hoy"}
           </p>
           <p className={styles.contador} aria-live="polite">
             {plata(totalAnimado, datos.moneda)}
@@ -308,7 +354,13 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
               </li>
             )}
             <li className={variacion === null ? undefined : variacion >= 0 ? styles.sube : styles.baja}>
-              {variacion === null ? "Ayer a esta hora: sin ventas" : `${variacion >= 0 ? "▲" : "▼"} ${Math.abs(variacion)} % vs ayer a esta hora`}
+              {deAyer
+                ? variacion === null
+                  ? "Anteayer: sin ventas"
+                  : `${variacion >= 0 ? "▲" : "▼"} ${Math.abs(variacion)} % vs anteayer`
+                : variacion === null
+                  ? "Ayer a esta hora: sin ventas"
+                  : `${variacion >= 0 ? "▲" : "▼"} ${Math.abs(variacion)} % vs ayer a esta hora`}
             </li>
           </ul>
 
@@ -328,7 +380,7 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
             ) : (
               <p className={styles.metaVacia}>{puedeFijarMeta ? "Pon una meta de ventas del día y Zilonix celebra cuando la cruces." : "Sin meta de ventas del día."}</p>
             )}
-            {puedeFijarMeta && !modoTv && (
+            {puedeFijarMeta && !modoTv && !deAyer && (
               <div className={styles.metaAcciones}>
                 {editandoMeta ? (
                   <>
@@ -363,12 +415,16 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
             {avisoMeta && <p className={styles.aviso}>{avisoMeta}</p>}
           </div>
 
-          <div className={styles.grafica} aria-label="Ventas por hora: hoy en barras, ayer en gris">
+          <div className={styles.grafica} aria-label={deAyer ? "Ventas por hora: ayer en barras, anteayer en gris" : "Ventas por hora: hoy en barras, ayer en gris"}>
             {datos.porHora.map((valor, hora) => (
-              <div key={hora} className={styles.columna} title={`${hora}:00 · hoy ${plata(valor, datos.moneda)} · ayer ${plata(datos.ayerPorHora[hora], datos.moneda)}`}>
+              <div
+                key={hora}
+                className={styles.columna}
+                title={`${hora}:00 · ${deAyer ? "ayer" : "hoy"} ${plata(valor, datos.moneda)} · ${deAyer ? "anteayer" : "ayer"} ${plata(datos.ayerPorHora[hora], datos.moneda)}`}
+              >
                 <div className={styles.barraAyer} style={{ height: `${(datos.ayerPorHora[hora] / maxHora) * 100}%` }} />
                 <div
-                  className={[styles.barraHoy, hora === horaActual ? styles.barraAhora : ""].join(" ")}
+                  className={[styles.barraHoy, hora === horaActual && !deAyer ? styles.barraAhora : ""].join(" ")}
                   style={{ height: `${hora > horaActual ? 0 : (valor / maxHora) * 100}%` }}
                 />
               </div>
@@ -381,7 +437,7 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
           </div>
           {datos.hayOtrasMonedas && <p className={styles.aviso}>También hay ventas en otra moneda; aquí solo se suma {datos.moneda}.</p>}
 
-          <RankingDepartamentos porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={formatear} />
+          <RankingDepartamentos porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={formatear} deAyer={deAyer} />
         </div>
 
         <div className={styles.columnaMapa}>

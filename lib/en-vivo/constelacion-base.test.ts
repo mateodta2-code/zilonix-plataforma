@@ -107,6 +107,11 @@ describe("leerConstelacion (Postgres real)", () => {
     // La de más movimientos va primero.
     expect(datos.cuentas[0].id).toBe(cuentaFalabellaA);
     expect(datos.totales.ventas).toBe(4);
+    // Plata de hoy (2-dic-2026): ML 2 × 50.000 y Falabella 2 × 80.000, en COP.
+    expect(datos.moneda).toBe("COP");
+    expect(ml?.vendido).toBe(100000);
+    expect(fa?.vendido).toBe(160000);
+    expect(datos.vendido).toBe(260000);
     expect(datos.totalMovimientos).toBe(7);
     expect(datos.movimientos.map((m) => m.tipo).sort()).toEqual(["en_camino", "entregado", "entregado", "venta", "venta", "venta", "venta"]);
     // Lo más reciente: la entrega de Falabella (hace 5 min); el número es el que ve el comprador.

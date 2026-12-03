@@ -51,6 +51,19 @@ describe("acciones de En vivo con la empresa esperada", () => {
   it("con la empresa correcta sí lee", async () => {
     vi.mocked(leerEnVivo).mockResolvedValue({} as never);
     expect(await leerEnVivoAction("B")).toMatchObject({ ok: true });
-    expect(leerEnVivo).toHaveBeenCalledWith("B", "u1");
+    expect(leerEnVivo).toHaveBeenCalledWith("B", "u1", expect.any(Date));
+  });
+
+  // «Ayer» (2-dic-2026): se lee como si fuera el último milisegundo de ayer
+  // en Bogotá; cualquier otro valor es hoy.
+  it("con dia=ayer lee al cierre de ayer (Bogotá); con otro valor, ahora", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T20:00:00Z")); // 3 p. m. en Bogotá
+    vi.mocked(leerEnVivo).mockResolvedValue({} as never);
+    await leerEnVivoAction("B", "ayer");
+    expect(vi.mocked(leerEnVivo).mock.calls[0][2]).toEqual(new Date("2026-12-02T04:59:59.999Z"));
+    await leerEnVivoAction("B", "cualquier-cosa");
+    expect(vi.mocked(leerEnVivo).mock.calls[1][2]).toEqual(new Date("2026-12-02T20:00:00Z"));
+    vi.useRealTimers();
   });
 });
