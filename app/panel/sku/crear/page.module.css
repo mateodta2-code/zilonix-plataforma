@@ -191,6 +191,31 @@
   margin-top: 16px;
 }
 
+/* Refs #280 — selección de la lista: barra «Archivar N seleccionados» y
+   casillas. Solo tokens de app/globals.css. */
+.barraSeleccion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+  --alinear-boton: center;
+}
+
+.casilla {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--acento);
+  cursor: pointer;
+}
+
+.casilla:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
 @media (max-width: 640px) {
   .filtros {
     flex-direction: column;

@@ -347,3 +347,84 @@ export async function eliminarProducto(empresaId: string, usuarioId: string, sku
     throw error;
   }
 }
+
+// ---------- Archivar / desarchivar varios (funciones puras) ----------
+
+// Refs #280 — selección de /panel/sku. Tope = el tamaño de página de la
+// lista (25): «Seleccionar todos» marca solo las filas visibles. Cada id
+// se procesa con archivarProducto / desarchivarProducto, uno por uno
+// (misma regla, mismo bloqueo del kit, una auditoría por SKU).
+export const MAXIMO_LOTE_ARCHIVAR = 25;
+
+// Ids del lote: recortados, UUID válidos, sin repetir (sin distinguir
+// mayúsculas) y hasta el tope. Lo inválido se ignora; lo que pasa del
+// tope se cuenta como excedente y no se procesa.
+export function parsearIdsLote(valores: readonly unknown[]): { ids: string[]; excedente: number } {
+  const unicos: string[] = [];
+  const vistos = new Set<string>();
+  for (const valor of valores) {
+    if (typeof valor !== "string") continue;
+    const id = valor.trim().toLowerCase();
+    if (!UUID_RE.test(id) || vistos.has(id)) continue;
+    vistos.add(id);
+    unicos.push(id);
+  }
+  return { ids: unicos.slice(0, MAXIMO_LOTE_ARCHIVAR), excedente: Math.max(0, unicos.length - MAXIMO_LOTE_ARCHIVAR) };
+}
+
+export type ResultadoLoteSku = {
+  accion: "archivar" | "desarchivar";
+  hechos: string[]; // códigos
+  yaEstaban: string[]; // códigos que ya estaban archivados (no es error)
+  fallidos: { codigo: string; motivo: string }[];
+  excedente: number;
+};
+
+const MAXIMO_FALLIDOS_EN_AVISO = 5;
+
+function cantidadProductos(n: number, participio: string): string {
+  return n === 1 ? `1 producto ${participio}` : `${n} productos ${participio}s`;
+}
+
+// Aviso de la URL tras el lote: «ok» si algo se hizo (o ya estaba), si no
+// «error». Lista los que no se pudieron con su motivo.
+export function textoAvisoLote(r: ResultadoLoteSku): { clave: "ok" | "error"; mensaje: string } {
+  const partes: string[] = [];
+  const participio = r.accion === "archivar" ? "archivado" : "desarchivado";
+  if (r.hechos.length > 0) {
+    partes.push(`${cantidadProductos(r.hechos.length, participio)}.${r.accion === "archivar" ? " Su stock y su historial se conservan." : ""}`);
+  }
+  if (r.yaEstaban.length > 0) {
+    partes.push(r.yaEstaban.length === 1 ? `1 ya estaba archivado (${r.yaEstaban[0]}).` : `${r.yaEstaban.length} ya estaban archivados.`);
+  }
+  if (r.fallidos.length > 0) {
+    const primeros = r.fallidos.slice(0, MAXIMO_FALLIDOS_EN_AVISO).map((f) => `${f.codigo} (${f.motivo.replace(/\.$/, "")})`);
+    const resto = r.fallidos.length - primeros.length;
+    partes.push(`No se pudo ${r.accion}: ${primeros.join("; ")}${resto > 0 ? ` y ${resto} más` : ""}.`);
+  }
+  if (r.excedente > 0) {
+    partes.push(`Solo se procesan ${MAXIMO_LOTE_ARCHIVAR} por vez: ${r.excedente} quedaron sin procesar.`);
+  }
+  if (partes.length === 0) return { clave: "error", mensaje: "No elegiste ningún producto." };
+  return { clave: r.hechos.length > 0 || r.yaEstaban.length > 0 ? "ok" : "error", mensaje: partes.join(" ") };
+}
+
+// Vuelve a la misma pestaña y a los mismos filtros de /panel/sku tras
+// archivar o desarchivar. Lista blanca de parámetros (q, tipo, orden,
+// pagina, archivados): nada más del formulario llega a la URL, y la
+// página los vuelve a validar igual que siempre.
+export function rutaListaSku(valores: { q?: unknown; tipo?: unknown; orden?: unknown; pagina?: unknown; archivados?: unknown }): string {
+  const texto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const parametros = new URLSearchParams();
+  const q = texto(valores.q).slice(0, 100);
+  if (q) parametros.set("q", q);
+  const tipo = texto(valores.tipo);
+  if (/^[a-z_]{1,30}$/.test(tipo)) parametros.set("tipo", tipo);
+  const orden = texto(valores.orden);
+  if (/^[a-z_]{1,30}$/.test(orden)) parametros.set("orden", orden);
+  if (parsearFiltroArchivados(texto(valores.archivados))) parametros.set("archivados", "1");
+  const pagina = texto(valores.pagina);
+  if (/^\d{1,6}$/.test(pagina) && Number(pagina) > 1) parametros.set("pagina", String(Number(pagina)));
+  const consulta = parametros.toString();
+  return consulta ? `/panel/sku?${consulta}` : "/panel/sku";
+}

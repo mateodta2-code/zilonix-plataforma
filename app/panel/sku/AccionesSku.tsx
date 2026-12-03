@@ -21,6 +21,8 @@ type Props = {
   motivosEliminar: string[];
   // textoAvisoArchivar(stockTotal), calculado en el servidor.
   avisoStock: string | null;
+  // q, tipo, orden y pagina de la lista: al volver se conservan.
+  filtros?: Record<string, string>;
 };
 
 // Refs #280 — Archivar y Eliminar en la misma ventana emergente que
@@ -28,7 +30,7 @@ type Props = {
 // tiene dos pasos (explica, luego escribir el código exacto) y nada
 // llega al servidor hasta el paso 2. Desarchivar es inmediato.
 export function AccionesSku(props: Props) {
-  const { skuId, codigo, nombre, archivado, vista, puedeModificar, puedeAnular, motivosArchivar, motivosEliminar, avisoStock } = props;
+  const { skuId, codigo, nombre, archivado, vista, puedeModificar, puedeAnular, motivosArchivar, motivosEliminar, avisoStock, filtros } = props;
   const [abierto, setAbierto] = useState<null | "archivar" | "eliminar">(null);
   const [paso, setPaso] = useState<1 | 2>(1);
   const [escrito, setEscrito] = useState("");
@@ -59,8 +61,16 @@ export function AccionesSku(props: Props) {
     const datos = new FormData();
     datos.set("skuId", skuId);
     datos.set("vista", vista);
+    for (const [clave, valor] of Object.entries(filtros ?? {})) datos.set(clave, valor);
     for (const [clave, valor] of Object.entries(extra)) datos.set(clave, valor);
     setEnviando(true);
+    // La ventana se cierra AL ARRANCAR, no cuando termina el await: la
+    // action hace redirect (que lanza) y el producto sale de la lista.
+    // Junto con key={skuId} en page.tsx, la ventana nunca queda abierta
+    // sobre el producto que ocupa su lugar (un clic más lo archivaba).
+    setAbierto(null);
+    setPaso(1);
+    setEscrito("");
     try {
       await accion(datos);
     } finally {
