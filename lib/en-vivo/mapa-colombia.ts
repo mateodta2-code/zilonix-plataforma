@@ -66,7 +66,8 @@ export const DEPARTAMENTOS: readonly Departamento[] = [
   { codigo: "PUT", nombre: "Putumayo", lat: 0.6, lon: -76.2 },
   { codigo: "QUI", nombre: "Quindío", lat: 4.45, lon: -75.7 },
   { codigo: "RIS", nombre: "Risaralda", lat: 5.0, lon: -75.95 },
-  { codigo: "SAP", nombre: "San Andrés y Providencia", lat: 12.2, lon: -78.7 },
+  // Dentro del recuadro, sobre la isla de San Andrés dibujada (ISLAS_SAN_ANDRES).
+  { codigo: "SAP", nombre: "San Andrés y Providencia", lat: 12.04, lon: -78.8 },
   { codigo: "SAN", nombre: "Santander", lat: 6.8, lon: -73.3 },
   { codigo: "SUC", nombre: "Sucre", lat: 9.1, lon: -75.1 },
   { codigo: "TOL", nombre: "Tolima", lat: 4.0, lon: -75.2 },
@@ -112,3 +113,17 @@ export function codigoDepartamento(nombre: string | null | undefined): string | 
   if (!nombre) return null;
   return POR_NOMBRE.get(normalizarLugar(nombre)) ?? null;
 }
+
+// San Andrés y Providencia (2-dic-2026, pedido del usuario): están a 700 km
+// del continente, así que se dibujan en el recuadro de arriba a la
+// izquierda, en la misma grilla de puntos. San Andrés es alargada de norte a
+// sur y Providencia queda al noreste, más chica. Es un esquema, no la
+// posición real: el punto del departamento (SAP) cae sobre San Andrés.
+export const RECUADRO_SAN_ANDRES = { x: -0.6, y: -0.6, ancho: 4.2, alto: 3.4 } as const;
+export const ISLAS_SAN_ANDRES: ReadonlyArray<{ x: number; y: number }> = [
+  { x: 1, y: 0.9 },
+  { x: 1, y: 1.4 },
+  { x: 1, y: 1.9 },
+  { x: 2.6, y: 0 },
+  { x: 2.6, y: 0.45 },
+];

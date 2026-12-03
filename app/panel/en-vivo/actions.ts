@@ -7,6 +7,7 @@ import { leerMontoMeta } from "@/lib/en-vivo/calculo";
 import { guardarMetaVentasDia, quitarMetaVentasDia } from "@/lib/en-vivo/meta-dia";
 import { EmpresaCambiadaError, exigirEmpresaEsperada } from "@/lib/inventario/sesion";
 import { requiereDueno, requierePermiso, SinPermisoError, SoloDuenoError } from "@/lib/permisos";
+import { rangoDiaBogota } from "@/lib/filtros-listado";
 
 // Inicio «En vivo» (29-nov). El bloque de Inicio vuelve a pedir los datos
 // cada SEGUNDOS_REFRESCO con leerEnVivoAction (ventas.consultar, lo pide
@@ -24,13 +25,18 @@ function sinEmpresa(error: unknown): null {
 
 const CAMBIO_EMPRESA = { ok: false, cambioEmpresa: true, mensaje: "Cambiaste de empresa; se recarga la pantalla." } as const;
 
-export async function leerEnVivoAction(empresaIdEsperada: string): Promise<ResultadoEnVivo> {
+// «Ayer» (2-dic-2026, pedido del usuario): los mismos datos, como si fuera
+// el último milisegundo de ayer en Bogotá. Así sale el día de ayer
+// completo, comparado contra anteayer completo. Cualquier otro valor = hoy.
+export async function leerEnVivoAction(empresaIdEsperada: string, dia: unknown = "hoy"): Promise<ResultadoEnVivo> {
   const sesion = await exigirEmpresaEsperada(empresaIdEsperada).catch(sinEmpresa);
   if (!sesion) return CAMBIO_EMPRESA;
   const { usuarioId, empresaId } = sesion;
   try {
     await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
-    return { ok: true, datos: await leerEnVivo(empresaId, usuarioId) };
+    const ahora = new Date();
+    const momento = dia === "ayer" ? new Date(rangoDiaBogota(ahora).inicio.getTime() - 1) : ahora;
+    return { ok: true, datos: await leerEnVivo(empresaId, usuarioId, momento) };
   } catch (error) {
     if (error instanceof SinPermisoError) return { ok: false, mensaje: "Tu rol no puede ver ventas." };
     throw error;
