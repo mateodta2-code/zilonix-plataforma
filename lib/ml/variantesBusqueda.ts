@@ -105,6 +105,46 @@ export function dedupQueries(queries: string[], tope: number): string[] {
   return resultado;
 }
 
+// Issue #884 — alterna singular/plural con una regla de español algo
+// más fina que `alternarPlural` (que solo quita/agrega "s" y deja
+// «relojes» -> «reloje»): «-es» tras consonante se quita, «-s» se quita,
+// vocal + «s», consonante + «es». Sigue siendo mecánica y aproximada
+// (no cubre «lápiz/lápices» ni irregulares) — solo alimenta el respaldo
+// cuando la IA no está disponible, nunca se presenta como gramática real.
+function alternarPluralFino(palabra: string): string {
+  const p = palabra.toLowerCase();
+  if (p.length <= 2) return palabra;
+  if (/[^aeiou]es$/.test(p) && p.length > 3) return palabra.slice(0, -2);
+  if (p.endsWith("s")) return palabra.slice(0, -1);
+  if (/[aeiou]$/.test(p)) return `${palabra}s`;
+  return `${palabra}es`;
+}
+
+const CONECTORES = new Set(["de", "del", "la", "el", "los", "las", "un", "una", "y", "e", "para", "con", "en", "por", "a"]);
+
+// Issue #884 — respaldo mecánico EXTRA (solo si la IA falló y las reglas
+// base no llegan a 5): plural alternado en la primera palabra, sin
+// artículos/conectores, y orden invertido con plural alternado. Siempre
+// con las palabras que escribió la persona, nunca términos inventados.
+export function generarVariantesRespaldoExtra(termino: string): string[] {
+  const palabras = termino.trim().split(/\s+/).filter(Boolean);
+  const resultado: string[] = [];
+  const sinConectores = palabras.filter((w) => !CONECTORES.has(w.toLowerCase()));
+  if (sinConectores.length >= 1 && sinConectores.length < palabras.length) resultado.push(sinConectores.join(" "));
+  if (palabras.length >= 1) {
+    resultado.push([alternarPluralFino(palabras[0]), ...palabras.slice(1)].join(" "));
+    resultado.push([...palabras.slice(0, -1), alternarPluralFino(palabras[palabras.length - 1])].join(" "));
+    resultado.push(palabras.map(alternarPluralFino).join(" "));
+  }
+  if (palabras.length >= 2) {
+    const inv = [...palabras].reverse();
+    resultado.push(inv.map(alternarPluralFino).join(" "));
+    resultado.push([alternarPluralFino(inv[0]), ...inv.slice(1)].join(" "));
+    resultado.push([...inv.slice(0, -1), alternarPluralFino(inv[inv.length - 1])].join(" "));
+  }
+  return resultado;
+}
+
 export function completarQueriesAnalizar(termino: string, variantesIA: string[]): string[] {
   const base = termino.trim();
   if (!base) return [];
@@ -130,6 +170,11 @@ export function completarQueriesAnalizar(termino: string, variantesIA: string[])
   // misma se quede sin variantes nuevas que ofrecer).
   if (queries.length < TOPE_QUERIES_ANALIZAR) {
     for (const variante of generarVariantesBusqueda(base, TOPE_QUERIES_ANALIZAR)) agregar(variante);
+  }
+  // Issue #884 — si aun así no llega a 5 (término de 2 palabras sin tildes
+  // daba solo 3), más transformaciones mecánicas documentadas.
+  if (queries.length < TOPE_QUERIES_ANALIZAR) {
+    for (const variante of generarVariantesRespaldoExtra(base)) agregar(variante);
   }
 
   return queries.slice(0, TOPE_QUERIES_ANALIZAR);

@@ -1343,9 +1343,21 @@ describe("background.js — 'Analizar esta página' (tabla Análisis del nicho)"
     });
   });
 
-  it("manifest: host_permissions solo seller.zilonix.com y staging, versión 0.3.51", async () => {
+  it("manifest: host_permissions seller.zilonix.com, staging y www.falabella.com.co (issue #884), versión 0.3.52", async () => {
     const m = (await import("./manifest.json")).default as { host_permissions: string[]; version: string };
-    expect(m.host_permissions).toEqual(["https://seller.zilonix.com/*", "https://web-staging-d979.up.railway.app/*"]);
-    expect(m.version).toBe("0.3.51");
+    expect(m.host_permissions).toEqual(["https://seller.zilonix.com/*", "https://web-staging-d979.up.railway.app/*", "*://www.falabella.com.co/*"]);
+    expect(m.version).toBe("0.3.52");
+  });
+
+  it("issue #884: la extensión acepta 5 términos por escaneo y el peor caso (5 x 15 s) queda bajo el límite del panel (5 x 25 s + 10 s)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./background.js", import.meta.url), "utf8");
+    const num = (nombre: string) => Number(new RegExp(`const ${nombre} = (\\d+)`).exec(src)![1]);
+    expect(num("TOPE_TERMINOS_ESCANEO")).toBe(5);
+    expect(num("TOPE_TERMINOS_PLATAFORMA")).toBe(5);
+    const peorCasoMs = 5 * num("TIMEOUT_POR_VARIANTE_MS");
+    expect(peorCasoMs).toBe(75_000);
+    expect(peorCasoMs).toBeLessThan(5 * 25_000 + 10_000);
+    expect(src).toContain("falabella.com.co/falabella-co/search?Ntt=");
   });
 });

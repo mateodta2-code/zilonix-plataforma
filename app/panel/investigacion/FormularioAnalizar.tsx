@@ -39,6 +39,7 @@ const PLATAFORMAS_ANALIZAR: { clave: PlataformaAnalizar; nombre: string }[] = [
   { clave: "aliexpress", nombre: "AliExpress" },
   { clave: "shein", nombre: "Shein" },
   { clave: "alibaba", nombre: "Alibaba" },
+  { clave: "falabella", nombre: "Falabella" },
 ].filter((p) => p.clave !== "alibaba" || INTERRUPTORES_EXTENSION.alibaba) as { clave: PlataformaAnalizar; nombre: string }[];
 
 // Issue #221 — Client Component a propósito, para poder marcar

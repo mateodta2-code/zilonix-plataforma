@@ -988,6 +988,10 @@ const PLATAFORMAS = {
     url: (t) => conMarcadorEscaneo(`https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(t.trim())}`),
     previewPorDefecto: true,
   },
+  // Issue #884 — Falabella Colombia, solo lectura del listado (sin captcha conocido).
+  falabella: {
+    url: (t) => conMarcadorEscaneo(`https://www.falabella.com.co/falabella-co/search?Ntt=${encodeURIComponent(t.trim())}`),
+  },
 };
 
 const TOPE_TERMINOS_PLATAFORMA = 5; // término + hasta 4 variantes de IA (ver lib/ml/variantesIA.ts)
