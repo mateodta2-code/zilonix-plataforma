@@ -77,7 +77,10 @@ describe("utilidad de Falabella (RLS)", () => {
     expect(totales).toMatchObject({ ordenesFaltaCosto: 1, ordenesSinReporte: 1 });
   });
 
-  it("la publicidad sin orden del último día del rango entra (fecha_transaccion es date) y la del día siguiente no", async () => {
+  // 3-dic: Falabella cobra la publicidad a principio de mes por el gasto
+  // del anterior (fechaImputacionCargoSinOrden): la del 1-dic es de
+  // noviembre; la del 6-dic ya es de diciembre.
+  it("la publicidad sin orden del último día del rango entra (fecha_transaccion es date), la del 1 al 5 del mes siguiente también y la del 6 no", async () => {
     const [cuenta] = await dbComoEmpresa(a.empresaId, (tx) => tx.select({ id: cuentasFalabella.id }).from(cuentasFalabella));
     const publicidad = (fecha: string, monto: string) => ({
       empresaId: a.empresaId,
@@ -92,11 +95,28 @@ describe("utilidad de Falabella (RLS)", () => {
       huella: `prueba-borde-${fecha}-${randomUUID()}`,
     });
     await dbComoEmpresa(a.empresaId, (tx) =>
-      tx.insert(movimientosMarketplace).values([publicidad("2026-11-30", "-11900"), publicidad("2026-12-01", "-5000")])
+      tx.insert(movimientosMarketplace).values([
+        publicidad("2026-11-30", "-11900"),
+        publicidad("2026-12-01", "-5000"),
+        publicidad("2026-12-06", "-700"),
+      ])
     );
     const consulta = await listarUtilidadFalabella(a.empresaId, a.usuarioId, RANGO);
     if (!consulta.ok) throw new Error(consulta.error);
-    expect(consulta.resultado.totales.cargosSinOrden).toBe("-11900.00");
+    // −11900 (30-nov) − 5000 (1-dic, imputado al 30-nov); el del 6-dic no.
+    expect(consulta.resultado.totales.cargosSinOrden).toBe("-16900.00");
+
+    // Desde el 3-dic: el cobro del 1-dic ya quedó en noviembre y no entra;
+    // el del 6-dic sí.
+    const diciembre = await listarUtilidadFalabella(a.empresaId, a.usuarioId, {
+      cuentaId: null,
+      desde: "2026-12-03",
+      hasta: "2026-12-31",
+      inicio: new Date("2026-12-03T05:00:00Z"),
+      finExclusivo: new Date("2027-01-01T05:00:00Z"),
+    });
+    if (!diciembre.ok) throw new Error(diciembre.error);
+    expect(diciembre.resultado.totales.cargosSinOrden).toBe("-700.00");
   });
 
   it("otra empresa no ve los cobros ni los costos de la primera", async () => {
