@@ -65,17 +65,21 @@ export async function listarSkus(empresaId: string) {
 //   (costos_sku) de la misma empresa, tenga o no variaciones — aunque las
 //   variaciones no traigan SKU propio (decisión de Sharel, 1-dic-2026), O
 // - tiene variaciones y TODAS traen SKU y cada uno existe en la maestra.
-// «Existe» incluye el combo X2/X3 de parsearComboSku (BASEX2 cuenta si
-// está BASEX2 o BASE). No exige costo cargado (eso es la alerta «sin
-// costo»). No usa sku_falabella. Así un comercio de dropshipping (JCR),
-// sin inventario, no ve todo su catálogo como «sin vincular».
+// «Existe» incluye el combo de una sola base leído sobre el código ENTERO
+// (BASEX2 cuenta si está BASEX2 o BASE). No exige costo cargado (eso es
+// la alerta «sin costo»). No usa sku_falabella. Así un comercio de
+// dropshipping (JCR), sin inventario, no ve todo su catálogo como «sin
+// vincular».
 //
-// El patrón '^(.+)X[23]$' es el mismo PATRON_COMBO de
-// lib/finanzas/combo-sku.ts (lib/ml/sku-vinculacion.test.ts cruza los dos).
+// El primer brazo prueba el código entero como BASE × N, sin partir por
+// guion (parsearComboEntero de lib/sku/combo.ts; X2 a X99 desde el
+// 3-dic-2026, antes X[23]): BASE-9X25 vincula si BASE-9 está en la
+// maestra. lib/ml/sku-vinculacion.test.ts cruza el SQL con el TS.
 //
-// Combos de varias partes o X4-X9 (Refs #128, tiendas sin inventario
-// como MIT): si el código tiene guion o termina en X2-X9, se parte por
-// '-', a cada parte se le quita X[2-9]$ y cuenta si TODAS las bases están
+// Combos de varias partes o X4-X99 (Refs #128, tiendas sin inventario
+// como MIT; X10-X99 desde el 3-dic-2026, p. ej. FULBEN5952X25): si el
+// código tiene guion o termina en X2-X99, se parte por '-', a cada parte
+// se le quita X([2-9]|[1-9][0-9])$ y cuenta si TODAS las bases están
 // en la maestra de la misma empresa. Es el mismo parser que
 // parsearComboMulti (lib/sku/combo.ts): una parte vacía invalida todo.
 // Un código con guion sin ningún sufijo X cuenta solo si todas sus
@@ -86,12 +90,12 @@ export function skuEnMaestraSql(empresaId: string, codigo: SQL): SQL {
     select 1 from costos_sku cm
     where cm.empresa_id = ${empresaId}
       and (cm.sku_codigo = ${codigo}
-        or (${codigo} ~ '^.+X[23]$' and cm.sku_codigo = regexp_replace(${codigo}, '^(.+)X[23]$', '\\1')))
-  ) or (coalesce(${codigo} ~ '(-|X[2-9]$)', false) and not exists (
+        or (${codigo} ~ '^.+X([2-9]|[1-9][0-9])$' and cm.sku_codigo = regexp_replace(${codigo}, '^(.+)X([2-9]|[1-9][0-9])$', '\\1')))
+  ) or (coalesce(${codigo} ~ '(-|X([2-9]|[1-9][0-9])$)', false) and not exists (
     select 1 from unnest(string_to_array(${codigo}, '-')) as parte(p)
     where parte.p = '' or not exists (
       select 1 from costos_sku cb
-      where cb.empresa_id = ${empresaId} and cb.sku_codigo = regexp_replace(parte.p, '^(.+)X[2-9]$', '\\1')
+      where cb.empresa_id = ${empresaId} and cb.sku_codigo = regexp_replace(parte.p, '^(.+)X([2-9]|[1-9][0-9])$', '\\1')
     )
   )))`;
 }

@@ -3,7 +3,14 @@ import { normalizarParametro } from "@/lib/filtros-listado";
 import { listarCuentasMlParaSelector, PARAM_CUENTA, resolverCuentaMl } from "@/lib/ml/selector-cuenta";
 import { mostrarMonto } from "@/lib/finanzas/montos";
 import { listarVentasUtilidad, RangoVentasInvalidoError, type ResultadoVentasUtilidad } from "@/lib/finanzas/ventas-consulta";
-import { normalizarBusqueda, porcentajeVentasConCosto, resolverRangoVentas, type FiltrosUrlVentas } from "@/lib/finanzas/ventas-pantalla";
+import {
+  armarAlertaVentasSinCosto,
+  normalizarBusqueda,
+  porcentajeVentasConCosto,
+  resolverRangoVentas,
+  type FiltrosUrlVentas,
+} from "@/lib/finanzas/ventas-pantalla";
+import { leerSkusConCostoEnMaestra } from "@/lib/finanzas/ventas-sin-costo";
 import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { Boton, BotonLink } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
@@ -11,6 +18,7 @@ import { CeldaTabla, FilaTabla, Tabla, type EncabezadoTabla, type GrupoEncabezad
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { Pestanas } from "@/components/marco/Pestanas";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
+import { AlertaVentasSinCosto } from "./AlertaVentasSinCosto";
 import { BotonTraerVentasMes } from "./BotonTraerVentasMes";
 import { CeldasMontos } from "./CeldasMontos";
 import { TablaDetalleAcordeon } from "./TablaDetalleAcordeon";
@@ -176,6 +184,18 @@ export async function DetalleDiaCuentaProducto({
   // sale_fee): suman $0 en la columna Comisión, y eso no puede pasar
   // callado (#131).
   const ventasSinComision = Object.values(datos?.avisosArmado ?? {}).filter((avisos) => avisos.includes("comision_sin_dato")).length;
+  // Recuadro «ventas sin costo» (Sharel, 3-dic-2026): solo en Finanzas →
+  // Ventas, pestaña Ventas (mostrarResumen y no canceladas; Pedidos no lo
+  // pinta). Sale del detalle ya filtrado; la única lectura extra es qué
+  // SKU ya costea la maestra, para mandar a aplicar/recalcular.
+  const alertaSinCosto = datos && mostrarResumen && !verCanceladas ? armarAlertaVentasSinCosto(datos.detalle, datos.pedidoIdExterno) : null;
+  const skusYaEnMaestra = alertaSinCosto
+    ? await leerSkusConCostoEnMaestra(
+        empresaId,
+        usuarioId,
+        alertaSinCosto.filas.flatMap((f) => f.skus.filter((s): s is string => s !== null))
+      )
+    : new Set<string>();
 
   return (
     <>
@@ -238,6 +258,10 @@ export async function DetalleDiaCuentaProducto({
 
       {datos && total && !verCanceladas && (
         <>
+          {alertaSinCosto && (
+            <AlertaVentasSinCosto alerta={alertaSinCosto} yaEnMaestra={skusYaEnMaestra} puedeAplicar={puedeTraerVentas && acciones !== undefined} />
+          )}
+
           {mostrarResumen && (
             <div className={estilos.gridKpi}>
               <TarjetaKpi titulo="Recaudo ventas" valor={mostrarMonto(total.recaudo)} detalle={[`${total.ventas} ventas · ${total.cantidad} unidades`]} />

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { codigosComboDeBase, parsearComboEntero } from "@/lib/sku/combo";
 import { clasificarCombo, parsearComboMulti } from "./sku-combo";
 
 // Issue #128 — formatos reales de combo en sku_ml (captura de Sharel).
@@ -31,7 +32,14 @@ describe("parsearComboMulti", () => {
   });
 
   it("no es combo: una sola parte sin X≥2", () => {
-    for (const sku of ["BASE", "BASEX1", "BASEX12", "AGUJA2"]) expect(parsearComboMulti(sku), sku).toBeNull();
+    for (const sku of ["BASE", "BASEX1", "BASEX01", "BASEX09", "BASEX100", "AGUJA2", "X25"]) expect(parsearComboMulti(sku), sku).toBeNull();
+  });
+
+  it("X10 a X99 (Sharel, 3-dic-2026): FULBEN5952X25 y BASEX12", () => {
+    expect(parsearComboMulti("FULBEN5952X25")).toEqual([{ codigoBase: "FULBEN5952", cantidad: 25 }]);
+    expect(parsearComboMulti("BASEX12")).toEqual([{ codigoBase: "BASE", cantidad: 12 }]);
+    expect(parsearComboMulti("BASEX10")).toEqual([{ codigoBase: "BASE", cantidad: 10 }]);
+    expect(parsearComboMulti("BASEX99")).toEqual([{ codigoBase: "BASE", cantidad: 99 }]);
   });
 
   it("PX2 da base P; X2 sola no tiene base", () => {
@@ -42,7 +50,7 @@ describe("parsearComboMulti", () => {
   it("casos de Sharel (Refs #128): VITABISGLICINATOX2, X25 dentro de un combo, INV-1", () => {
     expect(parsearComboMulti("VITABISGLICINATOX2")).toEqual([{ codigoBase: "VITABISGLICINATO", cantidad: 2 }]);
     expect(parsearComboMulti("FOOX25-BARX2")).toEqual([
-      { codigoBase: "FOOX25", cantidad: 1 },
+      { codigoBase: "FOO", cantidad: 25 },
       { codigoBase: "BAR", cantidad: 2 },
     ]);
     expect(parsearComboMulti("INV-1")).toEqual([
@@ -115,5 +123,25 @@ describe("clasificarCombo", () => {
   it("un código con guion sin sufijo y sin ninguna base conocida no es combo", () => {
     expect(clasificarCombo("INV-1", new Map()).estado).toBe("no_es_combo");
     expect(clasificarCombo("PX2", new Map()).estado).toBe("falta_base");
+  });
+});
+
+describe("codigosComboDeBase", () => {
+  it("BASEX2 … BASEX99, y cada uno vuelve a BASE × n con parsearComboMulti", () => {
+    const codigos = codigosComboDeBase("FULBEN5952");
+    expect(codigos).toHaveLength(98);
+    expect(codigos[0]).toBe("FULBEN5952X2");
+    expect(codigos).toContain("FULBEN5952X25");
+    expect(codigos.at(-1)).toBe("FULBEN5952X99");
+    for (const [i, c] of codigos.entries()) expect(parsearComboMulti(c), c).toEqual([{ codigoBase: "FULBEN5952", cantidad: i + 2 }]);
+  });
+});
+
+describe("parsearComboEntero", () => {
+  it("lee el SKU entero sin partir por guion: BASE-9X2 y BASE-9X25 son BASE-9 × N", () => {
+    expect(parsearComboEntero("BASE-9X2")).toEqual({ codigoBase: "BASE-9", cantidad: 2 });
+    expect(parsearComboEntero("BASE-9X25")).toEqual({ codigoBase: "BASE-9", cantidad: 25 });
+    expect(parsearComboEntero("FULBEN5952X25")).toEqual({ codigoBase: "FULBEN5952", cantidad: 25 });
+    for (const sku of ["BASE-9", "BASEX1", "BASEX01", "BASEX100", "X25", "AGUJA2"]) expect(parsearComboEntero(sku), sku).toBeNull();
   });
 });

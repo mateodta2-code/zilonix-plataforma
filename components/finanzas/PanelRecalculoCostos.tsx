@@ -122,7 +122,7 @@ export function PanelRecalculoCostos() {
         Las ventas ya guardadas no cambian solas cuando actualizas un costo. Aquí ves qué pasaría (antes → después) y solo se aplica si
         confirmas. Solo cambia el costo del producto; packing, envío y comisión no se tocan. Las correcciones a mano no se pisan.
       </p>
-      <p className={estilos.suave}>Si pones el SKU base (ej. BASE), también entran sus combos BASEX2 y BASEX3.</p>
+      <p className={estilos.suave}>Si pones el SKU base (ej. BASE), también entran sus combos BASEX2 a BASEX99.</p>
 
       <form onSubmit={verCambios} className={estilos.formRecalculo}>
         <Campo etiqueta="SKU">
