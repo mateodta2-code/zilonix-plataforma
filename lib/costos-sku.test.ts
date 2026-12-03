@@ -123,7 +123,7 @@ describe("eliminarCostoSku", () => {
       });
       const [, conVariacion] = await tx
         .insert(publicaciones)
-        .values([pub("DROP-1"), pub(null), pub("BASE-9X2")])
+        .values([pub("DROP-1"), pub(null), pub("BASE-9X2"), pub("BASE-9X25")])
         .returning({ id: publicaciones.id });
       await tx.insert(publicacionesVariaciones).values({ empresaId: empresaAId, publicacionId: conVariacion.id, variationIdExterno: "1", sku: "VAR-1" });
     });
@@ -131,7 +131,9 @@ describe("eliminarCostoSku", () => {
     const intentar = (sku: string) => eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: sku, codigoConfirmacion: sku });
     await expect(intentar("DROP-1")).rejects.toThrow(/tiene publicaciones en Mercado Libre/);
     await expect(intentar("VAR-1")).rejects.toThrow(/tiene publicaciones en Mercado Libre/);
-    await expect(intentar("BASE-9")).rejects.toThrow(/es la base del combo BASE-9X2/);
+    // Base con guion: BASE-9X2 y BASE-9X25 se leen enteros (BASE-9 × N),
+    // no partidos por guion (regresión del CI de #892).
+    await expect(intentar("BASE-9")).rejects.toThrow("es la base del combo BASE-9X2 y BASE-9X25.");
     expect(await leerCostoSku(empresaAId, "DROP-1")).not.toBeNull();
 
     // La publicación de A no bloquea el mismo SKU en B.
@@ -170,6 +172,17 @@ describe("eliminarCostoSku", () => {
       "No se puede eliminar: es la base del combo BASEX2 y BASEX3. Las ventas ya registradas no cambian."
     );
     expect(await leerCostoSku(empresaAId, "BASE")).not.toBeNull();
+  });
+
+  // 3-dic-2026: X10 … X99 también se costean con la base (FULBEN5952X25).
+  it("bloquea si hay ventas de un combo X25 de esta base", async () => {
+    const { empresaAId, usuarioAId } = await empresaConSku("FULBEN5952");
+    await ventaConSku(empresaAId, "FULBEN5952X25");
+
+    await expect(
+      eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "FULBEN5952", codigoConfirmacion: "FULBEN5952" })
+    ).rejects.toThrow("No se puede eliminar: es la base del combo FULBEN5952X25. Las ventas ya registradas no cambian.");
+    expect(await leerCostoSku(empresaAId, "FULBEN5952")).not.toBeNull();
   });
 
   it("bloquea por el alias de Falabella: ventas o publicación con el alias", async () => {

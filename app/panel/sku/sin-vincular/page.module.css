@@ -220,3 +220,10 @@
   text-transform: uppercase;
   color: var(--texto-suave);
 }
+
+/* Issue #128 — «Vincular combos» junto a «Actualizar SKU desde ML». */
+.accionesEncabezado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

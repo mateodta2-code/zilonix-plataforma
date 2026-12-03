@@ -304,19 +304,77 @@ export async function pedirLecturaMl<T>(
 export const MAX_IDS_ITEMS_BULK = 20;
 const PATRON_CAMPO_ITEM = /^[a-z_]+$/;
 
-export type FilaItemsBulkMl = { id: string | null; status: number | null; body: unknown };
+// claves: nombres de campo de la fila cruda (solo minúsculas y _, cortos,
+// ordenados) para diagnosticar una fila que no se entiende sin loguear
+// valores, cuerpos ni ids (un id de publicación nunca cumple el patrón).
+export type FilaItemsBulkMl = { id: string | null; status: number | null; body: unknown; claves: string[] };
 
-// Lee una fila tolerando los dos formatos: status_code (bulk) o code
-// (multiget viejo), y id en la raíz o, si falta, el de body.
+const PATRON_CLAVE_LOG = /^[a-z_]{1,30}$/;
+
+function esObjeto(valor: unknown): valor is Record<string, unknown> {
+  return !!valor && typeof valor === "object" && !Array.isArray(valor);
+}
+
+function tieneCamposDeItem(o: Record<string, unknown>): boolean {
+  return "title" in o || "attributes" in o || "variations" in o || "seller_custom_field" in o;
+}
+
+// Issue #828 — un body con solo `id` (ML recortó los campos) no alcanza
+// para leer el SKU: guardarlo marcaría la publicación como leída con SKU
+// vacío. Solo cuenta como ítem si trae algún campo de donde sale el SKU o
+// el título.
+export function cuerpoItemUsableMl(cuerpo: unknown): boolean {
+  return esObjeto(cuerpo) && tieneCamposDeItem(cuerpo);
+}
+
+function idValido(valor: unknown): valor is string {
+  return typeof valor === "string" && PATRON_ID_PRODUCTO_O_ITEM.test(valor);
+}
+
+// Issue #828 — «200 OK» o 404 → número; cualquier otra cosa → null.
+function statusHttpDe(valor: unknown): number | null {
+  if (typeof valor === "number" && Number.isInteger(valor)) return valor;
+  if (typeof valor === "string") {
+    const m = /^(\d{3})(?!\d)/.exec(valor.trim());
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+// Lee una fila tolerando los formatos: status_code (bulk) o code (multiget
+// viejo), y id en la raíz o, si falta, el de body.
+// Issue #828 — en producción (JCR) /items/bulk contestó 2xx pero cada fila
+// quedó sin status numérico («sin_status» en el log) y las 254 terminaron
+// en mp_http. Como no hay muestra oficial del JSON de bulk, se acepta
+// también: body con campos de ítem sin status (→ 200) y el ítem crudo en la
+// raíz, sin envoltorio (→ 200). El `status` de un ítem («active») es el de
+// la publicación, no un HTTP: nunca se lee.
 export function filaItemsBulkMl(fila: unknown): FilaItemsBulkMl {
-  if (!fila || typeof fila !== "object") return { id: null, status: null, body: null };
-  const f = fila as Record<string, unknown>;
-  const statusCrudo = f.status_code ?? f.code;
-  const status = typeof statusCrudo === "number" ? statusCrudo : typeof statusCrudo === "string" && /^\d{3}$/.test(statusCrudo) ? Number(statusCrudo) : null;
-  const body = f.body ?? null;
-  const idBody = body && typeof body === "object" ? (body as { id?: unknown }).id : null;
+  if (!esObjeto(fila)) return { id: null, status: null, body: null, claves: [] };
+  const f = fila;
+  const claves = Object.keys(f).filter((k) => PATRON_CLAVE_LOG.test(k)).sort();
+  let status = statusHttpDe(f.status_code ?? f.code);
+  let body: unknown = f.body ?? null;
+  if (esObjeto(body)) {
+    // Solo con campos de ítem: un body con solo id deja status null.
+    if (status === null && tieneCamposDeItem(body)) status = 200;
+  } else if (body === null && idValido(f.id) && tieneCamposDeItem(f)) {
+    body = f;
+    if (status === null) status = 200;
+  }
+  const idBody = esObjeto(body) ? body.id : null;
   const idCrudo = typeof f.id === "string" ? f.id : typeof idBody === "string" ? idBody : null;
-  return { id: idCrudo && PATRON_ID_PRODUCTO_O_ITEM.test(idCrudo) ? idCrudo : null, status, body };
+  return { id: idCrudo && PATRON_ID_PRODUCTO_O_ITEM.test(idCrudo) ? idCrudo : null, status, body, claves };
+}
+
+// La raíz de /items/bulk: array, o {results:[…]} / {items:[…]}.
+function filasDeRespuestaBulk(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data;
+  if (esObjeto(data)) {
+    if (Array.isArray(data.results)) return data.results;
+    if (Array.isArray(data.items)) return data.items;
+  }
+  return [];
 }
 
 // Lectura de hasta 20 ítems por GET /items/bulk. Los ids se validan antes
@@ -333,11 +391,14 @@ export async function leerItemsBulkMl(
   for (const id of ids) exigirId(id, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
   for (const campo of campos) if (!PATRON_CAMPO_ITEM.test(campo)) throw new Error("Campo de ítem inválido — no se llamó a Mercado Libre.");
   let query = `?ids=${ids.join(",")}`;
-  if (campos.length > 0) query += `&attributes=${campos.map((c) => `body.${c}`).join(",")}`;
+  // Issue #828 — se piden también los campos del sobre (id, status_code),
+  // sin prefijo: si ML filtra todo lo que no esté en attributes, sin esto
+  // status_code desaparece. Nunca «body.status_code».
+  if (campos.length > 0) query += `&attributes=${["id", "status_code", ...campos.map((c) => `body.${c}`)].join(",")}`;
   if (opciones.includeAttributesAll) query += "&include_attributes=all";
   const resp = await pedirLecturaMl<unknown>("/items/bulk", token, { query });
   if (!resp.ok) return resp;
-  return { ok: true, data: Array.isArray(resp.data) ? resp.data.map(filaItemsBulkMl) : [] };
+  return { ok: true, data: filasDeRespuestaBulk(resp.data).map(filaItemsBulkMl) };
 }
 
 async function pedirTolerante<T>(url: string, token?: string): Promise<{ ok: true; data: T } | { ok: false; status: number }> {

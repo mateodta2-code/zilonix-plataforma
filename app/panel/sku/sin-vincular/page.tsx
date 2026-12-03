@@ -17,6 +17,8 @@ import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { EstadoVacio } from "@/components/marco/EstadoVacio";
 import { SinAcceso } from "@/components/marco/SinAcceso";
+import { previsualizarCombos } from "@/lib/ml/sku-combo-aplicar";
+import { VistaPreviaCombos } from "./VistaPreviaCombos";
 import styles from "./page.module.css";
 
 type FiltrosNormalizados = { q?: string; orden?: string };
@@ -76,6 +78,13 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
     contarSkuSinLeer(empresa.id),
     resumirErroresSkuMl(empresa.id),
   ]);
+  // Issue #128 — «Vincular combos» abre la vista previa con ?combos=1 (solo lee).
+  // Solo si la empresa lleva inventario (algún SKU vigente; mismo criterio
+  // que contarEnMaestraSinInventario): sin inventario el combo ya cuenta
+  // como vinculado por la maestra y no hay nada que enlazar.
+  const llevaInventario = skus.length > 0;
+  const verCombos = llevaInventario && normalizarParametro(searchParams.combos) === "1";
+  const vistaCombos = verCombos ? await previsualizarCombos(empresa.id) : null;
 
   const hayFiltrosActivos = Boolean(normalizarTextoBusqueda(filtros.q) || filtros.orden);
   const desdeFila = (resultado.pagina - 1) * TAMANO_PAGINA_SIN_VINCULAR + 1;
@@ -87,12 +96,21 @@ export default async function PublicacionesSinSkuPage({ searchParams }: { search
         titulo="Publicaciones sin vincular"
         descripcion="Una publicación queda vinculada si está enlazada a tu inventario o si su SKU de Mercado Libre está en la tabla maestra."
         accion={
-          <form action={actualizarSkuDesdeMlAction}>
-            <BotonActualizarSku texto={skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"} />
-          </form>
+          <div className={styles.accionesEncabezado}>
+            {llevaInventario && (
+              <BotonLink href="/panel/sku/sin-vincular?combos=1" variante="secundario">
+                Vincular combos
+              </BotonLink>
+            )}
+            <form action={actualizarSkuDesdeMlAction}>
+              <BotonActualizarSku texto={skuSinLeer > 0 ? `Seguir leyendo (quedan ${skuSinLeer})` : "Actualizar SKU desde ML"} />
+            </form>
+          </div>
         }
       />
       <AvisosUrl searchParams={searchParams} />
+
+      {vistaCombos && <VistaPreviaCombos vista={vistaCombos} />}
 
       {erroresSku.length > 0 && (
         <div className={styles.resumenErroresSku} role="status">

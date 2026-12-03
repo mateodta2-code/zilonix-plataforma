@@ -179,6 +179,10 @@ export async function UtilidadFalabella({ empresaId, usuarioId, searchParams, ru
   // órdenes del rango en una caja con barra para bajar (<Tabla scroll>,
   // encabezado fijo). La consulta ya tiene su tope (TOPE_ORDENES_UTILIDAD).
   const skusSinCosto = [...new Set(resultado.ordenes.flatMap((o) => o.skusSinCosto))].sort();
+  // 3-dic: las tarjetas suman lo estimado (al inicio del mes casi todo lo
+  // es) y muestran el desglose confirmado / estimado.
+  const hayEstimadas = t.ordenesEstimadas > 0;
+  const chipEstimadas = hayEstimadas ? <span className={estilos.suave}>incluye estimadas</span> : undefined;
 
   return (
     <>
@@ -187,27 +191,42 @@ export async function UtilidadFalabella({ empresaId, usuarioId, searchParams, ru
       {recortado && <p className={estilos.avisoError}>Hay demasiadas órdenes en este rango: acorta las fechas para ver todas.</p>}
 
       <div className={estilos.gridKpi}>
-        <TarjetaKpi titulo="Ventas" valor={m(t.ventas)} detalle={[
+        <TarjetaKpi
+          titulo="Ventas"
+          valor={m(t.ventasConEstimadas)}
+          junto={chipEstimadas}
+          detalle={[
+            ...(hayEstimadas ? [`Con reporte ${m(t.ventas)} · estimado ${m(t.ventasEstimadas)}`] : []),
             `${t.ordenesConReporte} órdenes con reporte · ${t.cantidad} unidades`,
             ...(t.ventasSinIva !== null ? [`Ventas sin IVA ${m(t.ventasSinIva)} (cuentas con % de IVA configurado)`] : []),
           ]}
         />
         <TarjetaKpi
           titulo="Utilidad del periodo"
-          valor={m(t.utilidadPeriodo)}
+          valor={m(t.utilidadPeriodoConEstimadas)}
+          junto={chipEstimadas}
           detalle={[
+            ...(hayEstimadas ? [`Con reporte ${m(t.utilidadPeriodo)} · estimado ${m(t.utilidadEstimadas)}`] : []),
             `Órdenes con costo ${m(t.utilidadOrdenes)}`,
             `Envío agencia ${m(t.envioAgencia)} · Empaque ${m(t.empaque)}`,
             `Publicidad y servicios sin orden ${m(t.cargosSinOrden)}`,
           ]}
         />
-        <TarjetaKpi titulo="% util" valor={mostrarPorcentaje(t.porcentajeUtilidad)} detalle={["Utilidad del periodo ÷ ventas de las órdenes con costo"]} />
+        <TarjetaKpi
+          titulo="% util"
+          valor={mostrarPorcentaje(t.porcentajeUtilidadConEstimadas)}
+          junto={chipEstimadas}
+          detalle={[
+            ...(hayEstimadas ? [`Con reporte ${mostrarPorcentaje(t.porcentajeUtilidad)}`] : []),
+            hayEstimadas ? "Utilidad del periodo ÷ ventas de las órdenes con costo y estimadas" : "Utilidad del periodo ÷ ventas de las órdenes con costo",
+          ]}
+        />
         <TarjetaKpi
           titulo="Estimadas"
           valor={`${t.ordenesEstimadas} ${t.ordenesEstimadas === 1 ? "orden" : "órdenes"} · ${m(t.utilidadEstimadas)}`}
           detalle={
             t.ordenesEstimadas > 0
-              ? [`Ventas ${m(t.ventasEstimadas)}`, "Con el último % de comisión y envío de cada SKU. No suman a la utilidad del periodo hasta llegar el reporte."]
+              ? [`Ventas ${m(t.ventasEstimadas)}`, "Con el último % de comisión y envío de cada SKU. Ya van sumadas en Ventas y Utilidad; al llegar el reporte se cambian por el valor real."]
               : undefined
           }
         />

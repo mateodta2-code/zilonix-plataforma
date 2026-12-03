@@ -65,20 +65,39 @@ export async function listarSkus(empresaId: string) {
 //   (costos_sku) de la misma empresa, tenga o no variaciones — aunque las
 //   variaciones no traigan SKU propio (decisión de Sharel, 1-dic-2026), O
 // - tiene variaciones y TODAS traen SKU y cada uno existe en la maestra.
-// «Existe» incluye el combo X2/X3 de parsearComboSku (BASEX2 cuenta si
-// está BASEX2 o BASE). No exige costo cargado (eso es la alerta «sin
-// costo»). No usa sku_falabella. Así un comercio de dropshipping (JCR),
-// sin inventario, no ve todo su catálogo como «sin vincular».
+// «Existe» incluye el combo de una sola base leído sobre el código ENTERO
+// (BASEX2 cuenta si está BASEX2 o BASE). No exige costo cargado (eso es
+// la alerta «sin costo»). No usa sku_falabella. Así un comercio de
+// dropshipping (JCR), sin inventario, no ve todo su catálogo como «sin
+// vincular».
 //
-// El patrón '^(.+)X[23]$' es el mismo PATRON_COMBO de
-// lib/finanzas/combo-sku.ts (lib/ml/sku.test.ts cruza los dos).
+// El primer brazo prueba el código entero como BASE × N, sin partir por
+// guion (parsearComboEntero de lib/sku/combo.ts; X2 a X99 desde el
+// 3-dic-2026, antes X[23]): BASE-9X25 vincula si BASE-9 está en la
+// maestra. lib/ml/sku-vinculacion.test.ts cruza el SQL con el TS.
+//
+// Combos de varias partes o X4-X99 (Refs #128, tiendas sin inventario
+// como MIT; X10-X99 desde el 3-dic-2026, p. ej. FULBEN5952X25): si el
+// código tiene guion o termina en X2-X99, se parte por '-', a cada parte
+// se le quita X([2-9]|[1-9][0-9])$ y cuenta si TODAS las bases están
+// en la maestra de la misma empresa. Es el mismo parser que
+// parsearComboMulti (lib/sku/combo.ts): una parte vacía invalida todo.
+// Un código con guion sin ningún sufijo X cuenta solo si todas sus
+// partes existen. SQL fijo: el código es siempre una columna o un
+// parámetro, nunca texto pegado.
 export function skuEnMaestraSql(empresaId: string, codigo: SQL): SQL {
-  return sql`exists (
+  return sql`(exists (
     select 1 from costos_sku cm
     where cm.empresa_id = ${empresaId}
       and (cm.sku_codigo = ${codigo}
-        or (${codigo} ~ '^.+X[23]$' and cm.sku_codigo = regexp_replace(${codigo}, '^(.+)X[23]$', '\\1')))
-  )`;
+        or (${codigo} ~ '^.+X([2-9]|[1-9][0-9])$' and cm.sku_codigo = regexp_replace(${codigo}, '^(.+)X([2-9]|[1-9][0-9])$', '\\1')))
+  ) or (coalesce(${codigo} ~ '(-|X([2-9]|[1-9][0-9])$)', false) and not exists (
+    select 1 from unnest(string_to_array(${codigo}, '-')) as parte(p)
+    where parte.p = '' or not exists (
+      select 1 from costos_sku cb
+      where cb.empresa_id = ${empresaId} and cb.sku_codigo = regexp_replace(parte.p, '^(.+)X([2-9]|[1-9][0-9])$', '\\1')
+    )
+  )))`;
 }
 
 function tieneVariacionesSql(): SQL {
@@ -373,19 +392,26 @@ export async function listarPublicacionesSinSkuFiltradas(empresaId: string, filt
 // cambios" que pide la tarea, reusando el mecanismo ya construido en
 // la tarea 1.9 en vez de una tabla aparte solo para esto.
 export async function vincularPublicacionASku(empresaId: string, usuarioId: string, publicacionId: string, skuId: string): Promise<void> {
-  await dbComoEmpresa(empresaId, async (tx) => {
-    const [sku] = await tx.select({ codigo: skus.codigo }).from(skus).where(eq(skus.id, skuId));
-    if (!sku) throw new Error("Ese SKU no existe en esta empresa.");
+  await dbComoEmpresa(empresaId, (tx) => vincularPublicacionASkuEnTx(tx, empresaId, usuarioId, publicacionId, skuId));
+}
 
-    await tx.update(publicaciones).set({ skuId }).where(eq(publicaciones.id, publicacionId));
-    await registrarAuditoria(tx, {
-      empresaId,
-      usuarioId,
-      actorTipo: "persona",
-      accion: "vincular_sku",
-      entidad: "publicacion",
-      detalle: `Enlazó la publicación con el SKU ${sku.codigo}.`,
-    });
+type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
+
+// Issue #128 — el cuerpo de vincularPublicacionASku dentro de una
+// transacción ya abierta: «Vincular combos» (lib/ml/sku-combo.ts) crea
+// el kit y enlaza en la MISMA transacción. Misma regla y misma auditoría.
+export async function vincularPublicacionASkuEnTx(tx: Tx, empresaId: string, usuarioId: string, publicacionId: string, skuId: string): Promise<void> {
+  const [sku] = await tx.select({ codigo: skus.codigo }).from(skus).where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuId)));
+  if (!sku) throw new Error("Ese SKU no existe en esta empresa.");
+
+  await tx.update(publicaciones).set({ skuId }).where(and(eq(publicaciones.empresaId, empresaId), eq(publicaciones.id, publicacionId)));
+  await registrarAuditoria(tx, {
+    empresaId,
+    usuarioId,
+    actorTipo: "persona",
+    accion: "vincular_sku",
+    entidad: "publicacion",
+    detalle: `Enlazó la publicación con el SKU ${sku.codigo}.`,
   });
 }
 
@@ -409,21 +435,35 @@ export async function definirKit(
     throw new KitSeContieneASiMismoError();
   }
 
-  await dbComoEmpresa(empresaId, async (tx) => {
-    await tx.update(skus).set({ esKit: true }).where(eq(skus.id, skuKitId));
-    await tx.delete(kitComponentes).where(eq(kitComponentes.skuKitId, skuKitId));
-    if (componentes.length > 0) {
-      await tx.insert(kitComponentes).values(
-        componentes.map((c) => ({ id: randomUUID(), empresaId, skuKitId, skuComponenteId: c.skuComponenteId, cantidad: c.cantidad }))
-      );
-    }
-    await registrarAuditoria(tx, {
-      empresaId,
-      usuarioId,
-      actorTipo: "persona",
-      accion: "definir_kit",
-      entidad: "sku",
-      detalle: `Definió un kit con ${componentes.length} componente(s).`,
-    });
+  await dbComoEmpresa(empresaId, (tx) => definirKitEnTx(tx, empresaId, usuarioId, skuKitId, componentes));
+}
+
+// Issue #128 — el cuerpo de definirKit dentro de una transacción ya
+// abierta (lo usa «Vincular combos»). Repite la validación para que
+// quien llame directo no se la salte.
+export async function definirKitEnTx(
+  tx: Tx,
+  empresaId: string,
+  usuarioId: string,
+  skuKitId: string,
+  componentes: { skuComponenteId: string; cantidad: number }[]
+): Promise<void> {
+  if (componentes.some((c) => c.skuComponenteId === skuKitId)) {
+    throw new KitSeContieneASiMismoError();
+  }
+  await tx.update(skus).set({ esKit: true }).where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuKitId)));
+  await tx.delete(kitComponentes).where(and(eq(kitComponentes.empresaId, empresaId), eq(kitComponentes.skuKitId, skuKitId)));
+  if (componentes.length > 0) {
+    await tx.insert(kitComponentes).values(
+      componentes.map((c) => ({ id: randomUUID(), empresaId, skuKitId, skuComponenteId: c.skuComponenteId, cantidad: c.cantidad }))
+    );
+  }
+  await registrarAuditoria(tx, {
+    empresaId,
+    usuarioId,
+    actorTipo: "persona",
+    accion: "definir_kit",
+    entidad: "sku",
+    detalle: `Definió un kit con ${componentes.length} componente(s).`,
   });
 }
