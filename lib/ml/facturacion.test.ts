@@ -69,10 +69,10 @@ describe("leerFacturacionMl", () => {
     pedir.mockResolvedValue(vacia);
     await leerFacturacionMl("t", "2026-12-01");
     expect(pedir.mock.calls.map(([ruta, , op]) => `${ruta}${op?.query}`)).toEqual([
-      "/billing/integration/periods/key/2026-12-01/group/ML/full/details?document_type=BILL&limit=1000&from_id=0",
-      "/billing/integration/periods/key/2026-12-01/group/ML/full/details?document_type=CREDIT_NOTE&limit=1000&from_id=0",
-      "/billing/integration/periods/key/2026-12-01/group/ML/details?document_type=BILL&limit=1000&from_id=0",
-      "/billing/integration/periods/key/2026-12-01/group/ML/details?document_type=CREDIT_NOTE&limit=1000&from_id=0",
+      "/billing/integration/periods/key/2026-12-01/group/ML/full/details?document_type=BILL&limit=1000&from_id=0&sort_by=ID&order_by=ASC",
+      "/billing/integration/periods/key/2026-12-01/group/ML/full/details?document_type=CREDIT_NOTE&limit=1000&from_id=0&sort_by=ID&order_by=ASC",
+      "/billing/integration/periods/key/2026-12-01/group/ML/details?document_type=BILL&limit=1000&from_id=0&sort_by=ID&order_by=ASC",
+      "/billing/integration/periods/key/2026-12-01/group/ML/details?document_type=CREDIT_NOTE&limit=1000&from_id=0&sort_by=ID&order_by=ASC",
     ]);
   });
 
@@ -83,7 +83,7 @@ describe("leerFacturacionMl", () => {
       .mockResolvedValueOnce({ ok: true, status: 200, data: { results: [FILA_FULL], last_id: 11111111111 } })
       .mockResolvedValue(vacia);
     const r = await leerFacturacionMl("t", "2026-12-01");
-    expect(pedir.mock.calls[1][2]?.query).toBe("?document_type=BILL&limit=1000&from_id=1000");
+    expect(pedir.mock.calls[1][2]?.query).toBe("?document_type=BILL&limit=1000&from_id=1000&sort_by=ID&order_by=ASC");
     expect(r.cargos).toHaveLength(1001);
     expect(r.estado).toBe("completa");
   });

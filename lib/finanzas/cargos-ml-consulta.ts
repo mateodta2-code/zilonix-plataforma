@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasMl } from "@/db/schema";
 import { clasificarCargosMl, type CargosMlClasificados } from "@/lib/finanzas/cargos-ml-no-contados";
@@ -36,6 +36,8 @@ export async function listarCuentasCargosMl(empresaId: string): Promise<CuentaCa
     tx
       .select({ id: cuentasMl.id, apodo: cuentasMl.nickname, moneda: cuentasMl.moneda })
       .from(cuentasMl)
+      // Filtro explícito además de RLS (regla del repo): defensa en profundidad.
+      .where(eq(cuentasMl.empresaId, empresaId))
       .orderBy(asc(cuentasMl.nickname), asc(cuentasMl.id))
   );
   return filas.map((f) => ({ id: f.id, apodo: f.apodo, moneda: f.moneda }));

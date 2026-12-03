@@ -172,7 +172,9 @@ async function leerGrupo(
     let resp: RespuestaLecturaMl<unknown>;
     try {
       resp = await pedirLecturaMl<unknown>(ruta, token, {
-        query: `?document_type=${documento}&limit=${LIMITE_PAGINA}&from_id=${fromId}`,
+        // sort_by=ID&order_by=ASC: la doc de buenas prácticas lo pide para que
+        // from_id = last_id pagine sin saltos ni duplicados.
+        query: `?document_type=${documento}&limit=${LIMITE_PAGINA}&from_id=${fromId}&sort_by=ID&order_by=ASC`,
       });
     } catch (error) {
       traducirError(error);
