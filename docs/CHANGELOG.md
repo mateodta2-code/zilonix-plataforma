@@ -4,7 +4,7 @@ Registro de cada entrega a producción, con la versión y qué tarea del plan t�
 
 ## v0.5.12 — 2026-12-02
 
-Solo lo de Santiago: Publicidad se actualiza sola y se quita el botón «Actualizar ahora» (#872). Sin migraciones. En producción el cron de publicidad sigue apagado, así que esto es lo que mantiene los datos al día.
+Solo lo de Santiago: Publicidad se actualiza sola, sin el botón «Actualizar ahora» (#872), y también por detrás al abrir Inicio (#875). En vivo: San Andrés visible en el mapa, «Hoy | Ayer» y la plata vendida en la Constelación (#876). Sin migraciones. En producción el cron de publicidad sigue apagado, así que la actualización automática es lo que mantiene los datos al día.
 
 ### feat-publicidad-actualizar-automatico
 
@@ -15,6 +15,33 @@ Solo lo de Santiago: Publicidad se actualiza sola y se quita el botón «Actuali
   - **Por qué cada 30 minutos y no «en vivo»:** Mercado Libre renueva las métricas de Product Ads una vez al día (cerca de las 10:00) y cada corrida tarda minutos.
   - **Producción:** el cron de publicidad sigue apagado allí, así que esto es lo que mantiene los datos al día sin que nadie toque nada.
   - Guía de Publicidad actualizada. Sin migración.
+
+### feat-publicidad-actualizar-desde-inicio
+
+- **feat-publicidad-actualizar-desde-inicio** — **Publicidad también se actualiza al abrir Inicio.** Antes solo se actualizaba sola con la página de Publicidad abierta.
+  - **Cuándo:** al abrir Inicio, y cada 30 minutos mientras siga abierto y visible (por ejemplo, un TV con «En vivo»), se piden por detrás las cuentas que tengan datos de 30 minutos o más. No se dibuja nada.
+  - **Cómo:** `actualizarPublicidadEnFondoAction` responde enseguida y la actualización corre en segundo plano en el servidor (`lanzarRefrescoPublicidadEnFondo`), cuenta por cuenta. No se espera: las Server Actions de una página van en fila, y una de varios minutos frenaría el refresco de «En vivo».
+  - **Qué cuentas:** las elige `cuentasQueTocanEnFondo` (`lib/publicidad/plan.ts`). Salta las cuentas sin Product Ads o sin permiso de la app, las que están en curso, las ya lanzadas desde ese proceso y las de una empresa suspendida. Cuenta desde el último intento, así un error no se repite cada vez que alguien abre Inicio. Usa `refrescarPublicidadManual`, con los mismos frenos.
+  - **Permiso:** solo para quien tiene Publicidad (consultar). Sin permiso, no pasa nada.
+  - **Por qué:** en producción el cron de publicidad está apagado.
+  - Guía de Publicidad actualizada. Sin migración.
+
+### feat-mapa-san-andres
+
+- **feat-mapa-san-andres** — **En vivo: San Andrés visible en el mapa, nueva opción para ver lo de ayer y la plata en la Constelación.**
+  - **San Andrés y Providencia:** el recuadro de arriba a la izquierda ya existía, pero casi no se veía (borde con `--borde-zona-oscura`) y estaba vacío, así que una venta allá salía como un círculo en la nada.
+    - Ahora las islas se dibujan en puntos, como el resto del país (`ISLAS_SAN_ANDRES`, `RECUADRO_SAN_ANDRES` en `lib/en-vivo/mapa-colombia.ts`), y el recuadro lleva el nombre «San Andrés» y un borde visible.
+    - El punto del departamento (SAP) cae sobre la isla.
+    - Prueba: islas y punto dentro del recuadro, y el recuadro sin tapar el continente.
+  - **Hoy | Ayer:** selector en el encabezado de En vivo, solo en la vista Mapa. La Constelación sigue siendo de hoy.
+    - **Qué se ve:** con «Ayer», `leerEnVivoAction(empresa, "ayer")` lee como si fuera el último milisegundo de ayer en Bogotá. Sale el día completo de ayer (vendido, pedidos, gráfica de 24 horas, mapa y ranking) contra anteayer completo. Cualquier otro valor es hoy.
+    - **Sin efectos:** mientras se ve ayer no hay estelas, «caching», celebración de meta, «Probar efecto» ni edición de meta, y el punto «en vivo» queda apagado.
+    - **Cambio de día:** una respuesta que llega después de cambiar de día se descarta. Al volver a hoy, la meta no se da por cruzada por saltar desde el total de ayer.
+  - **Plata en la Constelación:** el usuario pidió ver también el dinero de las ventas.
+    - **Dónde:** el total vendido hoy aparece en la tarjeta «Ventas hoy» y debajo de ZIX. Cada hexágono grande muestra lo que vendió esa tienda en formato corto («$ 1,2 M»), en vez de la cantidad de movimientos (que sigue en el globo). Las flotantes y las burbujas «Ventas» lo muestran al pasar el mouse.
+    - **Cálculo:** `leerConstelacion` suma `total` por cuenta y moneda, con la misma definición de venta. La plata va solo en la moneda de más pedidos (`elegirMoneda`, como el contador de En vivo); la cantidad de ventas cuenta todas.
+    - **Prueba:** Postgres real, ML 2 × 50.000 y Falabella 2 × 80.000.
+  - Guía de Inicio actualizada. Sin migración.
 
 ## v0.5.11 — 2026-12-02
 
