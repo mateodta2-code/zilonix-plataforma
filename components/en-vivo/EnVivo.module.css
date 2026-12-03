@@ -480,6 +480,14 @@
   margin-top: 20px;
 }
 
+/* Ranking por departamento y por categoría, lado a lado (3-dic). En
+   celular o columna angosta, uno debajo del otro. */
+.rankings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  column-gap: 16px;
+}
+
 .ranking {
   display: flex;
   flex-direction: column;
