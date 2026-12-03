@@ -373,19 +373,26 @@ export async function listarPublicacionesSinSkuFiltradas(empresaId: string, filt
 // cambios" que pide la tarea, reusando el mecanismo ya construido en
 // la tarea 1.9 en vez de una tabla aparte solo para esto.
 export async function vincularPublicacionASku(empresaId: string, usuarioId: string, publicacionId: string, skuId: string): Promise<void> {
-  await dbComoEmpresa(empresaId, async (tx) => {
-    const [sku] = await tx.select({ codigo: skus.codigo }).from(skus).where(eq(skus.id, skuId));
-    if (!sku) throw new Error("Ese SKU no existe en esta empresa.");
+  await dbComoEmpresa(empresaId, (tx) => vincularPublicacionASkuEnTx(tx, empresaId, usuarioId, publicacionId, skuId));
+}
 
-    await tx.update(publicaciones).set({ skuId }).where(eq(publicaciones.id, publicacionId));
-    await registrarAuditoria(tx, {
-      empresaId,
-      usuarioId,
-      actorTipo: "persona",
-      accion: "vincular_sku",
-      entidad: "publicacion",
-      detalle: `Enlazó la publicación con el SKU ${sku.codigo}.`,
-    });
+type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
+
+// Issue #128 — el cuerpo de vincularPublicacionASku dentro de una
+// transacción ya abierta: «Vincular combos» (lib/ml/sku-combo.ts) crea
+// el kit y enlaza en la MISMA transacción. Misma regla y misma auditoría.
+export async function vincularPublicacionASkuEnTx(tx: Tx, empresaId: string, usuarioId: string, publicacionId: string, skuId: string): Promise<void> {
+  const [sku] = await tx.select({ codigo: skus.codigo }).from(skus).where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuId)));
+  if (!sku) throw new Error("Ese SKU no existe en esta empresa.");
+
+  await tx.update(publicaciones).set({ skuId }).where(and(eq(publicaciones.empresaId, empresaId), eq(publicaciones.id, publicacionId)));
+  await registrarAuditoria(tx, {
+    empresaId,
+    usuarioId,
+    actorTipo: "persona",
+    accion: "vincular_sku",
+    entidad: "publicacion",
+    detalle: `Enlazó la publicación con el SKU ${sku.codigo}.`,
   });
 }
 
@@ -409,21 +416,35 @@ export async function definirKit(
     throw new KitSeContieneASiMismoError();
   }
 
-  await dbComoEmpresa(empresaId, async (tx) => {
-    await tx.update(skus).set({ esKit: true }).where(eq(skus.id, skuKitId));
-    await tx.delete(kitComponentes).where(eq(kitComponentes.skuKitId, skuKitId));
-    if (componentes.length > 0) {
-      await tx.insert(kitComponentes).values(
-        componentes.map((c) => ({ id: randomUUID(), empresaId, skuKitId, skuComponenteId: c.skuComponenteId, cantidad: c.cantidad }))
-      );
-    }
-    await registrarAuditoria(tx, {
-      empresaId,
-      usuarioId,
-      actorTipo: "persona",
-      accion: "definir_kit",
-      entidad: "sku",
-      detalle: `Definió un kit con ${componentes.length} componente(s).`,
-    });
+  await dbComoEmpresa(empresaId, (tx) => definirKitEnTx(tx, empresaId, usuarioId, skuKitId, componentes));
+}
+
+// Issue #128 — el cuerpo de definirKit dentro de una transacción ya
+// abierta (lo usa «Vincular combos»). Repite la validación para que
+// quien llame directo no se la salte.
+export async function definirKitEnTx(
+  tx: Tx,
+  empresaId: string,
+  usuarioId: string,
+  skuKitId: string,
+  componentes: { skuComponenteId: string; cantidad: number }[]
+): Promise<void> {
+  if (componentes.some((c) => c.skuComponenteId === skuKitId)) {
+    throw new KitSeContieneASiMismoError();
+  }
+  await tx.update(skus).set({ esKit: true }).where(and(eq(skus.empresaId, empresaId), eq(skus.id, skuKitId)));
+  await tx.delete(kitComponentes).where(and(eq(kitComponentes.empresaId, empresaId), eq(kitComponentes.skuKitId, skuKitId)));
+  if (componentes.length > 0) {
+    await tx.insert(kitComponentes).values(
+      componentes.map((c) => ({ id: randomUUID(), empresaId, skuKitId, skuComponenteId: c.skuComponenteId, cantidad: c.cantidad }))
+    );
+  }
+  await registrarAuditoria(tx, {
+    empresaId,
+    usuarioId,
+    actorTipo: "persona",
+    accion: "definir_kit",
+    entidad: "sku",
+    detalle: `Definió un kit con ${componentes.length} componente(s).`,
   });
 }

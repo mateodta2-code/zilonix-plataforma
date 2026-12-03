@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { clasificarCombo, parsearComboMulti } from "./sku-combo";
+
+// Issue #128 — formatos reales de combo en sku_ml (captura de Sharel).
+describe("parsearComboMulti", () => {
+  it("un producto con X2/X3", () => {
+    expect(parsearComboMulti("FULANT5514X2")).toEqual([{ codigoBase: "FULANT5514", cantidad: 2 }]);
+    expect(parsearComboMulti("BASEX3")).toEqual([{ codigoBase: "BASE", cantidad: 3 }]);
+  });
+
+  it("varios productos unidos con guion, cada uno con su cantidad", () => {
+    expect(parsearComboMulti("FULANT5514X3-FULCHAS512X3")).toEqual([
+      { codigoBase: "FULANT5514", cantidad: 3 },
+      { codigoBase: "FULCHAS512", cantidad: 3 },
+    ]);
+    expect(parsearComboMulti("FULREP5517X2-FULRES5498X2")).toEqual([
+      { codigoBase: "FULREP5517", cantidad: 2 },
+      { codigoBase: "FULRES5498", cantidad: 2 },
+    ]);
+  });
+
+  it("parte sin sufijo = cantidad 1; acepta X2 a X9", () => {
+    expect(parsearComboMulti("AAA-BBBX9")).toEqual([
+      { codigoBase: "AAA", cantidad: 1 },
+      { codigoBase: "BBB", cantidad: 9 },
+    ]);
+    expect(parsearComboMulti("AAA-BBB")).toEqual([
+      { codigoBase: "AAA", cantidad: 1 },
+      { codigoBase: "BBB", cantidad: 1 },
+    ]);
+  });
+
+  it("no es combo: una sola parte sin X≥2", () => {
+    for (const sku of ["BASE", "BASEX1", "BASEX12", "AGUJA2"]) expect(parsearComboMulti(sku), sku).toBeNull();
+  });
+
+  it("PX2 da base P; X2 sola no tiene base", () => {
+    expect(parsearComboMulti("PX2")).toEqual([{ codigoBase: "P", cantidad: 2 }]);
+    expect(parsearComboMulti("X2")).toBeNull();
+  });
+
+  it("guiones dobles, al inicio o al final, y vacíos: null", () => {
+    for (const sku of ["AX2--BX2", "-AX2", "AX2-", "-", "", "   ", null, undefined]) expect(parsearComboMulti(sku), String(sku)).toBeNull();
+  });
+
+  it("normaliza espacios y mayúsculas, y suma bases repetidas", () => {
+    expect(parsearComboMulti(" basex2 ")).toEqual([{ codigoBase: "BASE", cantidad: 2 }]);
+    expect(parsearComboMulti("AX2-A")).toEqual([{ codigoBase: "A", cantidad: 3 }]);
+  });
+});
+
+describe("clasificarCombo", () => {
+  const sku = (id: string, codigo: string, extra: { esKit?: boolean; archivado?: boolean } = {}) =>
+    [codigo, { id, codigo, esKit: extra.esKit ?? false, archivadoEn: extra.archivado ? new Date() : null }] as const;
+
+  it("listo: todos los componentes existen como SKU simple", () => {
+    const m = new Map([sku("1", "A"), sku("2", "B")]);
+    expect(clasificarCombo("AX2-BX3", m)).toEqual({
+      estado: "listo",
+      componentes: [
+        { codigoBase: "A", cantidad: 2, skuId: "1" },
+        { codigoBase: "B", cantidad: 3, skuId: "2" },
+      ],
+    });
+  });
+
+  it("ya existe: hay un SKU con el código completo (aunque falten bases)", () => {
+    const m = new Map([sku("9", "AX2")]);
+    expect(clasificarCombo("AX2", m)).toMatchObject({ estado: "ya_existe", skuId: "9" });
+  });
+
+  it("falta base: lista los códigos que faltan, archivados o kits", () => {
+    const m = new Map([sku("1", "A"), sku("2", "B", { esKit: true }), sku("3", "C", { archivado: true })]);
+    const c = clasificarCombo("AX2-BX2-CX2-DX2", m);
+    expect(c.estado).toBe("falta_base");
+    expect(c.estado === "falta_base" && c.faltantes).toEqual(["B (es kit, no SKU simple)", "C (archivado)", "D"]);
+  });
+
+  it("el código completo archivado no se enlaza", () => {
+    const m = new Map([sku("9", "AX2", { archivado: true }), sku("1", "A")]);
+    expect(clasificarCombo("AX2", m).estado).toBe("falta_base");
+  });
+
+  it("un código con guion sin sufijo y sin ninguna base conocida no es combo", () => {
+    expect(clasificarCombo("INV-1", new Map()).estado).toBe("no_es_combo");
+    expect(clasificarCombo("PX2", new Map()).estado).toBe("falta_base");
+  });
+});
