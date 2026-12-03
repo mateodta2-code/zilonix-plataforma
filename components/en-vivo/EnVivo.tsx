@@ -9,7 +9,7 @@ import { avanceMeta, cruzoMeta, idsNuevos, SEGUNDOS_REFRESCO, variacionPct } fro
 import type { DatosEnVivo } from "@/lib/en-vivo/datos";
 import { formatearMonedaIso } from "@/lib/ml/sitios";
 import styles from "./EnVivo.module.css";
-import { MapaVentas, RankingDepartamentos, type Cometa } from "./MapaVentas";
+import { MapaVentas, RankingCategorias, RankingDepartamentos, type Cometa } from "./MapaVentas";
 import { Constelacion } from "./Constelacion";
 
 // Inicio «En vivo» (29-nov): contador grande de lo vendido hoy, gráfica
@@ -437,7 +437,10 @@ export function EnVivo({ empresaId, inicial, puedeFijarMeta }: { empresaId: stri
           </div>
           {datos.hayOtrasMonedas && <p className={styles.aviso}>También hay ventas en otra moneda; aquí solo se suma {datos.moneda}.</p>}
 
-          <RankingDepartamentos porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={formatear} deAyer={deAyer} />
+          <div className={styles.rankings}>
+            <RankingDepartamentos porDepartamento={datos.porDepartamento} sinUbicar={datos.sinUbicar} cometas={cometas} formatear={formatear} deAyer={deAyer} />
+            <RankingCategorias porCategoria={datos.porCategoria} sinCategoria={datos.sinCategoria} formatear={formatear} deAyer={deAyer} />
+          </div>
         </div>
 
         <div className={styles.columnaMapa}>

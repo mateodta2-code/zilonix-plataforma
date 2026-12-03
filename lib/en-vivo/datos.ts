@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { requierePermiso } from "@/lib/permisos";
 import { rangoDiaBogota } from "@/lib/filtros-listado";
-import { elegirMoneda, MAX_ULTIMAS_VENTAS, serieHoras, type TotalMoneda } from "./calculo";
+import { elegirMoneda, MAX_ULTIMAS_VENTAS, rankingCategorias, serieHoras, type FilaCategoria, type TotalMoneda, type VentasCategoria } from "./calculo";
 import { leerMetaVentasDia } from "./meta-dia";
 import { codigoDepartamento } from "./mapa-colombia";
 import { aCentavos, desdeCentavos } from "@/lib/finanzas/utilidad-venta";
@@ -29,6 +29,8 @@ export type VentaReciente = {
 
 export type VentasDepartamento = { codigo: string; total: string; pedidos: number };
 
+export type { VentasCategoria } from "./calculo";
+
 export type DatosEnVivo = {
   generadoTs: string;
   // AAAA-MM-DD de Bogotá: al cambiar, el navegador reinicia sus celebraciones.
@@ -47,6 +49,11 @@ export type DatosEnVivo = {
   porDepartamento: VentasDepartamento[];
   // Ventas de hoy que no se pueden ubicar (Falabella, ventas sin destino).
   sinUbicar: number;
+  // Hoy, en la moneda elegida, de mayor a menor.
+  porCategoria: VentasCategoria[];
+  // Pedidos de hoy con al menos una línea cuyo SKU no tiene categoría
+  // (sin SKU, SKU que no está en la maestra o sin categoría asignada).
+  sinCategoria: number;
 };
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -77,7 +84,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
   const ayerCorte = new Date(ahora.getTime() - DIA_MS).toISOString();
   const dia = new Date(inicio.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  const { hoyV, ayerV, ayerCorteV, ultimas, departamentos } = await dbComoEmpresa(empresaId, async (tx) => {
+  const { hoyV, ayerV, ayerCorteV, ultimas, departamentos, categorias } = await dbComoEmpresa(empresaId, async (tx) => {
     const hoyV = await ventasDelTramoEnTx(tx, empresaId, { inicio, finExclusivo });
     const ayerV = await ventasDelTramoEnTx(tx, empresaId, { inicio: new Date(ayerDesde), finExclusivo: inicio });
     const ayerCorteV = await ventasDelTramoEnTx(tx, empresaId, { inicio: new Date(ayerDesde), finExclusivo: new Date(ayerCorte) });
@@ -104,7 +111,26 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
         select departamento, moneda, total from (${falaHoy}) b
       ) d
       group by 1, 2`)) as unknown as FilaDepartamento[];
-    return { hoyV, ayerV, ayerCorteV, ultimas, departamentos };
+
+    // Ranking por categoría: cada línea vendida (ML: pedido_items; Falabella:
+    // un item del JSON = una unidad, con ItemPrice o PaidPrice, el mismo
+    // criterio de utilidad-falabella-consulta.ts) se cruza con la maestra
+    // por código normalizado (upper + trim, como skus.codigo). Los montos de
+    // Falabella ya se guardan normalizados (parsearMontoFalabella).
+    const categorias = (await tx.execute(sql`
+      select s.categoria, l.moneda, round(coalesce(sum(l.monto), 0), 2)::text as total, count(distinct l.pedido)::int as pedidos from (
+        select 'ml-' || a.id as pedido, a.moneda, upper(btrim(pi.sku_codigo)) as sku, pi.valor_linea as monto
+          from (${mlHoy}) a
+          join pedido_items pi on pi.empresa_id = ${empresaId}::uuid and pi.pedido_id = a.id::uuid
+        union all
+        select 'falabella-' || b.id, b.moneda, upper(btrim(e->>'Sku')),
+               coalesce(nullif(e->>'ItemPrice', '')::numeric, nullif(e->>'PaidPrice', '')::numeric, 0)
+          from (${falaHoy}) b
+          cross join lateral jsonb_array_elements(case when jsonb_typeof(b.items) = 'array' then b.items else '[]'::jsonb end) e
+      ) l
+      left join skus s on s.empresa_id = ${empresaId}::uuid and s.codigo = l.sku
+      group by 1, 2`)) as unknown as FilaCategoria[];
+    return { hoyV, ayerV, ayerCorteV, ultimas, departamentos, categorias };
   });
 
   const deMoneda = (m: { moneda: string; total: string; cantidad: number }[]) => new Map(m.map((x) => [x.moneda, x]));
@@ -154,6 +180,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     .sort((a, b) => (b.c > a.c ? 1 : b.c < a.c ? -1 : a.codigo.localeCompare(b.codigo)))
     .map(({ codigo, total, pedidos }) => ({ codigo, total, pedidos }));
   const pedidosHoy = Number(deLaMoneda?.pedidos_hoy ?? 0);
+  const { porCategoria, sinCategoria } = rankingCategorias(categorias, moneda);
 
   return {
     generadoTs: ahora.toISOString(),
@@ -176,5 +203,8 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     hayOtrasMonedas: filasHoy.some((f) => f.moneda !== moneda && f.pedidos > 0),
     porDepartamento,
     sinUbicar: Math.max(0, pedidosHoy - ubicados),
+    porCategoria,
+    sinCategoria,
   };
 }
+

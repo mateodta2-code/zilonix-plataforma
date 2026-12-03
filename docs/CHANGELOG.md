@@ -2,6 +2,10 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.15 — 2026-12-03
+
+- **2026-12-03** — Inicio «En vivo»: ranking **Por categoría** al lado de «Por departamento» (también en la vista Ayer). Cada línea vendida (ML: `pedido_items.valor_linea`; Falabella: cada item con `ItemPrice`, o `PaidPrice` si no viene) se cruza con la categoría propia del SKU (`skus.categoria`) por código normalizado. Monto = lo de las líneas de esa categoría; pedidos = pedidos con al menos una línea de ella. Los pedidos con productos sin categoría (sin SKU, SKU fuera de la maestra o sin categoría asignada) se cuentan aparte, con un aviso. Misma definición de venta (`lib/ventas/ventas-del-dia.ts`) y misma RLS. Guía actualizada. Sin migración.
+
 ## v0.5.14 — 2026-12-03
 
 Solo lo de Sharel (SKU y combos): «Actualizar SKU desde ML» lee bien `/items/bulk` aunque no traiga `status_code` (#874), botón «Vincular combos» (#877) combos X2 a X9 y con guion con costo desde la tabla maestra (#886), y aviso de ventas sin costo con costo de combos X10 a X99 (#892), y tarjetas de Falabella con estimadas y publicidad al mes del gasto (#893). Sin migraciones. Después del release, Sharel pulsa el botón de SKU en JCR y en Zilonix.

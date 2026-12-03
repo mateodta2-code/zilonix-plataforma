@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
+import { cuentasFalabella, pedidosFalabella, skus } from "@/db/schema";
 import { leerEnVivo } from "@/lib/en-vivo/datos";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { calcularVentasDeHoy } from "@/lib/panel-kpis";
@@ -166,5 +166,50 @@ describe("ventas del día — definición única (contra Postgres)", () => {
     expect(despues.hoy.pedidos).toBe(antes.hoy.pedidos + 1);
     expect(despues.ultimas[0].id.startsWith("falabella-")).toBe(true);
     expect(antes.ultimas.some((u) => u.id === despues.ultimas[0].id)).toBe(false);
+  });
+
+  it("ranking por categoría: cruza la línea con la categoría del SKU (ML y Falabella) y cuenta aparte lo sin categoría", async () => {
+    const e = await crearEmpresaConPermisos("En vivo categorías", [{ modulo: "ventas", accion: "consultar" }]);
+    const otra = await crearEmpresaConPermisos("En vivo categorías B", [{ modulo: "ventas", accion: "consultar" }]);
+    const cuenta = await crearCuentaMlDePrueba(e.empresaId);
+    await dbComoEmpresa(e.empresaId, (tx) =>
+      tx.insert(skus).values([
+        { empresaId: e.empresaId, codigo: "CAT-MAS", nombre: "Collar", categoria: "mascotas" },
+        { empresaId: e.empresaId, codigo: "CAT-HOG", nombre: "Lámpara", categoria: "hogar" },
+        { empresaId: e.empresaId, codigo: "CAT-SIN", nombre: "Sin categoría" },
+      ])
+    );
+    // La otra empresa tiene el mismo código con otra categoría: no debe cruzarse.
+    await dbComoEmpresa(otra.empresaId, (tx) => tx.insert(skus).values({ empresaId: otra.empresaId, codigo: "CAT-MAS", nombre: "Otro", categoria: "tecnologia" }));
+    const linea = (skuCodigo: string, precio: string, cantidad = 1) => ({ itemIdExterno: "MCO1", skuCodigo, cantidad, precioUnitario: precio, titulo: "P", imagenUrl: null });
+    const g = (lineas: VentaMl["lineas"]) => guardarVentaFinanzas(e.empresaId, cuenta, venta("2026-11-20T15:00:00Z", "2026-11-20T15:05:00Z", { lineas }));
+    await g([linea("CAT-MAS", "30000.00", 2)]); // mascotas 60.000
+    await g([linea("CAT-MAS", "10000.00"), linea("CAT-HOG", "5000.00")]); // mascotas 10.000 + hogar 5.000
+    await g([linea("CAT-SIN", "8000.00")]); // SKU sin categoría
+    await g([linea("NO-EXISTE", "7000.00")]); // SKU que no está en la maestra
+    await dbComoEmpresa(e.empresaId, async (tx) => {
+      const [c] = await tx
+        .insert(cuentasFalabella)
+        .values({ empresaId: e.empresaId, userId: `fala-${randomUUID()}@ejemplo.com`, apiKeyCifrada: { version: 1, iv: "x", authTag: "y", datos: "z" }, sellerId: "TIENDA_CAT", nickname: "Tienda Cat" })
+        .returning({ id: cuentasFalabella.id });
+      // Falabella manda el SKU en mayúsculas y minúsculas mezcladas.
+      await tx.insert(pedidosFalabella).values({
+        empresaId: e.empresaId,
+        cuentaFalabellaId: c.id,
+        moneda: "COP",
+        pedidoIdExterno: `f-${randomUUID()}`,
+        fecha: new Date("2026-11-20T18:00:00Z"),
+        total: "45000.00",
+        estado: "delivered",
+        items: [{ Name: "Lámpara", Sku: "cat-Hog", ItemPrice: "45000.00", PaidPrice: "45000.00" }],
+      });
+    });
+
+    const vivo = await leerEnVivo(e.empresaId, e.usuarioId, AHORA);
+    expect(vivo.porCategoria).toEqual([
+      { categoria: "mascotas", total: "70000.00", pedidos: 2 },
+      { categoria: "hogar", total: "50000.00", pedidos: 2 },
+    ]);
+    expect(vivo.sinCategoria).toBe(2);
   });
 });
