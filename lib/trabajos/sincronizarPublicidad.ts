@@ -18,7 +18,7 @@
 import { and, eq, isNull, max } from "drizzle-orm";
 import { dbTrabajadorPublicidad } from "@/db/trabajador-publicidad-context";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, publicidadSincronizaciones } from "@/db/schema";
+import { cuentasMl, publicidadAnunciantes, publicidadSincronizaciones } from "@/db/schema";
 import { LimiteMercadoLibreError } from "@/lib/ml/cliente";
 import { costosDeItem } from "@/lib/ml/costos-item";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
@@ -77,6 +77,7 @@ import {
   omitirSyncProgramada,
   ordenarCuentasParaSync,
   textoErrorCorto,
+  cuentasQueTocanEnFondo,
   type FaseCorte,
   type UltimaSync,
 } from "@/lib/publicidad/plan";
@@ -669,4 +670,60 @@ export async function refrescarPublicidadManual(
     console.error(`[publicidad] refresco manual, cuenta ${cuentaMlId}:`, textoErrorCorto(error));
     return { ok: false, aviso: AVISO_REFRESCO_FALLIDO };
   }
+}
+
+// Actualización desde Inicio (2-dic-2026, pedido del usuario): al abrir
+// Inicio, la publicidad de cada cuenta se actualiza por detrás si tiene 30
+// minutos o más, igual que en la página de Publicidad. En producción el
+// cron está apagado, así que sin esto solo se actualizaba al abrir
+// Publicidad.
+//
+// Responde enseguida con cuántas cuentas lanzó y las actualiza una tras
+// otra EN SEGUNDO PLANO (el servidor de Railway sigue vivo). No espera:
+// las Server Actions de una misma página van en fila, y una de 4 minutos
+// frenaría el refresco de «En vivo». Si el proceso se reinicia a mitad, la
+// fila «en_curso» se da por abandonada a los 30 minutos (como siempre).
+//
+// Se salta: empresa suspendida, cuentas sin Product Ads o sin permiso de la
+// app (eso lo cambia la persona en Mercado Libre; la página de Publicidad
+// sí vuelve a preguntar), y las que ya están en curso o se lanzaron desde
+// este proceso. Usa refrescarPublicidadManual: mismos frenos (una cada 10
+// minutos, no dos a la vez).
+const lanzadasEnFondo = new Set<string>();
+
+export async function lanzarRefrescoPublicidadEnFondo(empresaId: string, usuarioId: string, ahora = new Date()): Promise<number> {
+  if (await empresaEstaSuspendida(empresaId)) return 0;
+  const cuentas = await dbComoEmpresa(empresaId, (tx) =>
+    tx
+      .select({ id: cuentasMl.id, estadoAcceso: publicidadAnunciantes.estadoAcceso })
+      .from(cuentasMl)
+      .leftJoin(
+        publicidadAnunciantes,
+        and(eq(publicidadAnunciantes.empresaId, cuentasMl.empresaId), eq(publicidadAnunciantes.cuentaMlId, cuentasMl.id))
+      )
+      .where(and(eq(cuentasMl.empresaId, empresaId), isNull(cuentasMl.desconectadaTs)))
+  );
+
+  const conHistorial = [];
+  for (const cuenta of cuentas) {
+    const { ultima } = await historialSync(empresaId, cuenta.id);
+    conHistorial.push({ id: cuenta.id, estadoAcceso: cuenta.estadoAcceso, ultima });
+  }
+  const toca = cuentasQueTocanEnFondo(conHistorial, ahora, lanzadasEnFondo);
+  if (toca.length === 0) return 0;
+
+  for (const id of toca) lanzadasEnFondo.add(id);
+  void (async () => {
+    for (const id of toca) {
+      try {
+        const r = await refrescarPublicidadManual(empresaId, id, usuarioId);
+        if (!r.ok) console.warn(`[publicidad] desde Inicio, cuenta ${id}: ${r.aviso}`);
+      } catch (error) {
+        console.error(`[publicidad] desde Inicio, cuenta ${id}:`, textoErrorCorto(error));
+      } finally {
+        lanzadasEnFondo.delete(id);
+      }
+    }
+  })();
+  return toca.length;
 }

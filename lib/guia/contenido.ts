@@ -300,7 +300,7 @@ export const GUIA: GrupoGuia[] = [
         ],
         consejos: [
           "Esta pantalla no modifica campañas en Mercado Libre: los cambios se hacen allá.",
-          "No hay que tocar ningún botón: mientras tengas la página abierta, la publicidad se actualiza sola al entrar y cada 30 minutos. Arriba a la derecha ves «Actualizado hace X min». Mercado Libre renueva las métricas de anuncios una vez al día, cerca de las 10 a. m., así que el gasto y las ventas de hoy pueden ir un día atrás.",
+          "No hay que tocar ningún botón: la publicidad se actualiza sola, por detrás, cada vez que abres Inicio o esta página si los datos tienen 30 minutos o más, y otra vez cada 30 minutos mientras alguna de las dos siga abierta. Arriba a la derecha ves «Actualizado hace X min». Mercado Libre renueva las métricas de anuncios una vez al día, cerca de las 10 a. m., así que el gasto y las ventas de hoy pueden ir un día atrás.",
         ],
       },
     ],
