@@ -215,6 +215,7 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/optimizacion/rendimiento/actions.ts",
   "app/api/ml/despachos/etiqueta/route.ts",
   "app/api/ml/despachos/etiqueta-convenio/route.ts",
+  "app/api/ml/despachos/etiquetas-convenio/route.ts",
   "app/panel/investigacion/page.tsx",
   "app/panel/investigacion/actions.ts",
   "app/api/extension/nicho/route.ts",

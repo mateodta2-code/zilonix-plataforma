@@ -46,7 +46,7 @@ import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
-import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
+import { ImpresionMasivaForm, type FilaImpresionMasiva } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
 import { TarjetaDespachoCliente } from "./TarjetaDespachoCliente";
 import styles from "./page.module.css";
@@ -264,7 +264,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
           </div>
         )
       ) : pestañaFiltro === "impresion" ? (
-        <ImpresionMasiva empresaId={empresa.id} />
+        <ImpresionMasiva empresaId={empresa.id} usuarioId={usuario.id} />
       ) : (
         <>
           <AutoRefrescoDespachos />
@@ -419,7 +419,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
 // recogida en el lote) abría una pestaña con el JSON crudo del error;
 // ahora pide con fetch y solo abre una pestaña (con un blob: URL
 // propio) si de verdad llegó un PDF.
-async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
+async function ImpresionMasiva({ empresaId, usuarioId }: { empresaId: string; usuarioId: string }) {
   const [resultado, saltadas, yaImpresas, cuentas] = await Promise.all([
     listarDespachosFiltrados(empresaId, {}),
     contarDespachosYaRecogidosSinImprimir(empresaId),
@@ -434,6 +434,26 @@ async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
     producto: itemsPorEnvio.get(d.shipmentIdExterno)?.map((i) => `${i.cantidad} x ${i.titulo}`).join(" · ") || null,
     estado: etiquetaEstadoEnvio(d.status, null),
   });
+  // #879: ventas de otros vendedores que salen de las bodegas de esta empresa
+  // (dueña). Solo pendientes, ready_to_ship y no Full; el POST lo revalida.
+  // Un bloque por vendedora + cuenta ML (el POST no mezcla).
+  const gruposConvenio = new Map<string, { titulo: string; filas: FilaImpresionMasiva[] }>();
+  for (const { despacho, contexto } of await listarDespachosConvenioComoDuenaConContexto(usuarioId, empresaId, { estado: "pendiente" })) {
+    if (!contexto || contexto.status !== "ready_to_ship" || contexto.logisticType === "fulfillment") continue;
+    const clave = `${despacho.empresaVendedoraId}:${contexto.cuentaNickname ?? ""}`;
+    const grupo = gruposConvenio.get(clave) ?? { titulo: `${despacho.vendedoraNombre} · cuenta ${contexto.cuentaNickname ?? "—"}`, filas: [] };
+    grupo.filas.push({
+      id: despacho.id,
+      shipmentIdExterno: "",
+      referencia: despacho.numeroPedido,
+      logisticType: contexto.logisticType,
+      status: contexto.status,
+      actualizadoTs: despacho.creadoTs,
+      producto: despacho.lineas.map((l) => `${l.cantidad} x ${l.titulo ?? l.sku}`).join(" · ") || null,
+      estado: etiquetaEstadoEnvio(contexto.status, null),
+    });
+    gruposConvenio.set(clave, grupo);
+  }
   const pendientesPorCuenta = agruparPorCuenta(resultado.despachos.map(aFila));
   const impresasPorCuenta = agruparPorCuenta(yaImpresas.map(aFila));
 
@@ -462,6 +482,19 @@ async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
             <ImpresionMasivaForm filas={filas} etiquetaTipo={ETIQUETA_TIPO_DESPACHO} />
           </section>
         ))
+      )}
+      {gruposConvenio.size > 0 && (
+        <>
+          <h2 className={styles.tituloGrupo}>Ventas de otros vendedores</h2>
+          {[...gruposConvenio.entries()].map(([clave, g]) => (
+            <section key={clave}>
+              <h3 className={styles.tituloCuenta}>
+                {g.titulo} ({g.filas.length})
+              </h3>
+              <ImpresionMasivaForm convenio filas={g.filas} etiquetaTipo={ETIQUETA_TIPO_DESPACHO} />
+            </section>
+          ))}
+        </>
       )}
       {impresasPorCuenta.length > 0 && (
         <>
