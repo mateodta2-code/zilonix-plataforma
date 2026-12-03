@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.13 — 2026-12-03
+
+Solo lo de Santiago: fotos de Falabella (#878). Sin migraciones.
+
+### fotos-falabella-csp
+
+- **2026-12-02** — Fotos de Falabella: ninguna foto de producto de Falabella se veía (Pedidos y «Publicado vs stock en Falabella» mostraban las iniciales). Causa: la política de seguridad de la página (`img-src` en `next.config.mjs`) y la lista de hosts de foto (`HOSTS_FOTO_CON_SUBDOMINIO`, que usa Pedidos para decidir si muestra la foto) no permitían el dominio de las fotos de Falabella (`sellercenter-static.falabella.com`), así que el navegador las bloqueaba aunque Zilonix ya las tuviera guardadas. Se suma `*.falabella.com` a ambos (un test ya exige que estén sincronizados). Sin migración, sin cambios de datos: las fotos ya guardadas aparecen solas al desplegar.
+
 ## v0.5.12 — 2026-12-02
 
 Solo lo de Santiago: Publicidad se actualiza sola, sin el botón «Actualizar ahora» (#872), y también por detrás al abrir Inicio (#875). En vivo: San Andrés visible en el mapa, «Hoy | Ayer» y la plata vendida en la Constelación (#876). Sin migraciones. En producción el cron de publicidad sigue apagado, así que la actualización automática es lo que mantiene los datos al día.
