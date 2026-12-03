@@ -21,7 +21,7 @@ export type InterruptoresExtension = {
 };
 
 export const INTERRUPTORES_EXTENSION: Readonly<InterruptoresExtension> = {
-  alibaba: false,
+  alibaba: true,
 };
 
 export type ConfigExtension = {

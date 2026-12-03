@@ -2,6 +2,22 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.16 — 2026-12-03
+
+Solo lo de Mateo (extensión e Investigación): la extensión se detecta al navegar por el panel y avisa si Mercado Libre pide verificación (#882), e Investigación con 5 búsquedas, sin el falso «tardó demasiado», con Alibaba y Falabella (#885). Sin migraciones. La extensión sube a 0.3.52 y pide el permiso de `www.falabella.com.co`: hay que publicar el ZIP nuevo y reinstalar la extensión completa.
+
+### fix-extension-deteccion-verificacion
+
+- **Extensión 0.3.51 — Investigación y Optimización detectan la extensión al navegar por el menú y avisan cuando Mercado Libre pide verificación** (Refs #881). El marcador ahora corre en todo `/panel/*` y las páginas hacen ping/pong con reintentos antes de mostrar «Sin extensión». Si la pestaña del escaneo termina en `/gz/account-verification` o en un login, se muestra «Mercado Libre pide verificar tu cuenta…» con un botón que abre o enfoca esa pestaña; el tope de 20 s tiene su propio aviso y un listado realmente vacío sigue diciendo que no trajo publicaciones. Hay que reinstalar la extensión completa (cambian los `matches`).
+
+### feat-investigacion-5-busquedas
+
+- Investigación: se quita el falso «El escaneo tardó demasiado» (los temporizadores de límite ahora se cancelan al llegar resultado, verificación o captcha, y al desmontar). Con 0 publicaciones avisa «no trajo publicaciones».
+- Hasta 5 búsquedas por plataforma aun sin IA: respaldo mecánico ampliado en ML y en las de español; la falla de la IA se registra (`console.error`, sin secretos) y el panel avisa cuántas búsquedas de respaldo se usaron.
+- Alibaba encendido (interruptor remoto). Falabella Colombia nueva (solo listados, sin vendidos).
+- Extensión 0.3.52 (reinstalar completa; permiso nuevo de `www.falabella.com.co`). El ZIP se genera con `npm run extension:zip`; no se publica en la Chrome Web Store.
+- Investigación: las variantes de búsqueda usan la IA que cada empresa conectó en «Conectar IA» (ya no una llave global). Sin IA conectada se usan las búsquedas de respaldo y se avisa «Conecta tu IA para búsquedas más precisas».
+
 ## v0.5.15 — 2026-12-03
 
 - **2026-12-03** — Inicio «En vivo»: ranking **Por categoría** al lado de «Por departamento» (también en la vista Ayer). Cada línea vendida (ML: `pedido_items.valor_linea`; Falabella: cada item con `ItemPrice`, o `PaidPrice` si no viene) se cruza con la categoría propia del SKU (`skus.categoria`) por código normalizado. Monto = lo de las líneas de esa categoría; pedidos = pedidos con al menos una línea de ella. Los pedidos con productos sin categoría (sin SKU, SKU fuera de la maestra o sin categoría asignada) se cuentan aparte, con un aviso. Misma definición de venta (`lib/ventas/ventas-del-dia.ts`) y misma RLS. Guía actualizada. Sin migración.

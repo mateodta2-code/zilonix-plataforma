@@ -1146,6 +1146,35 @@ describe("zilonix:iniciar-competidores — Optimización, competidores fuera del
     expect(aPanel("zilonix:competidores-error")[1].mensaje.payload.razon).toBe("sin_resultados");
   });
 
+  // Issue #881 — verificación y tope de tiempo con avisos propios.
+  it("la pestaña termina en /gz/account-verification: razón «verificacion», la pestaña queda abierta y NO es sin_resultados", async () => {
+    await cargarBackgroundFresco();
+    await pedir({ termino: "tijera", excluirItemId: PROPIA });
+    const lectura = mockActual.llamadas.create[0];
+    await desdePestana(lectura.id, { tipo: "zilonix:verificacion-ml" });
+    const errores = aPanel("zilonix:competidores-error");
+    expect(errores).toHaveLength(1);
+    expect(errores[0].mensaje.payload.razon).toBe("verificacion");
+    expect(mockActual.llamadas.remove).not.toContain(lectura.id);
+    // Pasado el tope no llega un segundo aviso.
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(aPanel("zilonix:competidores-error")).toHaveLength(1);
+  });
+
+  it("una pestaña ajena que cae en verificación se ignora", async () => {
+    await cargarBackgroundFresco();
+    await pedir({ termino: "tijera", excluirItemId: PROPIA });
+    await desdePestana(999, { tipo: "zilonix:verificacion-ml" });
+    expect(aPanel("zilonix:competidores-error")).toHaveLength(0);
+  });
+
+  it("agotar los 20 s sin nada: razón «tiempo_agotado», distinta de sin_resultados y de verificación", async () => {
+    await cargarBackgroundFresco();
+    await pedir({ termino: "tijera", excluirItemId: PROPIA });
+    await vi.advanceTimersByTimeAsync(20_000 + 100);
+    expect(aPanel("zilonix:competidores-error")[0].mensaje.payload.razon).toBe("tiempo_agotado");
+  });
+
   it("descarta links que no son de Mercado Libre y respeta el cooldown contra el doble clic", async () => {
     await cargarBackgroundFresco();
     await pedir({ termino: "tijera", excluirItemId: PROPIA });
@@ -1314,9 +1343,21 @@ describe("background.js — 'Analizar esta página' (tabla Análisis del nicho)"
     });
   });
 
-  it("manifest: host_permissions solo seller.zilonix.com y staging, versión 0.3.50", async () => {
+  it("manifest: host_permissions seller.zilonix.com, staging y www.falabella.com.co (issue #884), versión 0.3.52", async () => {
     const m = (await import("./manifest.json")).default as { host_permissions: string[]; version: string };
-    expect(m.host_permissions).toEqual(["https://seller.zilonix.com/*", "https://web-staging-d979.up.railway.app/*"]);
-    expect(m.version).toBe("0.3.50");
+    expect(m.host_permissions).toEqual(["https://seller.zilonix.com/*", "https://web-staging-d979.up.railway.app/*", "*://www.falabella.com.co/*"]);
+    expect(m.version).toBe("0.3.52");
+  });
+
+  it("issue #884: la extensión acepta 5 términos por escaneo y el peor caso (5 x 15 s) queda bajo el límite del panel (5 x 25 s + 10 s)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./background.js", import.meta.url), "utf8");
+    const num = (nombre: string) => Number(new RegExp(`const ${nombre} = (\\d+)`).exec(src)![1]);
+    expect(num("TOPE_TERMINOS_ESCANEO")).toBe(5);
+    expect(num("TOPE_TERMINOS_PLATAFORMA")).toBe(5);
+    const peorCasoMs = 5 * num("TIMEOUT_POR_VARIANTE_MS");
+    expect(peorCasoMs).toBe(75_000);
+    expect(peorCasoMs).toBeLessThan(5 * 25_000 + 10_000);
+    expect(src).toContain("falabella.com.co/falabella-co/search?Ntt=");
   });
 });

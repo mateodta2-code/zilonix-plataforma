@@ -988,6 +988,10 @@ const PLATAFORMAS = {
     url: (t) => conMarcadorEscaneo(`https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(t.trim())}`),
     previewPorDefecto: true,
   },
+  // Issue #884 — Falabella Colombia, solo lectura del listado (sin captcha conocido).
+  falabella: {
+    url: (t) => conMarcadorEscaneo(`https://www.falabella.com.co/falabella-co/search?Ntt=${encodeURIComponent(t.trim())}`),
+  },
 };
 
 const TOPE_TERMINOS_PLATAFORMA = 5; // término + hasta 4 variantes de IA (ver lib/ml/variantesIA.ts)
@@ -1213,6 +1217,9 @@ function conMarcadorCompetidor(urlCruda) {
 // Una búsqueda activa por pestaña de Optimización — un pedido nuevo
 // desde la misma pestaña reemplaza al anterior. En memoria, mismo
 // límite conocido que el resto de escaneos (#221).
+// Issue #881 — pestaña de Mercado Libre que quedó en verificación, por
+// pestaña de panel, para el botón «Abrir Mercado Libre».
+const verificacionPorPanel = new Map(); // tabIdPanel -> { tabId, url }
 const competidoresActivos = new Map(); // tabIdPanel -> { tabId, fase, termino, excluirItemId, candidatos, indice, resultados, timeoutId, listener }
 
 function limpiarEsperaCompetidor(estado) {
@@ -1224,11 +1231,15 @@ function limpiarEsperaCompetidor(estado) {
   }
 }
 
-function terminarCompetidores(tabIdPanel, mensaje) {
+function terminarCompetidores(tabIdPanel, mensaje, mantenerPestana) {
   const estado = competidoresActivos.get(tabIdPanel);
   if (!estado) return;
   limpiarEsperaCompetidor(estado);
   competidoresActivos.delete(tabIdPanel);
+  // Issue #881 — con verificación pendiente la pestaña queda abierta y
+  // activa para que la persona la resuelva; nunca se cierra ni se vuelve
+  // al panel por su cuenta.
+  if (mantenerPestana) return void chrome.tabs.sendMessage(tabIdPanel, mensaje, () => void chrome.runtime.lastError);
   if (estado.tabId != null) chrome.tabs.remove(estado.tabId, () => void chrome.runtime.lastError);
   chrome.tabs.sendMessage(tabIdPanel, mensaje, () => void chrome.runtime.lastError);
   chrome.tabs.update(tabIdPanel, { active: true }, () => void chrome.runtime.lastError);
@@ -1295,7 +1306,9 @@ function iniciarCompetidores(tabIdPanel, termino, pais, excluirItemId, opciones)
       leerSiguienteCompetidor(tabIdPanel);
       return;
     }
-    estado.timeoutId = setTimeout(() => terminarCompetidores(tabIdPanel, errorCompetidores(estado, "sin_resultados")), TIEMPO_MAX_LISTADO_COMPETIDORES_MS);
+    // Issue #881 — agotar el tiempo NO es "sin resultados": no se sabe
+    // qué pasó, solo que la extensión no alcanzó a leer el listado.
+    estado.timeoutId = setTimeout(() => terminarCompetidores(tabIdPanel, errorCompetidores(estado, "tiempo_agotado")), TIEMPO_MAX_LISTADO_COMPETIDORES_MS);
   });
 }
 
@@ -1427,6 +1440,51 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, sendResponse) => {
     return; // ninguna variante activa esperaba esto (ej. llegó tarde, después del timeout) — nunca rompe nada
   }
 
+  // Issue #881 — content.js (en una pestaña de Mercado Libre) avisa que
+  // terminó en /gz/account-verification o en un login. Solo cuenta si la
+  // pestaña es una que ESTE Service Worker abrió para un escaneo. Nunca se
+  // reintenta en silencio ni se intenta resolver: la pestaña queda abierta
+  // y activa para que la persona verifique y vuelva a buscar.
+  if (mensaje.tipo === "zilonix:verificacion-ml") {
+    const tabIdRemitente = remitente.tab?.id;
+    if (tabIdRemitente == null) return;
+    for (const [tabIdPanel, estado] of escaneosActivos) {
+      if (estado.tabIdActual === tabIdRemitente) {
+        clearTimeout(estado.timeoutId);
+        escaneosActivos.delete(tabIdPanel);
+        verificacionPorPanel.set(tabIdPanel, { tabId: tabIdRemitente, url: urlListadoMl(estado.terminos[estado.indice] || "", estado.pais) });
+        chrome.tabs.sendMessage(tabIdPanel, { tipo: "zilonix:escaneo-verificacion", payload: {} }, () => void chrome.runtime.lastError);
+        chrome.tabs.update(tabIdRemitente, { active: true }, () => void chrome.runtime.lastError);
+        return;
+      }
+    }
+    const tabIdPanelCompetidores = competidoresDePestanaLectura(tabIdRemitente);
+    if (tabIdPanelCompetidores != null) {
+      const estadoComp = competidoresActivos.get(tabIdPanelCompetidores);
+      verificacionPorPanel.set(tabIdPanelCompetidores, { tabId: tabIdRemitente, url: urlListadoMl(estadoComp.termino || "", "CO") });
+      terminarCompetidores(tabIdPanelCompetidores, errorCompetidores(estadoComp, "verificacion"), true);
+      chrome.tabs.update(tabIdRemitente, { active: true }, () => void chrome.runtime.lastError);
+    }
+    return;
+  }
+
+  // Issue #881 — botón «Abrir Mercado Libre»: enfoca la pestaña que ya
+  // abrió la extensión o, si la cerraron, abre la búsqueda. Solo desde el
+  // panel de Seller que pidió el escaneo.
+  if (mensaje.tipo === "zilonix:enfocar-verificacion-ml") {
+    const tabIdPanel = remitente.tab?.id;
+    const pendiente = tabIdPanel != null ? verificacionPorPanel.get(tabIdPanel) : null;
+    if (!pendiente) return;
+    chrome.tabs.update(pendiente.tabId, { active: true }, (tab) => {
+      if (chrome.runtime.lastError || !tab) {
+        chrome.tabs.create({ url: pendiente.url, active: true }, (nueva) => {
+          if (!chrome.runtime.lastError && nueva && nueva.id != null) pendiente.tabId = nueva.id;
+        });
+      }
+    });
+    return;
+  }
+
   if (mensaje.tipo === "zilonix:iniciar-escaneo-plataforma") {
     if (!remitente.tab?.id) return;
     const payload = mensaje.payload || {};
@@ -1466,7 +1524,7 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, sendResponse) => {
     const payload = mensaje.payload || {};
     if (payload.captcha) {
       const estado = competidoresActivos.get(tabIdPanel);
-      terminarCompetidores(tabIdPanel, errorCompetidores(estado, "captcha"));
+      terminarCompetidores(tabIdPanel, errorCompetidores(estado, "verificacion"), true);
       return;
     }
     // Solo mientras se espera ESTA ficha: una segunda respuesta de la

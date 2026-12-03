@@ -115,6 +115,9 @@
     // mandado directo a la pestaña de /panel/optimizacion que lo pidió.
     "zilonix:competidores-resultado": "competidores-leidos",
     "zilonix:competidores-error": "competidores-error",
+    // Issue #881 — Mercado Libre mandó la pestaña del escaneo a
+    // verificación/login (Investigación «Analizar»).
+    "zilonix:escaneo-verificacion": "escaneo-verificacion",
   };
 
   // Issue #44 (anexo 2) — generalizado de "solo zilonix:importar-publicar"
@@ -186,6 +189,8 @@
     // Optimización — clic real en "Buscar 10 competidores"; background.js
     // revalida el remitente, el término y el cooldown.
     "iniciar-competidores": "zilonix:iniciar-competidores",
+    // Issue #881 — botón «Abrir Mercado Libre» del aviso de verificación.
+    "enfocar-verificacion-ml": "zilonix:enfocar-verificacion-ml",
   };
 
   window.addEventListener("message", (evento) => {
@@ -199,6 +204,14 @@
     // abajo. Las demás entradas de TIPOS_HACIA_EXTENSION siguen igual.
     if (datos.tipo === "publicar-listo") {
       pedirImportacionPendiente();
+      return;
+    }
+    // Issue #881 — apretón ping/pong: la página lo pide, con reintentos,
+    // antes de mostrar «Sin extensión» (al navegar en el panel sin
+    // recargar, el atributo puede no estar todavía al montar el componente).
+    if (datos.tipo === "ping-extension") {
+      document.documentElement.setAttribute("data-zilonix-extension", "1");
+      window.postMessage({ fuente: "zilonix-extension", tipo: "pong-extension" }, window.location.origin);
       return;
     }
     const tipo = TIPOS_HACIA_EXTENSION[datos.tipo];
