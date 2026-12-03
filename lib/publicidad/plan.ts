@@ -31,6 +31,28 @@ export function tocaRefrescoAutomatico(ahoraMs: number, ultimaMs: number | null,
   return ultimaMs === null || ahoraMs - ultimaMs >= espera;
 }
 
+// Actualización desde Inicio (2-dic-2026): qué cuentas tocan. Se saltan
+// las ya lanzadas desde este proceso, las sin Product Ads o sin permiso de
+// la app, y las que no cumplen tocaRefrescoAutomatico contando desde el
+// último INTENTO (también si falló), con «en curso» vigente por 30 min.
+export type CuentaParaFondo = {
+  id: string;
+  estadoAcceso: string | null;
+  ultima: { estado: string; iniciadaTs: Date } | null;
+};
+export function cuentasQueTocanEnFondo(cuentas: CuentaParaFondo[], ahora: Date, yaLanzadas: ReadonlySet<string>): string[] {
+  return cuentas
+    .filter((c) => {
+      if (yaLanzadas.has(c.id)) return false;
+      if (c.estadoAcceso === "sin_product_ads" || c.estadoAcceso === "sin_permiso_app") return false;
+      const ultimaMs = c.ultima ? c.ultima.iniciadaTs.getTime() : null;
+      const enCurso =
+        c.ultima?.estado === "en_curso" && ultimaMs !== null && ahora.getTime() - ultimaMs < MINUTOS_EN_CURSO_ABANDONADO * 60_000;
+      return tocaRefrescoAutomatico(ahora.getTime(), ultimaMs, null, enCurso);
+    })
+    .map((c) => c.id);
+}
+
 // «hace 5 min», para el texto junto al título.
 export function textoHace(ahoraMs: number, ms: number): string {
   const minutos = Math.max(0, Math.floor((ahoraMs - ms) / 60_000));
