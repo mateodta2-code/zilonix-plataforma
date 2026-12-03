@@ -25,29 +25,36 @@ async function empresaActivaDe(usuarioId: string) {
   return empresa;
 }
 
-export async function generarQueriesAnalizarAction(termino: string): Promise<string[]> {
+// Issue #884 — `iaDisponible: false` deja que el panel avise con
+// honestidad que las búsquedas son de respaldo (la falla ya se registró
+// en lib/ml/variantesIA.ts con console.error, sin secretos).
+export type ResultadoQueries = { queries: string[]; iaDisponible: boolean };
+
+export async function generarQueriesAnalizarAction(termino: string): Promise<ResultadoQueries> {
   const usuario = await obtenerOCrearUsuarioActual();
   if (!usuario) throw new Error("Sin sesión.");
   const empresa = await empresaActivaDe(usuario.id);
   await requierePermiso(usuario.id, empresa.id, "inventario", "consultar");
 
-  const variantesIA = await generarVariantesIA(termino); // nunca lanza — [] si la IA falla/viene vacía
-  return completarQueriesAnalizar(termino, variantesIA);
+  const { variantes, iaDisponible } = await generarVariantesIA(termino); // nunca lanza
+  return { queries: completarQueriesAnalizar(termino, variantes), iaDisponible };
 }
 
-// Issue #225 (parte B) — mismo espíritu para las 5 plataformas no-ML:
-// Amazon/Alibaba (inglés) y Temu/AliExpress/Shein (español de
-// Colombia) — ver lib/ml/variantesIA.ts (generarVariantesPlataforma,
-// prompts confirmados contra zilonix-os-web). Sin heurística de
-// reglas de respaldo (no hay una equivalente en otro idioma) — si la
-// IA falla, generarVariantesPlataforma ya devuelve [termino] tal cual
-// (mismo respaldo que OS), y dedupQueries solo quita repetidos.
-export async function generarQueriesPlataformaAction(termino: string, plataforma: PlataformaMultiplataforma): Promise<string[]> {
+// Issue #225 (parte B) / #884 — plataformas no-ML. Si la IA falla: en
+// las de español (Temu/AliExpress/Shein/Falabella) respaldo mecánico
+// (mismas reglas que ML); en Amazon/Alibaba (inglés) solo el término
+// original — nunca se inventa una traducción.
+const PLATAFORMAS_EN_INGLES: PlataformaMultiplataforma[] = ["amazon", "alibaba"];
+
+export async function generarQueriesPlataformaAction(termino: string, plataforma: PlataformaMultiplataforma): Promise<ResultadoQueries> {
   const usuario = await obtenerOCrearUsuarioActual();
   if (!usuario) throw new Error("Sin sesión.");
   const empresa = await empresaActivaDe(usuario.id);
   await requierePermiso(usuario.id, empresa.id, "inventario", "consultar");
 
-  const variantes = await generarVariantesPlataforma(termino, plataforma); // nunca lanza — [termino] si la IA falla
-  return dedupQueries(variantes, TOPE_QUERIES_ANALIZAR);
+  const { variantes, iaDisponible } = await generarVariantesPlataforma(termino, plataforma); // nunca lanza
+  if (!iaDisponible && !PLATAFORMAS_EN_INGLES.includes(plataforma)) {
+    return { queries: completarQueriesAnalizar(termino, []), iaDisponible };
+  }
+  return { queries: dedupQueries(variantes, TOPE_QUERIES_ANALIZAR), iaDisponible };
 }

@@ -77,7 +77,7 @@ export default async function InvestigacionPage({ searchParams }: { searchParams
         <FormularioAnalizar termino={termino} tab={tab} />
         <p className={styles.ayuda}>
           Con la extensión de Zilonix instalada: Analizar escanea el listado real de Mercado Libre (tu país elegido) — ya no depende de la API de
-          catálogo. {INTERRUPTORES_EXTENSION.alibaba ? "Amazon, Temu, AliExpress, Shein y Alibaba" : "Amazon, Temu, AliExpress y Shein"} se analizan con su propio botón, en la pestaña Demanda.
+          catálogo. {INTERRUPTORES_EXTENSION.alibaba ? "Amazon, Temu, AliExpress, Shein, Alibaba y Falabella" : "Amazon, Temu, AliExpress, Shein y Falabella"} se analizan con su propio botón, en la pestaña Demanda.
         </p>
       </Tarjeta>
 

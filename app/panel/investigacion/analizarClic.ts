@@ -28,8 +28,8 @@
 const CLAVE = "zilonix:analizar-clic";
 const VENTANA_MS = 30000;
 
-export type PlataformaAnalizar = "ml" | "amazon" | "temu" | "aliexpress" | "shein" | "alibaba";
-const PLATAFORMAS_VALIDAS: readonly PlataformaAnalizar[] = ["ml", "amazon", "temu", "aliexpress", "shein", "alibaba"];
+export type PlataformaAnalizar = "ml" | "amazon" | "temu" | "aliexpress" | "shein" | "alibaba" | "falabella";
+const PLATAFORMAS_VALIDAS: readonly PlataformaAnalizar[] = ["ml", "amazon", "temu", "aliexpress", "shein", "alibaba", "falabella"];
 
 function esPlataformaValida(valor: unknown): valor is PlataformaAnalizar {
   return typeof valor === "string" && (PLATAFORMAS_VALIDAS as readonly string[]).includes(valor);

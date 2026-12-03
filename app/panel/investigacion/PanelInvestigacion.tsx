@@ -32,7 +32,7 @@ import {
   type SesionBusqueda,
 } from "@/lib/ml/listadoCliente";
 import { ETIQUETA_APROXIMADO } from "@/lib/seguimiento/aproximados";
-import { completarQueriesAnalizar, generarVariantesBusqueda } from "@/lib/ml/variantesBusqueda";
+import { completarQueriesAnalizar, TOPE_QUERIES_ANALIZAR } from "@/lib/ml/variantesBusqueda";
 import { ComparacionFoto } from "./ComparacionFoto";
 import { consumirClicAnalizarReciente, marcarClicAnalizar, type PlataformaAnalizar } from "./analizarClic";
 import { generarQueriesAnalizarAction, generarQueriesPlataformaAction } from "./actions";
@@ -75,6 +75,7 @@ function numero(n: number): string {
 // margen siempre depende de cuántas queries se escanean de verdad.
 const AVISO_EXTENSION_SIN_RESPUESTA = "La extensión no respondió. Recarga la pestaña de Mercado Libre o esta página y vuelve a intentar.";
 const AVISO_ESCANEO_TARDO = "El escaneo tardó demasiado y se detuvo. Vuelve a intentar en un momento.";
+const AVISO_SIN_PUBLICACIONES = "El escaneo terminó, pero no trajo publicaciones. Prueba con otro término.";
 // Sin ningún mensaje de la extensión tras este tiempo, se avisa (sin esperar el límite largo del escaneo).
 const ESPERA_RESPUESTA_EXTENSION_MS = 8_000;
 // Si el content script llega tarde, se reintenta este tiempo antes de rendirse.
@@ -84,14 +85,15 @@ function calcularTimeoutEscaneoMs(nTerminos: number): number {
   return nTerminos * 25_000 + 10_000;
 }
 
-const PLATAFORMAS_MULTIPLATAFORMA: { clave: "amazon" | "temu" | "aliexpress" | "shein" | "alibaba"; nombre: string }[] = [
+const PLATAFORMAS_MULTIPLATAFORMA: { clave: "amazon" | "temu" | "aliexpress" | "shein" | "alibaba" | "falabella"; nombre: string }[] = [
   { clave: "amazon", nombre: "Amazon" },
   { clave: "temu", nombre: "Temu" },
   { clave: "aliexpress", nombre: "AliExpress" },
   { clave: "shein", nombre: "Shein" },
   // Alibaba está en pausa: sin botón hasta encender el interruptor.
   { clave: "alibaba", nombre: "Alibaba" },
-].filter((p) => p.clave !== "alibaba" || INTERRUPTORES_EXTENSION.alibaba) as { clave: "amazon" | "temu" | "aliexpress" | "shein" | "alibaba"; nombre: string }[];
+  { clave: "falabella", nombre: "Falabella" },
+].filter((p) => p.clave !== "alibaba" || INTERRUPTORES_EXTENSION.alibaba) as { clave: "amazon" | "temu" | "aliexpress" | "shein" | "alibaba" | "falabella"; nombre: string }[];
 
 const CRITERIOS_ORDEN: { clave: CriterioOrden; etiqueta: string }[] = [
   { clave: "facturacion", etiqueta: "Facturación est." },
@@ -211,6 +213,9 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   // Para mostrar «completa» ~4 s cuando termina un escaneo (ML o secundaria).
   const [escaneoTermino, setEscaneoTermino] = useState(false);
   const [queriesUsadas, setQueriesUsadas] = useState<string[]>([]);
+  // Issue #884 — nota discreta cuando la IA no estuvo disponible.
+  const [notaIaMl, setNotaIaMl] = useState<string | null>(null);
+  const [notasIa, setNotasIa] = useState<Record<string, string | null>>({});
   const [escaneoPlataformaEnCurso, setEscaneoPlataformaEnCurso] = useState<string | null>(null);
   const [captchaPlataforma, setCaptchaPlataforma] = useState<string | null>(null);
   const [avisoBloqueado, setAvisoBloqueado] = useState(false);
@@ -411,6 +416,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   async function escanearMercadoLibre(pais: string, consultasFoto?: string[]) {
     if (limiteMlRef.current) clearTimeout(limiteMlRef.current);
     let queries: string[];
+    let iaOk = true;
     if (consultasFoto?.length) {
       // «Buscar por foto»: las consultas ya vienen de la IA de la empresa
       // (editadas por la persona) — se mezclan con el término y el respaldo
@@ -419,11 +425,15 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
       queries = completarQueriesAnalizar(termino, consultasFoto);
     } else {
       try {
-        queries = await generarQueriesAnalizarAction(termino);
+        const r = await generarQueriesAnalizarAction(termino);
+        queries = r.queries;
+        iaOk = r.iaDisponible;
       } catch {
-        queries = generarVariantesBusqueda(termino);
+        queries = completarQueriesAnalizar(termino, []);
+        iaOk = false;
       }
     }
+    setNotaIaMl(iaOk ? null : `Las variantes con IA no estaban disponibles; se usaron ${queries.length} búsquedas de respaldo.`);
     if (!queries.length) return;
     terminoEscaneoMlRef.current = termino;
     respondioRef.current.ml = false;
@@ -439,10 +449,35 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     }, ESPERA_RESPUESTA_EXTENSION_MS);
     limiteMlRef.current = setTimeout(() => {
       setEscaneoEnCurso(false);
-      // Sin respuesta ya avisó el temporizador corto; con respuesta, el escaneo arrancó y se pasó de tiempo.
-      if (respondioRef.current.ml) ponerAviso("ml", AVISO_ESCANEO_TARDO);
+      // Bug #884: antes el aviso salía cuando SÍ había respondido (el temporizador
+      // quedaba vivo tras un escaneo exitoso). Ahora `respondioRef` = «ya hubo
+      // resultado, verificación o captcha»: solo si NO pasó nada de eso se avisa
+      // (reemplaza al «no respondió», nunca dos avisos a la vez).
+      if (!respondioRef.current.ml) ponerAviso("ml", AVISO_ESCANEO_TARDO);
     }, calcularTimeoutEscaneoMs(queries.length));
   }
+
+  // Issue #884 — un resultado, verificación o captcha cancela los temporizadores.
+  function limpiarTemporizadoresMl() {
+    if (limiteMlRef.current) clearTimeout(limiteMlRef.current);
+    if (avisoRapidoMlRef.current) clearTimeout(avisoRapidoMlRef.current);
+    limiteMlRef.current = null;
+    avisoRapidoMlRef.current = null;
+  }
+  function limpiarTemporizadoresPlataforma() {
+    if (limitePlataformaRef.current) clearTimeout(limitePlataformaRef.current);
+    if (avisoRapidoPlataformaRef.current) clearTimeout(avisoRapidoPlataformaRef.current);
+    limitePlataformaRef.current = null;
+    avisoRapidoPlataformaRef.current = null;
+  }
+  useEffect(
+    () => () => {
+      limpiarTemporizadoresMl();
+      limpiarTemporizadoresPlataforma();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al desmontar
+    []
+  );
 
   // Refs #227 — `terminoBloque` (default: el término vivo, para el
   // caso normal de "Enviar a Zilonix" manual y cualquier otro llamado
@@ -501,7 +536,10 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
         const productos = payload.productos.map((p) => construirProductoListado(payload.plataforma, p));
         if (payload.origen === "escaneo-analizar") {
           respondioRef.current.ml = true;
-          ponerAviso("ml", null);
+          limpiarTemporizadoresMl();
+          setEscaneoEnCurso(false);
+          // 0 productos: el aviso correcto es «no trajo publicaciones», nunca «tardó demasiado».
+          ponerAviso("ml", productos.length ? null : AVISO_SIN_PUBLICACIONES);
         }
         if (!productos.length) return;
         if (payload.origen === "escaneo-analizar") {
@@ -522,8 +560,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
       // reintenta en silencio.
       if (datos.tipo === "escaneo-verificacion") {
         respondioRef.current.ml = true;
-        if (limiteMlRef.current) clearTimeout(limiteMlRef.current);
-        if (avisoRapidoMlRef.current) clearTimeout(avisoRapidoMlRef.current);
+        limpiarTemporizadoresMl();
         setEscaneoEnCurso(false);
         setVerificacionMl(true);
         ponerAviso("ml", TEXTO_VERIFICACION_ML);
@@ -534,19 +571,27 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
         const payload = datos.payload as { plataforma?: string } | null;
         if (payload?.plataforma) {
           setCaptchaPlataforma(payload.plataforma);
-          respondioRef.current[payload.plataforma] = true;
-          ponerAviso(payload.plataforma, null);
+          const clave = payload.plataforma;
+          respondioRef.current[clave] = true;
+          ponerAviso(clave, null);
+          // Captcha: la persona tiene 120 s para resolverlo — se extiende el
+          // límite en vez de avisar; si vence, el chip de captcha ya explica.
+          limpiarTemporizadoresPlataforma();
+          limitePlataformaRef.current = setTimeout(() => {
+            setEscaneoPlataformaEnCurso((actual) => (actual === clave ? null : actual));
+          }, 120_000 + 10_000);
         }
         return;
       }
 
       if (datos.tipo === "escaneo-plataforma-importado") {
+        limpiarTemporizadoresPlataforma();
         setEscaneoPlataformaEnCurso(null);
         setCaptchaPlataforma(null);
         if (!esMensajeListadoValido(datos.payload)) return;
         const payload = datos.payload;
         respondioRef.current[payload.plataforma] = true;
-        ponerAviso(payload.plataforma, null);
+        ponerAviso(payload.plataforma, payload.productos.length ? null : AVISO_SIN_PUBLICACIONES);
         const config = PLATAFORMAS_MULTIPLATAFORMA.find((p) => p.clave === payload.plataforma);
         const nombrePlataforma = config?.nombre ?? payload.plataforma;
         const productos = payload.productos.map((p) => construirProductoListado(nombrePlataforma, p));
@@ -580,7 +625,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
 
   // Issue #227 (parte B, adaptado) — un clic por plataforma autoriza
   // el escaneo (hasta 5 queries de IA) en Amazon/Temu/AliExpress/Shein/Alibaba.
-  async function analizarEnPlataforma(clave: "amazon" | "temu" | "aliexpress" | "shein" | "alibaba") {
+  async function analizarEnPlataforma(clave: "amazon" | "temu" | "aliexpress" | "shein" | "alibaba" | "falabella") {
     if (limitePlataformaRef.current) clearTimeout(limitePlataformaRef.current);
     setEscaneoPlataformaEnCurso(clave);
     setCaptchaPlataforma(null);
@@ -589,7 +634,9 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     ponerAviso("extension", null);
     let queries: string[];
     try {
-      queries = await generarQueriesPlataformaAction(termino, clave);
+      const r = await generarQueriesPlataformaAction(termino, clave);
+      queries = r.queries;
+      setNotasIa((n) => ({ ...n, [clave]: r.iaDisponible ? null : `Las variantes con IA no estaban disponibles; se usaron ${queries.length} búsquedas de respaldo.` }));
     } catch {
       queries = [termino];
     }
@@ -606,7 +653,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     }, ESPERA_RESPUESTA_EXTENSION_MS);
     limitePlataformaRef.current = setTimeout(() => {
       setEscaneoPlataformaEnCurso((actual) => (actual === clave ? null : actual));
-      if (respondioRef.current[clave]) ponerAviso(clave, AVISO_ESCANEO_TARDO);
+      if (!respondioRef.current[clave]) ponerAviso(clave, AVISO_ESCANEO_TARDO);
     }, calcularTimeoutEscaneoMs(queries.length) + 120_000);
   }
 
@@ -881,7 +928,10 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
 
       {queriesUsadas.length > 1 ? (
         <div className={styles.insignia}>
-          <span className={styles.notaInsignia}>Búsquedas usadas en el último escaneo de ML:</span>
+          <span className={styles.notaInsignia}>
+            Búsquedas usadas en el último escaneo de ML
+            {queriesUsadas.length < TOPE_QUERIES_ANALIZAR ? ` (${TOPE_QUERIES_ANALIZAR} solicitadas, ${queriesUsadas.length} disponibles)` : ""}:
+          </span>
           {queriesUsadas.map((q, i) => (
             <Chip key={`${q}-${i}`} estado={i === 0 ? "exito" : "neutro"}>
               {q}
@@ -889,6 +939,15 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
           ))}
         </div>
       ) : null}
+
+      {notaIaMl ? <p className={styles.notaInsignia}>Mercado Libre: {notaIaMl}</p> : null}
+      {Object.entries(notasIa).map(([clave, nota]) =>
+        nota ? (
+          <p key={clave} className={styles.notaInsignia}>
+            {PLATAFORMAS_MULTIPLATAFORMA.find((p) => p.clave === clave)?.nombre ?? clave}: {nota}
+          </p>
+        ) : null
+      )}
 
       {conExtension && plataformasPendientes.length > 0 ? (
         <div className={styles.insignia}>

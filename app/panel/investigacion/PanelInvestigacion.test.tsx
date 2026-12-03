@@ -27,8 +27,8 @@ function aparece(texto: string | RegExp): boolean {
 // dispara un escaneo real (ver dispatchListadoImportado abajo) —
 // mockeado solo para poder importar PanelInvestigacion.tsx en vitest.
 vi.mock("./actions", () => ({
-  generarQueriesAnalizarAction: async (termino: string) => [termino],
-  generarQueriesPlataformaAction: async () => [],
+  generarQueriesAnalizarAction: async (termino: string) => ({ queries: [termino], iaDisponible: true }),
+  generarQueriesPlataformaAction: async (termino: string) => ({ queries: [termino], iaDisponible: true }),
 }));
 
 afterEach(() => {
@@ -154,5 +154,106 @@ describe("PanelInvestigacion — aviso cuando la extensión no responde", () => 
     dispatchListadoImportado("Mercado Libre Colombia", [productoWire("Zapato A")]);
     await avanzar(10);
     expect(aparece(TEXTO_AVISO)).toBe(false);
+  });
+});
+
+// Issue #884 — el aviso «tardó demasiado» salía SIEMPRE tras un escaneo
+// exitoso porque el temporizador de límite nunca se cancelaba.
+describe("PanelInvestigacion — temporizadores de escaneo (Refs #884)", () => {
+  const TARDO = /tardó demasiado/i;
+
+  function mensaje(tipo: string, payload: unknown) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { fuente: "zilonix-extension", tipo, payload }, origin: window.location.origin, source: window })
+      );
+    });
+  }
+
+  async function iniciar(plataforma: "ml" | "temu") {
+    document.documentElement.setAttribute("data-zilonix-extension", "1");
+    marcarClicAnalizar("CO", plataforma);
+    render(<PanelInvestigacion termino="relojes casio" tab="demanda" />);
+    // Deja correr la promesa del Server Action mockeado.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  }
+
+  it("ML: si el resultado llega, pasado el límite NO aparece «tardó demasiado»", async () => {
+    vi.useFakeTimers();
+    await iniciar("ml");
+    mensaje("listado-importado", { plataforma: "Mercado Libre Colombia", productos: [productoWire("Casio A")], origen: "escaneo-analizar" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(screen.queryByText(TARDO)).toBeNull();
+  });
+
+  it("ML: sin resultado, al vencer el límite SÍ aparece (y solo ese aviso)", async () => {
+    vi.useFakeTimers();
+    await iniciar("ml");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(screen.queryAllByText(TARDO).length).toBe(1);
+    expect(screen.queryByText(/no respondió/i)).toBeNull();
+  });
+
+  it("ML: con 0 productos avisa «no trajo publicaciones», nunca «tardó demasiado»", async () => {
+    vi.useFakeTimers();
+    await iniciar("ml");
+    mensaje("listado-importado", { plataforma: "Mercado Libre Colombia", productos: [], origen: "escaneo-analizar" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(screen.queryByText(TARDO)).toBeNull();
+    expect(screen.queryAllByText(/no trajo publicaciones/i).length).toBe(1);
+  });
+});
+
+describe("PanelInvestigacion — plataforma no-ML y captcha (Refs #884)", () => {
+  function mensaje(tipo: string, payload: unknown) {
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { data: { fuente: "zilonix-extension", tipo, payload }, origin: window.location.origin, source: window }));
+    });
+  }
+  async function iniciarTemu() {
+    document.documentElement.setAttribute("data-zilonix-extension", "1");
+    marcarClicAnalizar("CO", "temu");
+    render(<PanelInvestigacion termino="relojes casio" tab="demanda" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  }
+
+  it("plataforma: resultado llega -> nunca «tardó demasiado»", async () => {
+    vi.useFakeTimers();
+    await iniciarTemu();
+    mensaje("escaneo-plataforma-importado", { plataforma: "temu", productos: [productoWire("Temu A")] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600_000);
+    });
+    expect(screen.queryByText(/tardó demasiado/i)).toBeNull();
+  });
+
+  it("plataforma: sin resultado, vence el límite y SÍ avisa", async () => {
+    vi.useFakeTimers();
+    await iniciarTemu();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600_000);
+    });
+    expect(screen.queryAllByText(/tardó demasiado/i).length).toBe(1);
+  });
+
+  it("captcha: se extiende el límite, no aparece «tardó demasiado» ni «no respondió»", async () => {
+    vi.useFakeTimers();
+    await iniciarTemu();
+    mensaje("escaneo-plataforma-captcha", { plataforma: "temu" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200_000);
+    });
+    expect(screen.queryByText(/tardó demasiado/i)).toBeNull();
+    expect(screen.queryByText(/no respondió/i)).toBeNull();
   });
 });

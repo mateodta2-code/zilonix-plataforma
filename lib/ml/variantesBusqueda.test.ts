@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completarQueriesAnalizar, generarVariantesBusqueda, TOPE_QUERIES_ANALIZAR } from "./variantesBusqueda";
+import { completarQueriesAnalizar, generarVariantesBusqueda, generarVariantesRespaldoExtra, TOPE_QUERIES_ANALIZAR } from "./variantesBusqueda";
 
 describe("generarVariantesBusqueda — issue #221 (heurística, nunca IA)", () => {
   it("texto vacío -> []", () => {
@@ -61,8 +61,15 @@ describe("completarQueriesAnalizar — issue #225 (5 búsquedas: término + 4 va
     expect(queries.length).toBeLessThanOrEqual(TOPE_QUERIES_ANALIZAR);
     // Todo lo que no es el término original tiene que venir de la
     // heurística de reglas (generarVariantesBusqueda) — nunca inventado.
-    const esperadas = new Set(generarVariantesBusqueda("reloj digital", TOPE_QUERIES_ANALIZAR).map((v) => v.toLowerCase()));
+    const esperadas = new Set([...generarVariantesBusqueda("reloj digital", TOPE_QUERIES_ANALIZAR), ...generarVariantesRespaldoExtra("reloj digital")].map((v) => v.toLowerCase()));
     for (const q of queries) expect(esperadas.has(q.toLowerCase())).toBe(true);
+  });
+
+  it("issue #884: con IA vacía y un término de 2 palabras llega a 5 búsquedas distintas", () => {
+    const queries = completarQueriesAnalizar("relojes casio", []);
+    expect(queries).toHaveLength(TOPE_QUERIES_ANALIZAR);
+    expect(new Set(queries.map((q) => q.toLowerCase())).size).toBe(5);
+    expect(queries.slice(0, 3)).toEqual(["relojes casio", "casio relojes", "relojes casios"]);
   });
 
   it("IA trae variantes con tilde/mayúsculas/espacios de más que YA están cubiertas por el término -> dedup, nunca repite, completa lo que falte con el respaldo de reglas", () => {
