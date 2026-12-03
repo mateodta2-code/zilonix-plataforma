@@ -31,6 +31,7 @@ import { costosSku, pedidoItems, pedidos, pedidosFinanzas, ventasCorrecciones } 
 import { registrarAuditoria } from "@/lib/auditoria";
 import { normalizarSkuCodigo } from "@/lib/costos-sku";
 import { requierePermiso } from "@/lib/permisos";
+import { codigosComboDeBase } from "@/lib/sku/combo";
 import { codigosParaMaestra, resolverCostoSku, type MaestraSku } from "./combo-sku";
 import { congelarSiCorresponde } from "./guardar-venta";
 import { aCentavos, desdeCentavos } from "./utilidad-venta";
@@ -80,7 +81,9 @@ export function trozos<T>(lista: readonly T[], tamano = TROZO_IN): T[][] {
   return resultado;
 }
 
-// Cada SKU y sus combos X2/X3, que pueden tomar el costo de él.
+// Cada SKU y sus combos BASEX2 … BASEX99 (codigosComboDeBase), que pueden
+// tomar el costo de él. Antes solo X2/X3: FULBEN5952X25 no entraba al
+// aplicar el costo de FULBEN5952 (3-dic-2026).
 function codigosAfectados(skus: string[]): string[] {
   const codigos = new Set<string>();
   for (const sku of skus) {
@@ -88,8 +91,7 @@ function codigosAfectados(skus: string[]): string[] {
     if (!limpio) continue;
     const normal = normalizarSkuCodigo(limpio);
     codigos.add(normal);
-    codigos.add(`${normal}X2`);
-    codigos.add(`${normal}X3`);
+    for (const combo of codigosComboDeBase(normal)) codigos.add(combo);
   }
   return [...codigos];
 }

@@ -315,3 +315,59 @@ export function ventaCoincideBusqueda(
     (l) => (l.sku !== null && sinTildes(l.sku).toLowerCase().includes(busqueda)) || (l.titulo !== null && sinTildes(l.titulo).toLowerCase().includes(busqueda))
   );
 }
+
+// Recuadro «ventas sin costo» de Finanzas → Ventas (Sharel, 3-dic-2026):
+// todo el costo sale de la maestra (costos_sku) y una venta que sale
+// «FALTA COSTO» no puede quedar escondida en el acordeón. Se arma desde
+// el detalle ya filtrado (rango, cuenta, buscador, filtro de costo): sin
+// consulta nueva. Una fila por venta; el motor deja costo null en TODAS
+// las líneas de una venta sin costo completo, así que se listan todos
+// sus SKU (no se puede saber desde acá cuál de ellos falta).
+export type VentaSinCostoAlerta = {
+  pedidoId: string;
+  pedidoIdExterno: string;
+  cuenta: string;
+  // AAAA-MM-DD de Bogotá.
+  dia: string;
+  recaudo: string;
+  // Sin repetidos, en el orden de las líneas; null = línea sin SKU.
+  skus: (string | null)[];
+};
+
+export type AlertaVentasSinCosto = {
+  ventas: number;
+  recaudo: string;
+  filas: VentaSinCostoAlerta[];
+};
+
+export function armarAlertaVentasSinCosto(detalle: DetalleVentas, pedidoIdExterno: Record<string, string>): AlertaVentasSinCosto | null {
+  const porPedido = new Map<string, VentaSinCostoAlerta & { centavos: bigint }>();
+  let total = BigInt(0);
+  for (const dia of detalle.dias) {
+    for (const cuenta of dia.cuentas) {
+      for (const p of cuenta.productos) {
+        if (p.costo_producto !== null) continue;
+        const centavos = aCentavos(p.recaudo_sin_costo);
+        total += centavos;
+        let fila = porPedido.get(p.pedido_id);
+        if (!fila) {
+          fila = {
+            pedidoId: p.pedido_id,
+            pedidoIdExterno: pedidoIdExterno[p.pedido_id] ?? "",
+            cuenta: cuenta.nickname,
+            dia: dia.dia,
+            recaudo: "0.00",
+            skus: [],
+            centavos: BigInt(0),
+          };
+          porPedido.set(p.pedido_id, fila);
+        }
+        fila.centavos += centavos;
+        if (!fila.skus.includes(p.sku_codigo)) fila.skus.push(p.sku_codigo);
+      }
+    }
+  }
+  if (porPedido.size === 0) return null;
+  const filas = [...porPedido.values()].map(({ centavos, ...f }) => ({ ...f, recaudo: desdeCentavos(centavos) }));
+  return { ventas: filas.length, recaudo: desdeCentavos(total), filas };
+}

@@ -172,6 +172,17 @@ describe("eliminarCostoSku", () => {
     expect(await leerCostoSku(empresaAId, "BASE")).not.toBeNull();
   });
 
+  // 3-dic-2026: X10 … X99 también se costean con la base (FULBEN5952X25).
+  it("bloquea si hay ventas de un combo X25 de esta base", async () => {
+    const { empresaAId, usuarioAId } = await empresaConSku("FULBEN5952");
+    await ventaConSku(empresaAId, "FULBEN5952X25");
+
+    await expect(
+      eliminarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "FULBEN5952", codigoConfirmacion: "FULBEN5952" })
+    ).rejects.toThrow("No se puede eliminar: es la base del combo FULBEN5952X25. Las ventas ya registradas no cambian.");
+    expect(await leerCostoSku(empresaAId, "FULBEN5952")).not.toBeNull();
+  });
+
   it("bloquea por el alias de Falabella: ventas o publicación con el alias", async () => {
     const { empresaAId, usuarioAId } = await empresaConSku("FUL-9", { costo: "1000", skuFalabella: "fulkit9" });
     await guardarCostoSku({ empresaId: empresaAId, usuarioId: usuarioAId, skuCodigo: "FUL-10", datos: { costo: "1000", skuFalabella: "FULKIT10" } });

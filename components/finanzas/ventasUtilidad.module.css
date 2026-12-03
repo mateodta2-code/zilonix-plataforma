@@ -810,3 +810,41 @@
 .tablaCompacta .enlacePedido:focus-visible {
   text-decoration: underline;
 }
+
+/* Recuadro «ventas sin costo» arriba de los KPI (AlertaVentasSinCosto,
+   Sharel 3-dic-2026). Misma superficie oscura de /panel que el bloque de
+   filtros y los paneles de recálculo (--tarjeta-fondo-capa + borde
+   --degradado-plata-borde); el tono de aviso es el ámbar que ya existe
+   (--kpi-advertencia-*, pensado para zona oscura), no el rojo de
+   .avisoError: falta un dato, no es un error. El ámbar va solo en la
+   franja, el fondo de la lista y el borde del chip; el texto sigue con
+   --texto de la zona, así se lee igual en tema claro y oscuro. */
+.alertaSinCosto {
+  composes: recalculo;
+  box-shadow: inset 3px 0 0 var(--kpi-advertencia-texto);
+}
+
+.alertaSinCostoResumen {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.alertaSinCostoLista {
+  margin: 8px 0 0;
+  padding: 8px 10px 8px 26px;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+  border-radius: var(--radio-boton);
+  background: var(--kpi-advertencia-suave);
+}
+
+.alertaSinCostoChip {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  border: 1px solid var(--kpi-advertencia-texto);
+  background: var(--kpi-advertencia-suave);
+}

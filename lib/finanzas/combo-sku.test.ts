@@ -101,6 +101,42 @@ describe("resolverCostoSku: combos por partes", () => {
     expect(resolverCostoSku("BASEX9", new Map([["BASE", fila("5000.00")]]))).toMatchObject({ costoUnitario: "45000.00", origen: "combo_base" });
   });
 
+  // Sharel, 3-dic-2026: X10 a X99. Caso real: orden #2000019937416708,
+  // cuenta ANTONICO, FULBEN5952X25 salía «FALTA COSTO».
+  it("X10, X25 y X99 de una sola base: costo × N, empaque y envío una vez", () => {
+    const base = fila("1234.56", { empaque: "600.00", envioAgencia: "4000.00" });
+    const m = new Map([["FULBEN5952", base]]);
+    expect(resolverCostoSku("FULBEN5952X25", m)).toEqual({
+      costoUnitario: "30864.00",
+      origen: "combo_base",
+      filaCargos: { costo: "30864.00", empaque: "600.00", empaqueProveedor: null, envioAgencia: "4000.00" },
+    });
+    expect(resolverCostoSku("FULBEN5952X10", m)).toMatchObject({ costoUnitario: "12345.60", origen: "combo_base" });
+    expect(resolverCostoSku("FULBEN5952X99", m)).toMatchObject({ costoUnitario: "122221.44", origen: "combo_base" });
+  });
+
+  it("X25 sin base o base sin costo: sin costo; la fila exacta con costo gana", () => {
+    expect(resolverCostoSku("FULBEN5952X25", new Map())).toMatchObject({ costoUnitario: null, origen: null });
+    expect(resolverCostoSku("FULBEN5952X25", new Map([["FULBEN5952", fila(null)]]))).toMatchObject({ costoUnitario: null, origen: null });
+    const exacta = fila("99.00");
+    expect(resolverCostoSku("FULBEN5952X25", new Map([["FULBEN5952X25", exacta], ["FULBEN5952", fila("1.00")]]))).toEqual({
+      costoUnitario: "99.00",
+      origen: "exacto",
+      filaCargos: exacta,
+    });
+  });
+
+  it("no son combo: X1, X01, X100, AGUJA2 y X25 sola", () => {
+    const m = new Map([["BASE", fila("1000.00")], ["AGUJA", fila("1000.00")], ["", fila("1000.00")]]);
+    for (const sku of ["BASEX1", "BASEX01", "BASEX100", "AGUJA2", "X25"]) {
+      expect(resolverCostoSku(sku, m), sku).toMatchObject({ costoUnitario: null, origen: null });
+    }
+  });
+
+  it("FOOX25-BARX2: 25 × FOO + 2 × BAR", () => {
+    expect(resolverCostoSku("FOOX25-BARX2", new Map([["FOO", fila("100.00")], ["BAR", fila("1000.00")]]))).toMatchObject({ costoUnitario: "4500.00" });
+  });
+
   it("si falta alguna base o no tiene costo, sin costo", () => {
     expect(resolverCostoSku("AX2-NOX2", new Map([["A", A]]))).toMatchObject({ costoUnitario: null, origen: null });
     expect(resolverCostoSku("AX2-BX2", new Map([["A", A], ["B", fila(null)]]))).toMatchObject({ costoUnitario: null, origen: null });

@@ -12,7 +12,7 @@
 //   la base.
 // - No son combo: X1 ni SKU sin la X (AGUJA2).
 //
-// Combos de varias partes y X4-X9 (Refs #128, decisión de Sharel,
+// Combos de varias partes y X4-X99 (Refs #128, decisión de Sharel,
 // 3-dic-2026), solo si lo anterior no dio costo: se parte con el parser
 // común (parsearComboMulti, lib/sku/combo.ts) y costo = suma de
 // costo_i × cantidad_i (FULANT5514X3-FULCHAS512X3 = 3 × A + 3 × B).
@@ -130,4 +130,12 @@ export function codigosParaMaestra(skus: string[]): string[] {
     for (const p of parsearComboMulti(sku) ?? []) codigos.add(p.codigoBase);
   }
   return [...codigos];
+}
+
+// De los SKU dados, los que la maestra ya puede costear con la misma regla
+// del congelado. Lo usa el recuadro «ventas sin costo» de Finanzas →
+// Ventas (lib/finanzas/ventas-sin-costo.ts) para mandar a «Aplicar costos
+// de la maestra» cuando la venta guardó la foto antes de que hubiera costo.
+export function skusConCostoEnMaestra(skus: readonly string[], maestra: ReadonlyMap<string, MaestraSku>): Set<string> {
+  return new Set(skus.filter((sku) => resolverCostoSku(sku, maestra).costoUnitario !== null));
 }

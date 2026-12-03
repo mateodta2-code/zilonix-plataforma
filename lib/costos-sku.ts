@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, pedidoItems, pedidosFalabella, publicaciones, publicacionesFalabella, skus, terceros } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { parsearComboSku } from "@/lib/finanzas/combo-sku";
+import { codigosComboDeBase, parsearComboMulti } from "@/lib/sku/combo";
 import { esCero, validarMonto } from "@/lib/finanzas/montos";
 import { TerceroNoEncontradoError } from "@/lib/terceros";
 // Extraída a un módulo propio (rama feat-promociones-aprobacion) para
@@ -272,7 +272,7 @@ export type UsosCostoSku = {
   catalogoInventario: boolean;
   publicacionFalabella: boolean;
   ventasFalabella: boolean;
-  // Combos (BASEX2/BASEX3) que se costean con esta fila: tienen su
+  // Combos (BASEX2 … BASEX99) que se costean con esta fila: tienen su
   // propia fila en la maestra o ventas registradas.
   basesDeCombo: string[];
 };
@@ -315,8 +315,15 @@ async function ventasFalabellaCon(tx: Tx, empresaId: string, codigos: string[]):
 // empresa_id explícito además de RLS.
 export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string, alias: string | null): Promise<UsosCostoSku> {
   const propios = alias ? [sku, alias] : [sku];
-  // Mismo parser que el costeo: solo BASEX2/BASEX3 apuntan a esta base.
-  const combos = [`${sku}X2`, `${sku}X3`].filter((c) => parsearComboSku(c)?.base === sku);
+  // Mismo parser que el costeo (parsearComboMulti): BASEX2 … BASEX99 de
+  // una sola parte apuntan a esta base (3-dic-2026: antes solo X2/X3, y
+  // borrar FULBEN5952 no avisaba de las ventas FULBEN5952X25). Van como
+  // parámetros, nunca como patrón SQL. Los combos de varias partes
+  // (A-BASEX2) no entran acá: harían falta búsquedas por texto parcial.
+  const combos = codigosComboDeBase(sku).filter((c) => {
+    const partes = parsearComboMulti(c);
+    return partes?.length === 1 && partes[0].codigoBase === sku;
+  });
 
   // pedido_items.sku_codigo ya viene normalizado (CHECK
   // pedido_items_sku_normalizado): comparación directa, usa el índice.
@@ -332,7 +339,7 @@ export async function evaluarUsosCostoSku(tx: Tx, empresaId: string, sku: string
     .limit(1);
   // Issue #128 — el SKU que la publicación tiene en ML (padre o variación),
   // ya normalizado por CHECK. Incluye los combos: BASE protege a una
-  // publicación BASEX2/BASEX3 que se vincula y costea por esta fila.
+  // publicación BASEX2 … BASEX99 que se vincula y costea por esta fila.
   const codigosEnMl = [sku, ...combos];
   const enPublicacionesMl = (await tx.execute(sql`
     select ${publicaciones.skuMl} as sku from ${publicaciones}
