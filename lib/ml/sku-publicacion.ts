@@ -18,6 +18,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasMl, publicaciones, publicacionesVariaciones } from "@/db/schema";
 import {
+  cuerpoItemUsableMl,
   LimiteMercadoLibreError,
   leerItemsBulkMl,
   MlNoAutorizadoError,
@@ -70,7 +71,18 @@ function registrarFalloItem(status: number | string, codigoMl: string | null): v
   console.warn(`[sku-ml] lectura de ítem falló — ${status}${codigoMl ? ` ${codigoMl.slice(0, 60)}` : ""}`);
 }
 
-export type VariacionSkuMl = { variationIdExterno: string; sku: string | null };
+// Issue #828 — fila de /items/bulk que no se pudo leer: status (o
+// «sin_status») y los nombres de campo, ya filtrados y ordenados por
+// filaItemsBulkMl. Sin valores, cuerpo, token ni ids. Una vez por forma
+// distinta en cada corrida, para no repetir 254 líneas iguales.
+function registrarFilaNoEntendida(status: number | null, claves: string[], yaLogueadas: Set<string>): void {
+  const firma = `${status ?? "sin_status"}|${claves.join(",")}`;
+  if (yaLogueadas.has(firma)) return;
+  yaLogueadas.add(firma);
+  console.warn(`[sku-ml] fila de /items/bulk no entendida — ${status ?? "sin_status"} claves=${claves.join(",") || "(ninguna)"}`);
+}
+
+export type VariacionSkuMl ={ variationIdExterno: string; sku: string | null };
 
 export type ItemSkuMl = {
   id: string;
@@ -196,6 +208,7 @@ export async function leerSkusPublicacionesMl(token: string, ids: string[], opci
   const validos = [...new Set(ids.filter((id) => PATRON_ID_PRODUCTO_O_ITEM.test(id)))];
   const items = new Map<string, ItemSkuMl>();
   const errores = new Map<string, CodigoErrorSkuMl>();
+  const firmasLogueadas = new Set<string>();
 
   for (let i = 0; i < validos.length; i += TAMANO_LOTE_ITEMS_SKU) {
     const lote = validos.slice(i, i + TAMANO_LOTE_ITEMS_SKU);
@@ -230,16 +243,27 @@ export async function leerSkusPublicacionesMl(token: string, ids: string[], opci
     }
     const vistos = new Set<string>();
     for (const fila of resp.data) {
-      if (fila.status !== 200) {
-        // Fila con error propio (p. ej. status_code 404): código por causa.
-        if (fila.id && lote.includes(fila.id) && !vistos.has(fila.id)) {
-          registrarFalloItem(fila.status ?? "sin_status", null);
-          errores.set(fila.id, codigoPorStatus(fila.status));
+      // Issue #828 — sin status numérico pero con un ítem legible del lote
+      // se toma como 200 (filaItemsBulkMl ya puso en body el ítem crudo de
+      // la raíz, si vino así).
+      // Un body con solo id (sin campos de ítem) no cuenta aunque el sobre
+      // diga 200: va al respaldo GET /items/{id} de abajo, nunca se guarda
+      // como leído con SKU vacío.
+      const item = (fila.status === 200 || fila.status === null) && cuerpoItemUsableMl(fila.body) ? itemSkuDesdeCuerpoMl(fila.body) : null;
+      if (!item || !lote.includes(item.id)) {
+        if (fila.status !== null && fila.status !== 200) {
+          // Fila con error propio (p. ej. status_code 404): código por causa.
+          if (fila.id && lote.includes(fila.id) && !vistos.has(fila.id)) {
+            registrarFalloItem(fila.status, null);
+            errores.set(fila.id, codigoPorStatus(fila.status));
+          }
+        } else {
+          // Fila que no se entiende: queda sin ver y va al respaldo uno a
+          // uno de abajo. Solo status y nombres de campo, nunca valores.
+          registrarFilaNoEntendida(fila.status, fila.claves, firmasLogueadas);
         }
         continue;
       }
-      const item = itemSkuDesdeCuerpoMl(fila.body);
-      if (!item || !lote.includes(item.id)) continue;
       errores.delete(item.id);
       vistos.add(item.id);
       if (!conIncludeAll && item.variaciones.some((v) => v.sku === null)) {
@@ -250,7 +274,15 @@ export async function leerSkusPublicacionesMl(token: string, ids: string[], opci
       }
       items.set(item.id, item);
     }
-    for (const id of lote) if (!vistos.has(id) && !errores.has(id)) errores.set(id, "mp_http");
+    // Issue #828 — antes, un ítem del lote 2xx sin cuerpo legible quedaba
+    // directo en mp_http (254 de 254 en JCR). Ahora se pide solo por
+    // GET /items/{id}; mp_http únicamente si ese respaldo también falla.
+    for (const id of lote) {
+      if (vistos.has(id) || errores.has(id)) continue;
+      const r = await leerItem(id, token, esperar);
+      if ("item" in r && r.item.id === id) items.set(id, r.item);
+      else errores.set(id, "error" in r ? r.error : "mp_http");
+    }
   }
   return { items, errores };
 }
