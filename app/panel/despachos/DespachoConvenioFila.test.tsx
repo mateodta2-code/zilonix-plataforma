@@ -2,9 +2,9 @@
 //
 // Refs #830 — la tarjeta de «Ventas de otros vendedores» muestra el precio
 // de venta en los dos modos (bodega y proveedor: el despacho llega con
-// precio en ambos) y nunca ofrece la guía de Mercado Libre a la dueña.
+// precio en ambos) y ofrece la guía de Mercado Libre solo si el envío está listo (#879).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DespachoConvenioFila, type DespachoConvenioVista } from "./DespachoConvenioFila";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -31,11 +31,28 @@ function vista(sku: string): DespachoConvenioVista {
 }
 
 describe("DespachoConvenioFila", () => {
-  it.each(["bodega", "proveedor"])("modo %s: muestra «Vendido a» y solo guía manual", (modo) => {
+  it.each(["bodega", "proveedor"])("modo %s: muestra «Vendido a»; sin envío listo no hay «Ver guía»", (modo) => {
     render(<DespachoConvenioFila d={vista(`REF-${modo}`)} puedeModificar />);
     expect(screen.getByText(/Vendido a: .*50\.000/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Ver guía/i })).toBeNull();
     expect(screen.getByRole("button", { name: "Marcar despachado" })).toBeTruthy();
     expect(screen.getByLabelText("Guía o referencia")).toBeTruthy();
+  });
+
+  it("envío listo: salen «Ver guía» PDF y sticker junto a la guía manual", () => {
+    render(<DespachoConvenioFila d={vista("REF-x")} puedeModificar puedeImprimirGuia />);
+    expect(screen.getByRole("button", { name: "Ver guía (PDF)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ver guía (sticker)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Marcar despachado" })).toBeTruthy();
+  });
+
+  it("si el servidor rechaza la guía, muestra el error en la tarjeta y no abre pestaña", async () => {
+    const abrir = vi.spyOn(window, "open").mockReturnValue(null);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Ya no es imprimible." }), { status: 409 })));
+    render(<DespachoConvenioFila d={vista("REF-y")} puedeModificar puedeImprimirGuia />);
+    fireEvent.click(screen.getByRole("button", { name: "Ver guía (PDF)" }));
+    expect(await screen.findByText("Ya no es imprimible.")).toBeTruthy();
+    expect(abrir).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

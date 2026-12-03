@@ -233,6 +233,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                 <DespachoConvenioFila
                   key={d.id}
                   puedeModificar={puedeModificar}
+                  puedeImprimirGuia={c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
                     id: d.id,
                     vendedora: d.vendedoraNombre,
