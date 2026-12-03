@@ -17,7 +17,7 @@
 // SKU combo (Sharel, 29-oct-2026): el costo se resuelve con la misma
 // regla del congelado (resolverCostoSku de combo-sku.ts), así BASEX2 sin
 // fila exacta con costo toma BASE × 2. Filtrar por BASE trae también
-// BASEX2 y BASEX3, para que un cambio del costo base alcance sus combos.
+// BASEX2 … BASEX99, para que un cambio del costo base alcance sus combos.
 
 import { and, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { db } from "@/db";
@@ -26,6 +26,7 @@ import { costosSku, pedidoItems, pedidos, pedidosFinanzas, ventasCorrecciones } 
 import { registrarAuditoria } from "@/lib/auditoria";
 import { normalizarSkuCodigo } from "@/lib/costos-sku";
 import { requierePermiso } from "@/lib/permisos";
+import { codigosComboDeBase } from "@/lib/sku/combo";
 import { codigosParaMaestra, describirCombo, resolverCostoSku, type MaestraSku, type OrigenCosto } from "./combo-sku";
 import { aCentavos, desdeCentavos } from "./utilidad-venta";
 
@@ -71,8 +72,9 @@ async function calcularVista(tx: Tx, empresaId: string, filtro: FiltroRecalculo)
   if (sku === undefined && !filtro.desde && !filtro.hasta) throw new FiltroRecalculoInvalidoError();
 
   const condiciones = [eq(pedidoItems.empresaId, empresaId), isNotNull(pedidosFinanzas.congeladoTs)];
-  // El SKU y sus combos X2/X3, que pueden tomar su costo de él.
-  if (sku !== undefined) condiciones.push(inArray(pedidoItems.skuCodigo, [sku, `${sku}X2`, `${sku}X3`]));
+  // El SKU y sus combos BASEX2 … BASEX99, que pueden tomar su costo de él
+  // (parámetros de inArray, sin patrón SQL armado; 3-dic-2026: antes X2/X3).
+  if (sku !== undefined) condiciones.push(inArray(pedidoItems.skuCodigo, [sku, ...codigosComboDeBase(sku)]));
   if (filtro.desde) condiciones.push(gte(pedidos.fecha, filtro.desde));
   if (filtro.hasta) condiciones.push(lt(pedidos.fecha, filtro.hasta));
 

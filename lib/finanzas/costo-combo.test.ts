@@ -102,6 +102,16 @@ describe("costo de SKU combo X2/X3 (issue #130)", () => {
     expect(vp.lineas[0]).toMatchObject({ skuCodigo: "BASEX2-OTROX3", costoCongelado: "26000.00" });
   });
 
+  // Sharel, 3-dic-2026: X10-X99. Caso real FULBEN5952X25 (ANTONICO).
+  it("FULBEN5952X25 se congela con base × 25 × cantidad; empaque y envío una sola vez", async () => {
+    const e = await empresa("Combo X25");
+    await e.costo("FULBEN5952", { costo: "1000", empaque: "800", envioAgencia: "4000" });
+    const r = await guardarVentaFinanzas(e.empresaId, e.cuentaMlId, venta("FULBEN5952X25", 2));
+    const v = await e.leer(r.pedidoId);
+    expect(v.cabecera).toMatchObject({ estadoCosteo: "completo", empaqueCongelado: "800.00", envioAgenciaCongelado: "4000.00" });
+    expect(v.lineas[0]).toMatchObject({ skuCodigo: "FULBEN5952X25", costoCongelado: "50000.00" });
+  });
+
   it("A/B: el BASE de la empresa B no le da costo al BASEX2 de la empresa A", async () => {
     const a = await empresa("Combo A/B — A");
     const b = await empresa("Combo A/B — B");
