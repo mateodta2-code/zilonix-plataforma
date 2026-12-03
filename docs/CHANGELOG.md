@@ -4,7 +4,7 @@ Registro de cada entrega a producción, con la versión y qué tarea del plan t�
 
 ## v0.5.14 — 2026-12-03
 
-Solo lo de Sharel (SKU y combos): «Actualizar SKU desde ML» lee bien `/items/bulk` aunque no traiga `status_code` (#874), botón «Vincular combos» (#877) combos X2 a X9 y con guion con costo desde la tabla maestra (#886), y aviso de ventas sin costo con costo de combos X10 a X99 (#892). Sin migraciones. Después del release, Sharel pulsa el botón de SKU en JCR y en Zilonix.
+Solo lo de Sharel (SKU y combos): «Actualizar SKU desde ML» lee bien `/items/bulk` aunque no traiga `status_code` (#874), botón «Vincular combos» (#877) combos X2 a X9 y con guion con costo desde la tabla maestra (#886), y aviso de ventas sin costo con costo de combos X10 a X99 (#892), y tarjetas de Falabella con estimadas y publicidad al mes del gasto (#893). Sin migraciones. Después del release, Sharel pulsa el botón de SKU en JCR y en Zilonix.
 
 ### fix-sku-ml-bulk-respuesta
 
@@ -29,6 +29,10 @@ Solo lo de Sharel (SKU y combos): «Actualizar SKU desde ML» lee bien `/items/b
   - Vinculación de publicaciones con la maestra (`skuEnMaestraSql`): mismo patrón X2 a X99 que el parser de combos. Una publicación `BASEX25-ROJOX2` ahora cuenta como vinculada si `BASE` y `ROJO` están en la maestra.
   - Las ventas ya importadas de un combo X10 a X99 siguen sin costo hasta usar «Aplicar costos de la maestra» o «Recalcular costo». Sin migración.
   - Bases con guion: el SKU se lee primero entero como BASE × N (X2 a X99), sin partir por guion. `BASE-9X25` = `BASE-9` × 25 si `BASE-9` tiene costo, y vincula si `BASE-9` está en la maestra. Solo si esa base no existe se prueba el combo de varias partes; `A-BX2` y `FULANT5514X3-FULCHAS512X3` no cambian. Borrar `BASE-9` sigue avisando si hay `BASE-9X2` o `BASE-9X25` publicados o vendidos.
+
+### feat-falabella-kpis-estimadas
+
+- **2026-12-03** — Refs #422 (Finanzas → Ventas y utilidad, pestaña Falabella): las tarjetas Ventas, Utilidad del periodo y % util ahora suman las órdenes estimadas (sin reporte todavía) y lo dicen con «incluye estimadas» y el desglose «Con reporte $X · estimado $Y»; antes salían en $0 o negativas al inicio del mes. Totales nuevos en `calcularUtilidadFalabella`: `ventasConEstimadas`, `utilidadPeriodoConEstimadas` y `porcentajeUtilidadConEstimadas`; `utilidadPeriodo` no cambia (Inicio sigue sin estimadas). La publicidad sin Nº de orden cobrada del día 1 al 5 del mes se imputa al último día del mes anterior (`fechaImputacionCargoSinOrden`), sin tocar la fecha guardada en `movimientos_marketplace`; las demás categorías no se mueven. Importar el reporte de Falabella revalida también `/panel/finanzas/ventas`. Sin migraciones.
 
 ## v0.5.13 — 2026-12-03
 
