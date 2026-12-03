@@ -26,6 +26,8 @@ export async function importarReporteFalabellaAction(formData: FormData): Promis
       contenido: Buffer.from(await archivo.arrayBuffer()),
     });
     revalidatePath("/panel/finanzas/falabella");
+    // Las tarjetas de Ventas y utilidad (pestaña Falabella) leen este reporte.
+    revalidatePath("/panel/finanzas/ventas");
     return { paso: "listo", resultado };
   } catch (error) {
     if (error instanceof SinPermisoError) return { paso: "error", mensaje: "Tu rol no puede cargar reportes de Falabella." };

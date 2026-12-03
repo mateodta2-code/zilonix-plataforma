@@ -7,6 +7,7 @@ import {
   calcularUtilidadFalabella,
   construirMaestraFalabella,
   construirReferenciasEstimacionFalabella,
+  fechaImputacionCargoSinOrden,
   type MovimientoEntrada,
   type PedidoFalabellaEntrada,
   ventasSinIvaCentavos,
@@ -279,6 +280,48 @@ describe("calcularUtilidadFalabella — utilidad estimada sin reporte", () => {
       envioPropio: false,
     });
     expect(totales).toMatchObject({ ordenesEstimadas: 1, utilidadEstimadas: "108000.00", ventasEstimadas: "240000.00", utilidadPeriodo: "0.00", ordenesCalculadas: 0 });
+  });
+
+  it("totales con estimadas: suman lo confirmado + lo estimado sin cambiar utilidadPeriodo", () => {
+    const { totales } = calcularUtilidadFalabella({
+      pedidos: [pedido("7001"), pedido("7002", { itemsApi: [item("SKU-A", "100000.00")] })],
+      movimientos: [
+        mov("7001", "sku-a", "precio", "100000.0000"),
+        mov("7001", null, "comision", "-10000.0000"),
+        { cuentaId: CUENTA, numeroOrden: null, sku: null, categoria: "publicidad", monto: "-5000.0000" },
+      ],
+      maestra,
+      referenciasEstimacion: referencias,
+    });
+    // Calculada: 100000 − 40000 − 10000 = 50000; estimada: 100000 − 40000
+    // − 15000 − 8000 = 37000; publicidad −5000.
+    expect(totales).toMatchObject({
+      ventas: "100000.00",
+      ventasEstimadas: "100000.00",
+      ventasConEstimadas: "200000.00",
+      utilidadPeriodo: "45000.00",
+      utilidadEstimadas: "37000.00",
+      utilidadPeriodoConEstimadas: "82000.00",
+      porcentajeUtilidad: "45.00",
+      porcentajeUtilidadConEstimadas: "41.00",
+    });
+  });
+
+  it("solo estimadas: el total nuevo las incluye y utilidadPeriodo queda en 0", () => {
+    const { totales } = calcularUtilidadFalabella({
+      pedidos: [pedido("7003", { itemsApi: [item("SKU-A", "100000.00")] })],
+      movimientos: [],
+      maestra,
+      referenciasEstimacion: referencias,
+    });
+    expect(totales).toMatchObject({
+      ventas: "0.00",
+      ventasConEstimadas: "100000.00",
+      utilidadPeriodo: "0.00",
+      utilidadPeriodoConEstimadas: "37000.00",
+      porcentajeUtilidad: null,
+      porcentajeUtilidadConEstimadas: "37.00",
+    });
   });
 
   it("SKU nuevo: usa el respaldo de la cuenta", () => {
@@ -646,5 +689,37 @@ describe("calcularUtilidadFalabella — ventas sin IVA (informativo)", () => {
     });
     expect(ordenes[0].ventasSinIva).not.toBeNull();
     expect(totales.ventasSinIva).toBe(ordenes[0].ventasSinIva);
+  });
+});
+
+describe("fechaImputacionCargoSinOrden — publicidad al mes del gasto", () => {
+  const cargo = (fechaTransaccion: string, categoria: MovimientoEntrada["categoria"] = "publicidad", numeroOrden: string | null = null) => ({
+    fechaTransaccion,
+    categoria,
+    numeroOrden,
+  });
+
+  it("publicidad sin orden del 1-dic se imputa al 30-nov", () => {
+    expect(fechaImputacionCargoSinOrden(cargo("2026-12-01"))).toBe("2026-11-30");
+  });
+
+  it("días 1 a 5: último día del mes anterior (incluye cambio de año y febrero)", () => {
+    expect(fechaImputacionCargoSinOrden(cargo("2026-11-03"))).toBe("2026-10-31");
+    expect(fechaImputacionCargoSinOrden(cargo("2026-12-05"))).toBe("2026-11-30");
+    expect(fechaImputacionCargoSinOrden(cargo("2027-01-02"))).toBe("2026-12-31");
+    expect(fechaImputacionCargoSinOrden(cargo("2028-03-01"))).toBe("2028-02-29");
+  });
+
+  it("el día 6 se queda en su mes", () => {
+    expect(fechaImputacionCargoSinOrden(cargo("2026-12-06"))).toBe("2026-12-06");
+  });
+
+  it("otra categoría sin orden no se mueve", () => {
+    expect(fechaImputacionCargoSinOrden(cargo("2026-12-01", "otro"))).toBe("2026-12-01");
+    expect(fechaImputacionCargoSinOrden(cargo("2026-12-01", "fulfillment"))).toBe("2026-12-01");
+  });
+
+  it("publicidad CON Nº de orden no se mueve", () => {
+    expect(fechaImputacionCargoSinOrden(cargo("2026-12-01", "publicidad", "7001"))).toBe("2026-12-01");
   });
 });
