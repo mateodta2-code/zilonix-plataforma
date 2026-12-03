@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avanceMeta, cruzoMeta, elegirMoneda, idsNuevos, leerMontoMeta, serieHoras, variacionPct } from "./calculo";
+import { avanceMeta, cruzoMeta, elegirMoneda, idsNuevos, leerMontoMeta, rankingCategorias, serieHoras, variacionPct } from "./calculo";
 
 describe("en vivo — cálculos puros", () => {
   it("elige la moneda con más pedidos de hoy, COP si no hay ventas", () => {
@@ -76,5 +76,30 @@ describe("ventas nuevas de Falabella", () => {
   it("una venta nueva de Falabella en el siguiente refresco se detecta como nueva", () => {
     const vistas = new Set(["ml-1"]);
     expect(idsNuevos(vistas, [{ id: "falabella-9" }, { id: "ml-1" }])).toEqual(["falabella-9"]);
+  });
+});
+
+describe("ranking por categoría", () => {
+  it("ordena de mayor a menor monto, solo la moneda elegida, y cuenta aparte lo sin categoría", () => {
+    const r = rankingCategorias(
+      [
+        { categoria: "hogar", moneda: "COP", total: "90000.00", pedidos: 2 },
+        { categoria: "mascotas", moneda: "COP", total: "150000.5", pedidos: 3 },
+        { categoria: null, moneda: "COP", total: "20000.00", pedidos: 1 },
+        { categoria: "tecnologia", moneda: "USD", total: "999999.00", pedidos: 9 },
+        { categoria: "belleza", moneda: "COP", total: "90000.00", pedidos: 1 },
+      ],
+      "COP"
+    );
+    expect(r.porCategoria).toEqual([
+      { categoria: "mascotas", total: "150000.50", pedidos: 3 },
+      { categoria: "belleza", total: "90000.00", pedidos: 1 },
+      { categoria: "hogar", total: "90000.00", pedidos: 2 },
+    ]);
+    expect(r.sinCategoria).toBe(1);
+  });
+
+  it("sin ventas: lista vacía y cero sin categoría", () => {
+    expect(rankingCategorias([], "COP")).toEqual({ porCategoria: [], sinCategoria: 0 });
   });
 });

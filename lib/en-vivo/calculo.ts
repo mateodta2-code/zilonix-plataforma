@@ -2,6 +2,8 @@
 // salió de un video que trajo el usuario (un equipo celebrando frente a un
 // tablero de ventas del día en un televisor); el diseño es el de Zilonix.
 
+import { aCentavos, desdeCentavos } from "@/lib/finanzas/utilidad-venta";
+
 export const MONEDA_DEFECTO = "COP";
 export const HORAS_DIA = 24;
 export const MAX_ULTIMAS_VENTAS = 8;
@@ -71,4 +73,29 @@ export function leerMontoMeta(entrada: unknown): string | null {
   const sinCeros = limpio.replace(/^0+/, "");
   if (sinCeros === "") return null;
   return `${sinCeros}.00`;
+}
+
+// Ranking por categoría (3-dic): la categoría propia del SKU (skus.categoria,
+// lista fija de lib/inventario/categorias-foto-producto.ts). Monto = lo de
+// las líneas de esa categoría; pedidos = pedidos que traen al menos una.
+export type VentasCategoria = { categoria: string; total: string; pedidos: number };
+export type FilaCategoria = { categoria: string | null; moneda: string; total: string; pedidos: number };
+
+// Puro (sin base): filtra la moneda, ordena de mayor a menor monto (en
+// centavos BigInt, empate por nombre) y separa lo que no tiene categoría.
+export function rankingCategorias(filas: FilaCategoria[], moneda: string): { porCategoria: VentasCategoria[]; sinCategoria: number } {
+  const conCategoria: (VentasCategoria & { c: bigint })[] = [];
+  let sinCategoria = 0;
+  for (const f of filas) {
+    if (f.moneda !== moneda) continue;
+    if (!f.categoria) {
+      sinCategoria += Number(f.pedidos);
+      continue;
+    }
+    conCategoria.push({ categoria: f.categoria, total: f.total, pedidos: Number(f.pedidos), c: aCentavos(f.total) });
+  }
+  const porCategoria = conCategoria
+    .sort((a, b) => (b.c > a.c ? 1 : b.c < a.c ? -1 : a.categoria.localeCompare(b.categoria)))
+    .map(({ categoria, c, pedidos }) => ({ categoria, total: desdeCentavos(c), pedidos }));
+  return { porCategoria, sinCategoria };
 }
