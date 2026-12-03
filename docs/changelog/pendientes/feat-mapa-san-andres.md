@@ -1,4 +1,4 @@
-- **feat-mapa-san-andres** — **En vivo: San Andrés visible en el mapa y nueva opción para ver lo de ayer.**
+- **feat-mapa-san-andres** — **En vivo: San Andrés visible en el mapa, nueva opción para ver lo de ayer y la plata en la Constelación.**
   - **San Andrés y Providencia:** el recuadro de arriba a la izquierda ya existía, pero casi no se veía (borde con `--borde-zona-oscura`) y estaba vacío, así que una venta allá salía como un círculo en la nada.
     - Ahora las islas se dibujan en puntos, como el resto del país (`ISLAS_SAN_ANDRES`, `RECUADRO_SAN_ANDRES` en `lib/en-vivo/mapa-colombia.ts`), y el recuadro lleva el nombre «San Andrés» y un borde visible.
     - El punto del departamento (SAP) cae sobre la isla.
@@ -7,4 +7,8 @@
     - **Qué se ve:** con «Ayer», `leerEnVivoAction(empresa, "ayer")` lee como si fuera el último milisegundo de ayer en Bogotá. Sale el día completo de ayer (vendido, pedidos, gráfica de 24 horas, mapa y ranking) contra anteayer completo. Cualquier otro valor es hoy.
     - **Sin efectos:** mientras se ve ayer no hay estelas, «caching», celebración de meta, «Probar efecto» ni edición de meta, y el punto «en vivo» queda apagado.
     - **Cambio de día:** una respuesta que llega después de cambiar de día se descarta. Al volver a hoy, la meta no se da por cruzada por saltar desde el total de ayer.
+  - **Plata en la Constelación:** el usuario pidió ver también el dinero de las ventas.
+    - **Dónde:** el total vendido hoy aparece en la tarjeta «Ventas hoy» y debajo de ZIX. Cada hexágono grande muestra lo que vendió esa tienda en formato corto («$ 1,2 M»), en vez de la cantidad de movimientos (que sigue en el globo). Las flotantes y las burbujas «Ventas» lo muestran al pasar el mouse.
+    - **Cálculo:** `leerConstelacion` suma `total` por cuenta y moneda, con la misma definición de venta. La plata va solo en la moneda de más pedidos (`elegirMoneda`, como el contador de En vivo); la cantidad de ventas cuenta todas.
+    - **Prueba:** Postgres real, ML 2 × 50.000 y Falabella 2 × 80.000.
   - Guía de Inicio actualizada. Sin migración.

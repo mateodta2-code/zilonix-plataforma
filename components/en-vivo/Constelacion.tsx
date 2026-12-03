@@ -16,6 +16,7 @@ import {
   type EstadoConstelacion,
   type NodoCuenta,
 } from "@/lib/en-vivo/constelacion-reglas";
+import { formatearMonedaIso } from "@/lib/ml/sitios";
 import styles from "./Constelacion.module.css";
 
 // Inicio «En vivo» → vista «Constelación» (1-dic-2026): cada cuenta de
@@ -219,6 +220,19 @@ function iniciales(nombre: string): string {
   return (texto || "ML").toUpperCase();
 }
 
+// Plata (2-dic-2026, pedido del usuario): completa en tarjetas y núcleo,
+// corta («$ 1,2 M») dentro del hexágono, donde no cabe más.
+function plata(valor: number, moneda: string): string {
+  return formatearMonedaIso(Math.round(valor), moneda).replace(/[,.]00$/, "");
+}
+function plataCorta(valor: number, moneda: string): string {
+  try {
+    return new Intl.NumberFormat("es-CO", { style: "currency", currency: moneda, notation: "compact", maximumFractionDigits: 1 }).format(valor);
+  } catch {
+    return plata(valor, moneda);
+  }
+}
+
 function hora(ts: string): string {
   return new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", timeZone: "America/Bogota" }).format(new Date(ts));
 }
@@ -355,6 +369,7 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
           <li key={estado} className={`${styles.tarjeta} ${styles[`estado_${estado}`]}`}>
             <span className={styles.tarjetaEtiqueta}>{ETIQUETA_ESTADO[estado]}</span>
             <strong className={styles.tarjetaNumero}>{datos.totales[estado].toLocaleString("es-CO")}</strong>
+            {estado === "ventas" && <span className={styles.tarjetaPlata}>{plata(datos.vendido, datos.moneda)}</span>}
           </li>
         ))}
       </ul>
@@ -405,7 +420,8 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                 </text>
               )}
               <text x={nucleo.x} y={nucleo.y + PIES_ZIX + 40} className={styles.nucleoTotal}>
-                {datos.totalMovimientos.toLocaleString("es-CO")} {datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}
+                <tspan className={styles.nucleoPlata}>{plata(datos.vendido, datos.moneda)}</tspan>
+                {` · ${datos.totalMovimientos.toLocaleString("es-CO")} ${datos.totalMovimientos === 1 ? "movimiento hoy" : "movimientos hoy"}`}
               </text>
 
               {/* Tiendas que no están entre las 4 que más venden: flotan en
@@ -425,7 +441,7 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                   <text x={centro.x} y={centro.y + 4.5} className={styles.flotanteIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
-                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy. Toca para verla en grande.`}</title>
+                  <title>{`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${plata(cuenta.vendido, datos.moneda)} vendido, ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy. Toca para verla en grande.`}</title>
                 </g>
               ))}
 
@@ -450,14 +466,15 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                   <text x={centro.x} y={centro.y} className={styles.nodoIniciales}>
                     {iniciales(cuenta.nombre)}
                   </text>
+                  {/* Lo vendido hoy por la tienda (antes: cantidad de movimientos, que sigue en el globo). */}
                   <text x={centro.x} y={centro.y + 22} className={styles.nodoNumero}>
-                    {cuenta.movimientos.toLocaleString("es-CO")}
+                    {plataCorta(cuenta.vendido, datos.moneda)}
                   </text>
                   <text x={nombre.x} y={nombre.y} className={styles.nodoNombre}>
                     {cuenta.nombre.slice(0, 28)}
                   </text>
                   <title>
-                    {`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${cuenta.movimientos} movimientos hoy${esElegida ? ". Toca para volver al orden normal." : ""}`}
+                    {`${cuenta.nombre} (${NOMBRE_MARKETPLACE[cuenta.marketplace]}): ${plata(cuenta.vendido, datos.moneda)} vendido, ${cuenta.conteos.ventas} ventas y ${cuenta.movimientos} movimientos hoy${esElegida ? ". Toca para volver al orden normal." : ""}`}
                   </title>
                   {burbujas.map((b, i) => {
                     const estado = ESTADOS_CONSTELACION[i];
@@ -471,7 +488,7 @@ export function Constelacion({ empresaId, prueba }: { empresaId: string; prueba:
                         <text x={b.x} y={b.y + RADIO_BURBUJA + 12} className={styles.burbujaEtiqueta}>
                           {ETIQUETA_CORTA[estado]}
                         </text>
-                        <title>{`${cuenta.nombre} · ${ETIQUETA_ESTADO[estado]}: ${cuenta.conteos[estado]}`}</title>
+                        <title>{`${cuenta.nombre} · ${ETIQUETA_ESTADO[estado]}: ${cuenta.conteos[estado]}${estado === "ventas" ? ` (${plata(cuenta.vendido, datos.moneda)})` : ""}`}</title>
                       </g>
                     );
                   })}

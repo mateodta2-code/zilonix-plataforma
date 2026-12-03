@@ -77,6 +77,7 @@ describe("burbujasQueSubieron", () => {
     marketplace: "ml",
     movimientos: 0,
     conteos: { ...conteosVacios(), ...cambios },
+    vendido: 0,
   });
 
   it("la primera carga no dispara partículas", () => {
@@ -113,7 +114,7 @@ describe("geometría", () => {
 
 // Más de 4 tiendas (2-dic-2026): 4 grandes y el resto flotando.
 function tienda(id: string, marketplace: Marketplace, ventas = 0, movimientos = 0): NodoCuenta {
-  return { id, nombre: `Tienda ${id}`, marketplace, movimientos, conteos: { ...conteosVacios(), ventas } };
+  return { id, nombre: `Tienda ${id}`, marketplace, movimientos, conteos: { ...conteosVacios(), ventas }, vendido: ventas * 50000 };
 }
 function tiendas(n: number): NodoCuenta[] {
   return Array.from({ length: n }, (_, i) => tienda(`t${String(i).padStart(2, "0")}`, i % 4 === 3 ? "falabella" : "ml", n - i, n - i));
