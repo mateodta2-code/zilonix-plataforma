@@ -91,8 +91,13 @@ const CLOUDINARY_HOST = "https://res.cloudinary.com";
 // (foto de entrega y novedades del domiciliario, capturas de tickets): el
 // navegador la muestra desde URL.createObjectURL, que es blob:. Sin esto,
 // la miniatura salía rota. Solo imágenes locales del propio navegador.
+// Falabella (2-dic-2026): la foto principal (MainImage de GetProducts) viene
+// de sellercenter-static.falabella.com (confirmado en developers.falabella.com,
+// «Consultar Productos»). Sin *.falabella.com el navegador la bloqueaba y
+// FotoConZoom mostraba las iniciales en Pedidos y en «Publicado vs stock»,
+// aunque la foto ya estuviera guardada.
 const IMG_SRC_CSP =
-  `img-src 'self' data: blob: https://img.clerk.com https://*.mlstatic.com https://*.media-amazon.com https://*.kwcdn.com https://*.alicdn.com https://*.aliexpress-media.com https://*.ltwebstatic.com ${CLOUDINARY_HOST}`;
+  `img-src 'self' data: blob: https://img.clerk.com https://*.mlstatic.com https://*.media-amazon.com https://*.kwcdn.com https://*.alicdn.com https://*.aliexpress-media.com https://*.ltwebstatic.com https://*.falabella.com ${CLOUDINARY_HOST}`;
 
 const csp = [
   "default-src 'self'",
