@@ -7,6 +7,7 @@ import { crearDosEmpresas, type ContextoDosEmpresas } from "@/db/test-utils/aisl
 import { cifrarToken } from "@/lib/cifrado";
 import { guardarCostoSku } from "@/lib/costos-sku";
 import { parsearComboSku } from "@/lib/finanzas/combo-sku";
+import { parsearComboMulti } from "@/lib/sku/combo";
 import { contarSkuSinVincular } from "@/lib/panel-kpis";
 import {
   contarEnMaestraSinInventario,
@@ -77,7 +78,12 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
     await crearPublicacion(a, cuentaA, "con sku_id", { skuId: skuInv.id });
     await crearPublicacion(a, cuentaA, "sku_ml en maestra", { skuMl: "BASE" });
     await crearPublicacion(a, cuentaA, "combo X2", { skuMl: "BASEX2" });
-    await crearPublicacion(a, cuentaA, "combo X4 no es combo", { skuMl: "BASEX4" });
+    await crearPublicacion(a, cuentaA, "combo X4 por la base", { skuMl: "BASEX4" });
+    // Refs #128 — combos de varias partes: vinculan si TODAS las bases están en la maestra.
+    await crearPublicacion(a, cuentaA, "combo partes ok", { skuMl: "ROJOX3-AZULX2" });
+    await crearPublicacion(a, cuentaA, "guion sin sufijo ok", { skuMl: "ROJO-AZUL" });
+    await crearPublicacion(a, cuentaA, "combo partes falta una", { skuMl: "ROJOX2-VERDEX2" });
+    await crearPublicacion(a, cuentaA, "X25 dentro de un combo", { skuMl: "BASEX25-ROJOX2" });
     await crearPublicacion(a, cuentaA, "sin sku_ml", { skuMl: null });
     await crearPublicacion(a, cuentaA, "fuera de maestra", { skuMl: "NO-ESTA" });
     await crearPublicacion(a, cuentaA, "variaciones ok", { variaciones: ["ROJO", "AZUL"] });
@@ -96,9 +102,27 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
 
   it("vinculadas: sku_id, sku_ml en la maestra, combo X2 por la base y variaciones todas en la maestra", async () => {
     const sinVincular = new Set((await listarPublicacionesSinSku(c.empresaAId)).map((p) => p.id));
-    for (const nombre of ["con sku_id", "sku_ml en maestra", "combo X2", "variaciones ok", "padre en maestra, variaciones sin sku", "padre combo X3, variaciones sin sku"])
+    for (const nombre of [
+      "con sku_id",
+      "sku_ml en maestra",
+      "combo X2",
+      "combo X4 por la base",
+      "combo partes ok",
+      "guion sin sufijo ok",
+      "variaciones ok",
+      "padre en maestra, variaciones sin sku",
+      "padre combo X3, variaciones sin sku",
+    ])
       expect(sinVincular.has(ids[nombre]), nombre).toBe(false);
-    for (const nombre of ["combo X4 no es combo", "sin sku_ml", "fuera de maestra", "variacion sin sku", "variacion fuera", "padre fuera, variaciones sin sku"]) {
+    for (const nombre of [
+      "combo partes falta una",
+      "X25 dentro de un combo",
+      "sin sku_ml",
+      "fuera de maestra",
+      "variacion sin sku",
+      "variacion fuera",
+      "padre fuera, variaciones sin sku",
+    ]) {
       expect(sinVincular.has(ids[nombre]), nombre).toBe(true);
     }
   });
@@ -110,7 +134,7 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
       contarSkuSinVincular(c.empresaAId),
       listarPublicacionesSinSkuFiltradas(c.empresaAId),
     ]);
-    expect(total).toBe(6);
+    expect(total).toBe(7);
     expect(lista).toHaveLength(total);
     expect(kpi).toBe(total);
     expect(paginada.total).toBe(total);
@@ -134,19 +158,29 @@ describe("regla de vinculación con la maestra (issue #128)", () => {
 
   it("el aviso «en la maestra pero no enlazadas al inventario» no entra al KPI", async () => {
     // A tiene un SKU vigente: sku_ml en maestra, combo X2, variaciones ok y los dos padres en maestra.
-    expect(await contarEnMaestraSinInventario(c.empresaAId)).toBe(5);
+    expect(await contarEnMaestraSinInventario(c.empresaAId)).toBe(8);
     // B no tiene inventario: el aviso no aplica.
     expect(await contarEnMaestraSinInventario(c.empresaBId)).toBe(0);
-    expect(await contarPublicacionesSinSku(c.empresaAId)).toBe(6);
+    expect(await contarPublicacionesSinSku(c.empresaAId)).toBe(7);
   });
 
-  it("el patrón de combo en SQL es el mismo que parsearComboSku", async () => {
-    const casos = ["BASEX2", "BASEX3", "BASEX1", "BASEX4", "BASEX12", "X2", "AGUJA2", "BASE"];
+  // Cruza el SQL con los dos parsers de TS: la regla X2/X3 de siempre
+  // (parsearComboSku) y el parser común de combos (parsearComboMulti).
+  it("el patrón de combo en SQL es el mismo que parsearComboSku y parsearComboMulti", async () => {
+    const maestra = new Set(["BASE", "ROJO", "AZUL"]);
+    const casos = [
+      "BASEX2", "BASEX3", "BASEX1", "BASEX4", "BASEX9", "BASEX12", "X2", "AGUJA2", "BASE",
+      "ROJOX3-AZULX2", "ROJO-AZUL", "ROJO-VERDE", "ROJOX2-VERDEX2", "BASEX25-ROJOX2", "ROJOX2--AZUL",
+      "-ROJO", "ROJO-", "BASE-X2", "AZULX2-AZUL", "NO-ESTA", "INV-1",
+    ];
     for (const codigo of casos) {
       const [fila] = (await dbComoEmpresa(c.empresaAId, (tx) =>
         tx.execute(sql`select ${skuEnMaestraSql(c.empresaAId, sql`${codigo}::text`)} as esta`)
       )) as unknown as { esta: boolean }[];
-      const esperado = codigo === "BASE" || parsearComboSku(codigo)?.base === "BASE";
+      const simple = parsearComboSku(codigo);
+      const partes = parsearComboMulti(codigo);
+      const esperado =
+        maestra.has(codigo) || (simple !== null && maestra.has(simple.base)) || (partes !== null && partes.every((p) => maestra.has(p.codigoBase)));
       expect(fila.esta, codigo).toBe(esperado);
     }
   });

@@ -76,16 +76,30 @@ describe("costo de SKU combo X2/X3 (issue #130)", () => {
     expect(v.cabecera).toMatchObject({ empaqueCongelado: "1500.00", envioAgenciaCongelado: "6000.00" });
   });
 
-  it("AGUJA2 y BASEX4 sin fila exacta siguen sin costo y sin congelar", async () => {
+  it("AGUJA2 sin fila exacta sigue sin costo y sin congelar", async () => {
     const e = await empresa("Combo no combos");
     await e.costo("AGUJA", { costo: "3000", empaque: "500", envioAgencia: "2000" });
+    const r = await guardarVentaFinanzas(e.empresaId, e.cuentaMlId, venta("AGUJA2"));
+    const v = await e.leer(r.pedidoId);
+    expect(v.cabecera).toMatchObject({ estadoCosteo: "sin_costo", congeladoTs: null, empaqueCongelado: null });
+    expect(v.lineas[0].costoCongelado).toBeNull();
+  });
+
+  // Refs #128 (Sharel, 3-dic-2026): X4-X9 y combos de varias partes se
+  // costean con la maestra; empaque y envío una vez, el mayor de las partes.
+  it("BASEX4 y A-B con guion se congelan con la suma de las partes", async () => {
+    const e = await empresa("Combo por partes");
     await e.costo("BASE", { costo: "10000", empaque: "1000", envioAgencia: "5000" });
-    for (const sku of ["AGUJA2", "BASEX4"]) {
-      const r = await guardarVentaFinanzas(e.empresaId, e.cuentaMlId, venta(sku));
-      const v = await e.leer(r.pedidoId);
-      expect(v.cabecera).toMatchObject({ estadoCosteo: "sin_costo", congeladoTs: null, empaqueCongelado: null });
-      expect(v.lineas[0].costoCongelado).toBeNull();
-    }
+    await e.costo("OTRO", { costo: "2000", empaque: "1500", envioAgencia: "4000" });
+    const r4 = await guardarVentaFinanzas(e.empresaId, e.cuentaMlId, venta("BASEX4"));
+    const v4 = await e.leer(r4.pedidoId);
+    expect(v4.cabecera).toMatchObject({ estadoCosteo: "completo", empaqueCongelado: "1000.00", envioAgenciaCongelado: "5000.00" });
+    expect(v4.lineas[0]).toMatchObject({ skuCodigo: "BASEX4", costoCongelado: "40000.00" });
+
+    const rp = await guardarVentaFinanzas(e.empresaId, e.cuentaMlId, venta("BASEX2-OTROX3"));
+    const vp = await e.leer(rp.pedidoId);
+    expect(vp.cabecera).toMatchObject({ estadoCosteo: "completo", empaqueCongelado: "1500.00", envioAgenciaCongelado: "5000.00" });
+    expect(vp.lineas[0]).toMatchObject({ skuCodigo: "BASEX2-OTROX3", costoCongelado: "26000.00" });
   });
 
   it("A/B: el BASE de la empresa B no le da costo al BASEX2 de la empresa A", async () => {
