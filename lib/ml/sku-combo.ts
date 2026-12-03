@@ -2,46 +2,21 @@
 // publicación cuyo SKU de ML es un combo (BASEX2, A-BX3…) se enlaza a un
 // SKU kit con ese mismo código, armado con los SKU simples de la base.
 //
-// Este parser es APARTE de parsearComboSku (lib/finanzas/combo-sku.ts):
-// ese decide el costo (solo X2/X3, una sola base) y no se toca. Este
-// acepta varias partes unidas con guion y X2 a X9.
+// El parser es el común de lib/sku/combo.ts (también lo usan la
+// vinculación SQL y el costo); se reexporta para no romper imports.
 
 // Funciones puras (sin base): las prueba sku-combo.test.ts sin Postgres.
 // La lectura y la aplicación viven en sku-combo-aplicar.ts.
 
-export type ParteCombo = { codigoBase: string; cantidad: number };
+import { PATRON_PARTE, parsearComboMulti, type ParteCombo } from "@/lib/sku/combo";
 
-// X2 a X9 al final de la parte. Greedy: «FULANT5514X3» → FULANT5514 × 3.
-// «BASEX12» no calza (antes del 2 hay un 1, no la X): parte sin sufijo.
-const PATRON_PARTE = /^(.+)X([2-9])$/;
+export { parsearComboMulti, type ParteCombo };
 
-// Recibe el sku_ml (ya normalizado en la base; se vuelve a normalizar
-// por si acaso). null = no parece combo. Exige al menos una parte con
-// X≥2, o dos partes o más. Una parte vacía (guion doble, al inicio o al
-// final) invalida todo: mejor no adivinar. Bases repetidas se suman
-// (kit_componentes no admite el mismo componente dos veces).
-export function parsearComboMulti(skuMl: string | null | undefined): ParteCombo[] | null {
-  const sku = (skuMl ?? "").trim().toUpperCase().replace(/\s+/g, "");
-  if (!sku) return null;
-  const crudas = sku.split("-");
-  if (crudas.some((p) => p === "")) return null;
-
-  const partes: ParteCombo[] = [];
-  let hayMultiplicador = false;
-  for (const parte of crudas) {
-    const m = PATRON_PARTE.exec(parte);
-    const codigoBase = m ? m[1] : parte;
-    const cantidad = m ? Number(m[2]) : 1;
-    if (cantidad >= 2) hayMultiplicador = true;
-    const previa = partes.find((p) => p.codigoBase === codigoBase);
-    if (previa) previa.cantidad += cantidad;
-    else partes.push({ codigoBase, cantidad });
-  }
-  if (!hayMultiplicador && crudas.length < 2) return null;
-  return partes;
-}
-
-export type EstadoCombo = "listo" | "ya_existe" | "falta_base";
+// «falta_inventario»: todas las bases están en la maestra (costos_sku)
+// pero alguna no está en el inventario (skus). Al aplicar se crean esos
+// SKU desde la maestra. «falta_base»: alguna base no está en la maestra
+// (o está archivada / es kit en el inventario).
+export type EstadoCombo = "listo" | "ya_existe" | "falta_inventario" | "falta_base";
 
 export type FilaCombo = {
   publicacionId: string;
@@ -52,6 +27,8 @@ export type FilaCombo = {
   componentes: ParteCombo[];
   // Solo «falta_base»: códigos a agregar (o revisar) en la maestra.
   faltantes: string[];
+  // Solo «falta_inventario»: bases que se crean en el inventario.
+  aCrear: string[];
 };
 
 export type SkuConocido = { id: string; codigo: string; esKit: boolean; archivadoEn: Date | null };
@@ -60,10 +37,12 @@ type Clasificacion =
   | { estado: "no_es_combo" }
   | { estado: "ya_existe"; componentes: ParteCombo[]; skuId: string }
   | { estado: "listo"; componentes: (ParteCombo & { skuId: string })[] }
+  | { estado: "falta_inventario"; componentes: (ParteCombo & { skuId: string | null })[]; aCrear: string[] }
   | { estado: "falta_base"; componentes: ParteCombo[]; faltantes: string[] };
 
-// Función pura: decide el estado con los SKU de la empresa ya leídos.
-export function clasificarCombo(skuMl: string, skusPorCodigo: Map<string, SkuConocido>): Clasificacion {
+// Función pura: decide el estado con los SKU de la empresa y los códigos
+// de su maestra ya leídos.
+export function clasificarCombo(skuMl: string, skusPorCodigo: Map<string, SkuConocido>, enMaestra: ReadonlySet<string> = new Set()): Clasificacion {
   const partes = parsearComboMulti(skuMl);
   if (!partes) return { estado: "no_es_combo" };
 
@@ -77,17 +56,28 @@ export function clasificarCombo(skuMl: string, skusPorCodigo: Map<string, SkuCon
   }
 
   const faltantes: string[] = [];
-  const conId: (ParteCombo & { skuId: string })[] = [];
+  const aCrear: string[] = [];
+  const conId: (ParteCombo & { skuId: string | null })[] = [];
   let algunaExiste = false;
   for (const p of partes) {
     const s = skusPorCodigo.get(p.codigoBase);
-    if (s && !s.archivadoEn) algunaExiste = true;
-    if (!s) faltantes.push(p.codigoBase);
-    else if (s.archivadoEn) faltantes.push(`${p.codigoBase} (archivado)`);
+    const enLaMaestra = enMaestra.has(p.codigoBase);
+    if ((s && !s.archivadoEn) || enLaMaestra) algunaExiste = true;
+    if (!s) {
+      // No está en el inventario: si está en la maestra se puede crear
+      // desde ahí; si no, falta en la maestra.
+      if (enLaMaestra) {
+        aCrear.push(p.codigoBase);
+        conId.push({ ...p, skuId: null });
+      } else faltantes.push(p.codigoBase);
+    } else if (s.archivadoEn) faltantes.push(`${p.codigoBase} (archivado)`);
     else if (s.esKit) faltantes.push(`${p.codigoBase} (es kit, no SKU simple)`);
     else conId.push({ ...p, skuId: s.id });
   }
-  if (faltantes.length === 0) return { estado: "listo", componentes: conId };
+  if (faltantes.length === 0 && aCrear.length === 0) {
+    return { estado: "listo", componentes: conId.map((p) => ({ ...p, skuId: p.skuId as string })) };
+  }
+  if (faltantes.length === 0) return { estado: "falta_inventario", componentes: conId, aCrear };
 
   // Un SKU con guion y sin ningún sufijo X (ej. «INV-1», «NO-ESTA») cuya
   // ninguna parte existe es casi seguro un código normal, no un combo:

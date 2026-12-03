@@ -71,14 +71,29 @@ export async function listarSkus(empresaId: string) {
 // sin inventario, no ve todo su catálogo como «sin vincular».
 //
 // El patrón '^(.+)X[23]$' es el mismo PATRON_COMBO de
-// lib/finanzas/combo-sku.ts (lib/ml/sku.test.ts cruza los dos).
+// lib/finanzas/combo-sku.ts (lib/ml/sku-vinculacion.test.ts cruza los dos).
+//
+// Combos de varias partes o X4-X9 (Refs #128, tiendas sin inventario
+// como MIT): si el código tiene guion o termina en X2-X9, se parte por
+// '-', a cada parte se le quita X[2-9]$ y cuenta si TODAS las bases están
+// en la maestra de la misma empresa. Es el mismo parser que
+// parsearComboMulti (lib/sku/combo.ts): una parte vacía invalida todo.
+// Un código con guion sin ningún sufijo X cuenta solo si todas sus
+// partes existen. SQL fijo: el código es siempre una columna o un
+// parámetro, nunca texto pegado.
 export function skuEnMaestraSql(empresaId: string, codigo: SQL): SQL {
-  return sql`exists (
+  return sql`(exists (
     select 1 from costos_sku cm
     where cm.empresa_id = ${empresaId}
       and (cm.sku_codigo = ${codigo}
         or (${codigo} ~ '^.+X[23]$' and cm.sku_codigo = regexp_replace(${codigo}, '^(.+)X[23]$', '\\1')))
-  )`;
+  ) or (coalesce(${codigo} ~ '(-|X[2-9]$)', false) and not exists (
+    select 1 from unnest(string_to_array(${codigo}, '-')) as parte(p)
+    where parte.p = '' or not exists (
+      select 1 from costos_sku cb
+      where cb.empresa_id = ${empresaId} and cb.sku_codigo = regexp_replace(parte.p, '^(.+)X[2-9]$', '\\1')
+    )
+  )))`;
 }
 
 function tieneVariacionesSql(): SQL {

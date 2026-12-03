@@ -3,7 +3,7 @@
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { publicaciones, skus } from "@/db/schema";
+import { costosSku, publicaciones, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { definirKitEnTx, vincularPublicacionASkuEnTx } from "./sku";
 import { clasificarCombo, parsearComboMulti, type EstadoCombo, type FilaCombo, type SkuConocido } from "./sku-combo";
@@ -23,6 +23,17 @@ async function leerSkus(tx: Tx, empresaId: string, codigos: string[]): Promise<M
   return new Map(filas.map((f) => [f.codigo, f]));
 }
 
+// Filas de la maestra (costos_sku) de la empresa para esos códigos: el
+// código y el nombre, que es lo único que se copia al crear el SKU base.
+async function leerMaestra(tx: Tx, empresaId: string, codigos: string[]): Promise<Map<string, string | null>> {
+  if (codigos.length === 0) return new Map();
+  const filas = await tx
+    .select({ codigo: costosSku.skuCodigo, nombre: costosSku.nombreProducto })
+    .from(costosSku)
+    .where(and(eq(costosSku.empresaId, empresaId), inArray(costosSku.skuCodigo, codigos)));
+  return new Map(filas.map((f) => [f.codigo, f.nombre]));
+}
+
 export type VistaPreviaCombos = {
   filas: FilaCombo[];
   conteo: Record<EstadoCombo, number>;
@@ -39,12 +50,13 @@ export async function previsualizarCombos(empresaId: string): Promise<VistaPrevi
 
     const candidatas = pubs.filter((p): p is typeof p & { skuMl: string } => p.skuMl !== null && parsearComboMulti(p.skuMl) !== null);
     const codigos = [...new Set(candidatas.flatMap((p) => codigosNecesarios(p.skuMl)))];
-    const porCodigo = await leerSkus(tx, empresaId, codigos);
+    const [porCodigo, maestra] = [await leerSkus(tx, empresaId, codigos), await leerMaestra(tx, empresaId, codigos)];
+    const enMaestra = new Set(maestra.keys());
 
-    const conteo: Record<EstadoCombo, number> = { listo: 0, ya_existe: 0, falta_base: 0 };
+    const conteo: Record<EstadoCombo, number> = { listo: 0, ya_existe: 0, falta_inventario: 0, falta_base: 0 };
     const filas: FilaCombo[] = [];
     for (const p of candidatas) {
-      const c = clasificarCombo(p.skuMl, porCodigo);
+      const c = clasificarCombo(p.skuMl, porCodigo, enMaestra);
       if (c.estado === "no_es_combo") continue;
       conteo[c.estado]++;
       filas.push({
@@ -55,24 +67,26 @@ export async function previsualizarCombos(empresaId: string): Promise<VistaPrevi
         estado: c.estado,
         componentes: c.componentes.map(({ codigoBase, cantidad }) => ({ codigoBase, cantidad })),
         faltantes: c.estado === "falta_base" ? c.faltantes : [],
+        aCrear: c.estado === "falta_inventario" ? c.aCrear : [],
       });
     }
-    const orden: Record<EstadoCombo, number> = { listo: 0, ya_existe: 1, falta_base: 2 };
+    const orden: Record<EstadoCombo, number> = { listo: 0, ya_existe: 1, falta_inventario: 2, falta_base: 3 };
     filas.sort((a, b) => orden[a.estado] - orden[b.estado] || a.skuMl.localeCompare(b.skuMl));
     return { filas, conteo };
   });
 }
 
-export type ResultadoAplicarCombos = { creados: number; enlazados: number; omitidos: number; errores: number };
+export type ResultadoAplicarCombos = { creados: number; enlazados: number; omitidos: number; errores: number; basesCreadas: number };
 
-// Aplica SOLO lo que la vista previa marca «listo» o «ya existe», y lo
-// vuelve a calcular dentro de cada transacción: nunca confía en el
-// formulario. Una transacción por publicación (crear SKU + kit + enlazar
-// + auditoría): si una falla, las demás siguen. Idempotente: una
-// publicación que ya tiene sku_id se omite, y un SKU que ya existe con
-// ese código se reutiliza sin tocarlo.
+// Aplica SOLO lo que la vista previa marca «listo», «ya existe» o «falta
+// en inventario», y lo vuelve a calcular dentro de cada transacción:
+// nunca confía en el formulario. Una transacción por publicación (crear
+// SKU base faltantes + SKU combo + kit + enlazar + auditoría): si una
+// falla, las demás siguen. Idempotente: una publicación que ya tiene
+// sku_id se omite, y un SKU que ya existe con ese código se reutiliza sin
+// tocarlo.
 export async function aplicarCombos(empresaId: string, usuarioId: string, publicacionIds: string[]): Promise<ResultadoAplicarCombos> {
-  const r: ResultadoAplicarCombos = { creados: 0, enlazados: 0, omitidos: 0, errores: 0 };
+  const r: ResultadoAplicarCombos = { creados: 0, enlazados: 0, omitidos: 0, errores: 0, basesCreadas: 0 };
   for (const publicacionId of [...new Set(publicacionIds)]) {
     try {
       const efecto = await dbComoEmpresa(empresaId, async (tx) => {
@@ -80,14 +94,43 @@ export async function aplicarCombos(empresaId: string, usuarioId: string, public
           .select({ id: publicaciones.id, titulo: publicaciones.titulo, skuMl: publicaciones.skuMl, skuId: publicaciones.skuId })
           .from(publicaciones)
           .where(and(eq(publicaciones.empresaId, empresaId), eq(publicaciones.id, publicacionId)));
-        if (!pub || pub.skuId || !pub.skuMl) return "omitido" as const;
+        if (!pub || pub.skuId || !pub.skuMl) return { tipo: "omitido" as const, bases: 0 };
 
-        const c = clasificarCombo(pub.skuMl, await leerSkus(tx, empresaId, codigosNecesarios(pub.skuMl)));
+        const codigos = codigosNecesarios(pub.skuMl);
+        const maestra = await leerMaestra(tx, empresaId, codigos);
+        const c = clasificarCombo(pub.skuMl, await leerSkus(tx, empresaId, codigos), new Set(maestra.keys()));
         if (c.estado === "ya_existe") {
           await vincularPublicacionASkuEnTx(tx, empresaId, usuarioId, pub.id, c.skuId);
-          return "enlazado" as const;
+          return { tipo: "enlazado" as const, bases: 0 };
         }
-        if (c.estado !== "listo") return "omitido" as const;
+        if (c.estado !== "listo" && c.estado !== "falta_inventario") return { tipo: "omitido" as const, bases: 0 };
+
+        // «Falta en inventario»: se crean los SKU base desde la maestra
+        // (código y nombre, stock 0). No se usa crearProductoTx porque
+        // hace upsert en costos_sku: acá la maestra no se toca.
+        const componentes: { codigoBase: string; cantidad: number; skuId: string }[] = [];
+        let bases = 0;
+        for (const p of c.componentes) {
+          if (p.skuId) {
+            componentes.push({ ...p, skuId: p.skuId });
+            continue;
+          }
+          const [base] = await tx
+            .insert(skus)
+            .values({ empresaId, codigo: p.codigoBase, nombre: maestra.get(p.codigoBase) || p.codigoBase })
+            .returning({ id: skus.id });
+          await registrarAuditoria(tx, {
+            empresaId,
+            usuarioId,
+            actorTipo: "persona",
+            accion: "crear_sku",
+            entidad: "sku",
+            entidadId: base.id,
+            detalle: `Creó el SKU ${p.codigoBase} desde la tabla maestra, como base del combo ${pub.skuMl} («Vincular combos»).`,
+          });
+          componentes.push({ ...p, skuId: base.id });
+          bases++;
+        }
 
         const [nuevo] = await tx
           .insert(skus)
@@ -100,21 +143,22 @@ export async function aplicarCombos(empresaId: string, usuarioId: string, public
           accion: "crear_sku",
           entidad: "sku",
           entidadId: nuevo.id,
-          detalle: `Creó el SKU combo ${pub.skuMl} desde «Vincular combos» (${c.componentes.map((p) => `${p.codigoBase} × ${p.cantidad}`).join(", ")}).`,
+          detalle: `Creó el SKU combo ${pub.skuMl} desde «Vincular combos» (${componentes.map((p) => `${p.codigoBase} × ${p.cantidad}`).join(", ")}).`,
         });
         await definirKitEnTx(
           tx,
           empresaId,
           usuarioId,
           nuevo.id,
-          c.componentes.map((p) => ({ skuComponenteId: p.skuId, cantidad: p.cantidad }))
+          componentes.map((p) => ({ skuComponenteId: p.skuId, cantidad: p.cantidad }))
         );
         await vincularPublicacionASkuEnTx(tx, empresaId, usuarioId, pub.id, nuevo.id);
-        return "creado" as const;
+        return { tipo: "creado" as const, bases };
       });
-      if (efecto === "creado") r.creados++;
-      else if (efecto === "enlazado") r.enlazados++;
+      if (efecto.tipo === "creado") r.creados++;
+      else if (efecto.tipo === "enlazado") r.enlazados++;
       else r.omitidos++;
+      r.basesCreadas += efecto.bases;
     } catch (error) {
       // Ej. otra pestaña creó el mismo código a la vez (23505): la
       // transacción se deshace entera y la próxima corrida lo enlaza.
