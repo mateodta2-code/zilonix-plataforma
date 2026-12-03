@@ -235,7 +235,11 @@ async function cuerpoErrorCorto(res: Response): Promise<CuerpoErrorMl> {
   }
 }
 
-export type RespuestaLecturaMl<T> = { ok: true; data: T } | { ok: false; status: number; error: CuerpoErrorMl };
+// `status` en la rama ok: la API de Reportes de Facturación responde 206
+// cuando el detalle llega incompleto (lib/ml/facturacion.ts lo avisa en
+// vez de mostrarlo como si fuera completo). Opcional para no romper a
+// nadie que arme esta respuesta a mano.
+export type RespuestaLecturaMl<T> = { ok: true; data: T; status?: number } | { ok: false; status: number; error: CuerpoErrorMl };
 
 // Issue #254 — lectura autenticada con cabeceras extra (Api-Version).
 // Toda llamada de Product Ads y de costos por ítem pasa por acá: nadie
@@ -288,7 +292,7 @@ export async function pedirLecturaMl<T>(
     const error = await cuerpoErrorCorto(res);
     return { ok: false, status: res.status, error };
   }
-  return { ok: true, data: (await res.json()) as T };
+  return { ok: true, data: (await res.json()) as T, status: res.status };
 }
 
 // Issue #828 — Mercado Libre deprecó el multiget GET /items?ids= (migrar
