@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Zilonix Seller — Investigación",
   "short_name": "Zilonix Investigación",
-  "version": "0.3.50",
+  "version": "0.3.51",
   "background": {
     "service_worker": "background.js"
   },
@@ -127,15 +127,9 @@
     },
     {
       "matches": [
-        "*://web-production-af270.up.railway.app/panel/investigacion*",
-        "*://web-staging-d979.up.railway.app/panel/investigacion*",
-        "*://web-production-af270.up.railway.app/panel/publicar*",
-        "*://web-staging-d979.up.railway.app/panel/publicar*",
-        "https://seller.zilonix.com/panel/investigacion*",
-        "https://seller.zilonix.com/panel/publicar*",
-        "*://web-production-af270.up.railway.app/panel/optimizacion*",
-        "*://web-staging-d979.up.railway.app/panel/optimizacion*",
-        "https://seller.zilonix.com/panel/optimizacion*"
+        "*://web-production-af270.up.railway.app/panel/*",
+        "*://web-staging-d979.up.railway.app/panel/*",
+        "https://seller.zilonix.com/panel/*"
       ],
       "js": [
         "marcador-zilonix.js"
