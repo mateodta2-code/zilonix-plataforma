@@ -1,5 +1,6 @@
 "use client";
 
+import { detectarExtension } from "@/lib/extension/detectarExtension";
 import { useEffect, useRef, useState } from "react";
 import { Boton } from "@/components/marco/Boton";
 import { BarraCarga } from "@/components/marco/BarraCarga";
@@ -82,6 +83,7 @@ export function CompetidoresExtension({ propia, cuentaMlId, siteId, idioma, sinP
   const [linkNuevo, setLinkNuevo] = useState("");
   const [buscando, setBuscando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [pideVerificacion, setPideVerificacion] = useState(false);
   const [avisoOk, setAvisoOk] = useState<string | null>(null);
   const [resultado, setResultado] = useState<Guardado | null>(null);
   const resultadoRef = useRef<Guardado | null>(null);
@@ -90,7 +92,9 @@ export function CompetidoresExtension({ propia, cuentaMlId, siteId, idioma, sinP
   const ultimoPedidoRef = useRef(0);
 
   useEffect(() => {
-    setConExtension(document.documentElement.getAttribute("data-zilonix-extension") === "1");
+    // Issue #881 — al navegar en el panel sin recargar, el marcador puede
+    // llegar después de montar: se reintenta antes de decir «sin extensión».
+    const cancelarDeteccion = detectarExtension(setConExtension);
     // Lo último que se leyó queda guardado en Zilonix, no en este navegador.
     let vigente = true;
     competidoresGuardadosAction({ cuentaMlId, itemId: propia.itemId }).then(
@@ -102,6 +106,7 @@ export function CompetidoresExtension({ propia, cuentaMlId, siteId, idioma, sinP
     );
     return () => {
       vigente = false;
+      cancelarDeteccion();
     };
   }, [cuentaMlId, propia.itemId]);
 
@@ -126,6 +131,7 @@ export function CompetidoresExtension({ propia, cuentaMlId, siteId, idioma, sinP
       setBuscando(false);
       if (m.tipo === "error") {
         setAviso(textoRazonCompetidores(m.razon));
+        setPideVerificacion(m.razon === "verificacion" || m.razon === "captcha");
         return;
       }
       // El modo es el que pidió esta página, no el que diga el mensaje.
@@ -166,6 +172,7 @@ export function CompetidoresExtension({ propia, cuentaMlId, siteId, idioma, sinP
     ultimoPedidoRef.current = Date.now();
     pedidoRef.current = pedido;
     setAviso(null);
+    setPideVerificacion(false);
     setAvisoOk(null);
     setBuscando(true);
     window.postMessage({ fuente: "zilonix-panel", tipo: "iniciar-competidores", payload: { ...payload, pais: paisDeSitio(siteId), excluirItemId: propia.itemId, tituloPropio: propia.titulo ?? "" } }, window.location.origin);
@@ -280,6 +287,11 @@ export function CompetidoresExtension({ propia, cuentaMlId, siteId, idioma, sinP
         </Boton>
       </form>
       {aviso ? <p className={styles.avisoError}>{aviso}</p> : null}
+      {aviso && pideVerificacion ? (
+        <Boton type="button" variante="secundario" chico onClick={() => window.postMessage({ fuente: "zilonix-panel", tipo: "enfocar-verificacion-ml" }, window.location.origin)}>
+          Abrir Mercado Libre
+        </Boton>
+      ) : null}
       {avisoOk ? <p className={styles.avisoOk}>{avisoOk}</p> : null}
       <BarraCarga sticky={false} estado={buscando ? "cargando" : "inactiva"} titulo="Leyendo el listado y las fichas en Mercado Libre…" ariaLabel="Progreso de la lectura de competidores" />
       {buscando ? <p className={styles.nota}>No cierres la pestaña que se abrió.</p> : null}

@@ -304,3 +304,17 @@ describe("qué cambió en una actualización", () => {
     expect(mal?.tipo === "ok" && mal.competidores[0].vendedorLink).toBeNull();
   });
 });
+
+describe("avisos de verificación y tiempo — issue #881", () => {
+  it("verificación: el texto exacto, y nunca «no trajo publicaciones»", () => {
+    const texto = "Mercado Libre pide verificar tu cuenta: abre la pestaña de Mercado Libre, verifica y vuelve a intentar.";
+    expect(textoRazonCompetidores("verificacion")).toBe(texto);
+    expect(textoRazonCompetidores("captcha")).toBe(texto);
+  });
+
+  it("tope de tiempo, listado vacío real y verificación tienen cada uno su aviso", () => {
+    expect(textoRazonCompetidores("tiempo_agotado")).toMatch(/no alcanzó a leer el listado a tiempo/);
+    expect(textoRazonCompetidores("sin_resultados")).toMatch(/no trajo publicaciones/);
+    expect(textoRazonCompetidores("tiempo_agotado")).not.toMatch(/no trajo publicaciones|verificar/);
+  });
+});

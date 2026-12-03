@@ -1,5 +1,6 @@
 "use client";
 
+import { TEXTO_VERIFICACION_ML } from "@/lib/optimizacion/competidoresExtension";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Chip } from "@/components/marco/Chip";
@@ -251,6 +252,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   // una plataforma nunca pisa ni borra el de otra.
   const [avisos, setAvisos] = useState<Record<string, string>>({});
   const respondioRef = useRef<Record<string, boolean>>({});
+  const [verificacionMl, setVerificacionMl] = useState(false);
   function ponerAviso(origen: string, texto: string | null) {
     setAvisos((actuales) => {
       if (texto === null) {
@@ -380,7 +382,11 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   useEffect(() => {
     if (conExtension !== false) return;
     const inicio = Date.now();
+    // Issue #881 — además de releer el atributo, se pide un ping al marcador.
+    const pedirPing = () => window.postMessage({ fuente: "zilonix-panel", tipo: "ping-extension" }, window.location.origin);
+    pedirPing();
     const id = setInterval(() => {
+      pedirPing();
       if (document.documentElement.hasAttribute("data-zilonix-extension")) {
         clearInterval(id);
         setConExtension(true);
@@ -421,6 +427,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     if (!queries.length) return;
     terminoEscaneoMlRef.current = termino;
     respondioRef.current.ml = false;
+    setVerificacionMl(false);
     ponerAviso("ml", null);
     ponerAviso("extension", null);
     setQueriesUsadas(queries);
@@ -507,6 +514,19 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
         // "Enviar a Zilonix" manual — sí pide confirmación, nunca se
         // agrega solo con recibir el mensaje.
         setPendiente({ plataforma: payload.plataforma, productos });
+        return;
+      }
+
+      // Issue #881 — Mercado Libre mandó la pestaña del escaneo a
+      // verificación/login: aviso exacto + botón que la enfoca. No se
+      // reintenta en silencio.
+      if (datos.tipo === "escaneo-verificacion") {
+        respondioRef.current.ml = true;
+        if (limiteMlRef.current) clearTimeout(limiteMlRef.current);
+        if (avisoRapidoMlRef.current) clearTimeout(avisoRapidoMlRef.current);
+        setEscaneoEnCurso(false);
+        setVerificacionMl(true);
+        ponerAviso("ml", TEXTO_VERIFICACION_ML);
         return;
       }
 
@@ -839,6 +859,11 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
       {Object.entries(avisos).map(([origen, texto]) => (
         <div key={origen} className={styles.insignia} role="alert">
           <Chip estado="peligro">{texto}</Chip>
+          {origen === "ml" && verificacionMl ? (
+            <button type="button" onClick={() => window.postMessage({ fuente: "zilonix-panel", tipo: "enfocar-verificacion-ml" }, window.location.origin)}>
+              Abrir Mercado Libre
+            </button>
+          ) : null}
         </div>
       ))}
 

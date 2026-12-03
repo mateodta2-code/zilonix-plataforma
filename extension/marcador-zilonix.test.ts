@@ -324,7 +324,43 @@ describe('"iniciar-competidores" / "zilonix:competidores-*" — Optimización, c
     const manifest = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8")) as { content_scripts: Array<{ js: string[]; matches: string[] }> };
     const puente = manifest.content_scripts.find((c) => c.js.includes("marcador-zilonix.js"))!;
     for (const host of ["web-production-af270.up.railway.app", "web-staging-d979.up.railway.app", "seller.zilonix.com"]) {
-      expect(puente.matches.some((m) => m.includes(host) && m.endsWith("/panel/optimizacion*"))).toBe(true);
+      expect(puente.matches.some((m) => m.includes(host) && m.endsWith("/panel/*"))).toBe(true);
     }
+  });
+});
+
+// Issue #881 — al navegar en el panel con Next.js (sin recargar el
+// documento) Chrome no vuelve a inyectar el content script: el marcador
+// tiene que estar desde cualquier página del panel que sí cargue completa,
+// y responder al ping de la página.
+describe("detección al navegar en el panel — issue #881", () => {
+  it("el marcador queda puesto al cargar /panel (Inicio), no solo en Investigación", async () => {
+    const { atributos } = await cargarMarcadorFresco("https://seller.zilonix.com", { pathname: "/panel" });
+    expect(atributos["data-zilonix-extension"]).toBe("1");
+  });
+
+  it("el manifest cubre /panel/* y ya no solo 3 rutas", async () => {
+    const { readFileSync } = await import("node:fs");
+    const manifest = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8")) as { version: string; content_scripts: Array<{ js: string[]; matches: string[] }> };
+    const puente = manifest.content_scripts.find((c) => c.js.includes("marcador-zilonix.js"))!;
+    expect(puente.matches.sort()).toEqual(["*://web-production-af270.up.railway.app/panel/*", "*://web-staging-d979.up.railway.app/panel/*", "https://seller.zilonix.com/panel/*"]);
+    expect(manifest.version).toBe("0.3.51");
+  });
+
+  it('"ping-extension" de la página (tras navegar sin recargar) se contesta con "pong-extension" y vuelve a poner el atributo', async () => {
+    const { enviarDesdeLaPagina, mensajesPostMessage, atributos } = await cargarMarcadorFresco("https://seller.zilonix.com", { pathname: "/panel/optimizacion" });
+    delete atributos["data-zilonix-extension"];
+    enviarDesdeLaPagina({ fuente: "zilonix-panel", tipo: "ping-extension" });
+    expect(mensajesPostMessage).toEqual([{ fuente: "zilonix-extension", tipo: "pong-extension" }]);
+    expect(atributos["data-zilonix-extension"]).toBe("1");
+  });
+
+  it("el aviso de verificación y el botón «Abrir Mercado Libre» viajan por el puente", async () => {
+    const sendMessageImpl = vi.fn();
+    const { enviarDesdeBackground, enviarDesdeLaPagina, mensajesPostMessage } = await cargarMarcadorFresco("https://seller.zilonix.com", { pathname: "/panel/investigacion", sendMessageImpl });
+    enviarDesdeBackground({ tipo: "zilonix:escaneo-verificacion", payload: {} });
+    expect(mensajesPostMessage).toEqual([{ fuente: "zilonix-extension", tipo: "escaneo-verificacion", payload: {} }]);
+    enviarDesdeLaPagina({ fuente: "zilonix-panel", tipo: "enfocar-verificacion-ml" });
+    expect(sendMessageImpl).toHaveBeenCalledWith({ tipo: "zilonix:enfocar-verificacion-ml", payload: undefined }, expect.any(Function));
   });
 });

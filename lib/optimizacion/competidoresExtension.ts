@@ -228,9 +228,15 @@ export function validarCompetidores(entrada: { itemId: string; termino: unknown;
   return { termino: m.termino || TERMINO_POR_LINK, candidatos: m.candidatos, competidores: m.competidores };
 }
 
+// Issue #881 — texto único (Investigación y Optimización) cuando Mercado
+// Libre manda la pestaña del escaneo a verificación o login.
+export const TEXTO_VERIFICACION_ML = "Mercado Libre pide verificar tu cuenta: abre la pestaña de Mercado Libre, verifica y vuelve a intentar.";
+
 const RAZONES: Record<string, string> = {
-  captcha: "Mercado Libre pidió verificar que eres una persona. Resuélvelo en esa pestaña y vuelve a buscar.",
+  captcha: TEXTO_VERIFICACION_ML,
+  verificacion: TEXTO_VERIFICACION_ML,
   sin_resultados: "La búsqueda no trajo publicaciones. Prueba con menos palabras (marca y modelo, por ejemplo).",
+  tiempo_agotado: "La extensión no alcanzó a leer el listado a tiempo. Mira la pestaña de Mercado Libre y vuelve a intentar.",
   no_se_pudo_abrir: "Chrome no dejó abrir la pestaña de búsqueda. Intenta de nuevo.",
   cerrada: "Se cerró la pestaña de búsqueda antes de terminar.",
 };

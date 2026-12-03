@@ -60,6 +60,7 @@ async function cargarContentFresco(hostname = "articulo.mercadolibre.com.co") {
     esMensajeDePropiaExtension: (remitente: { id?: string } | null | undefined, idPropio: string) => boolean;
     etiquetaAmbienteDeUrlApp: (urlApp: unknown) => string;
     esPaginaDeCuentasMl: () => boolean;
+    rutaDeVerificacionMl: (pathname: string) => boolean;
     csvNicho: (filas: Record<string, unknown>[]) => string;
     urlPaginaNichoSegura: (href: unknown, base: string, host: string) => string | null;
     unirProductosNicho: (a: Record<string, unknown>[], b: Record<string, unknown>[]) => Record<string, unknown>[];
@@ -579,5 +580,24 @@ describe("formatoPrecio — moneda y locale según el país (issue #520)", () =>
     const mod = await cargarContentFresco();
     expect(() => mod.formatoPrecio(10, "<x>")).not.toThrow();
     expect(mod.formatoPrecio(10, "<x>")).not.toContain("<");
+  });
+});
+
+// Issue #881 — Mercado Libre pide verificación en vez del listado.
+describe("rutaDeVerificacionMl — issue #881", () => {
+  it("/gz/account-verification (con y sin go=) y logins de ML -> true", async () => {
+    const mod = (await cargarContentFresco()) as unknown as { rutaDeVerificacionMl: (p: string) => boolean };
+    expect(mod.rutaDeVerificacionMl("/gz/account-verification")).toBe(true);
+    expect(mod.rutaDeVerificacionMl("/gz/account-verification/")).toBe(true);
+    expect(mod.rutaDeVerificacionMl("/jms/mco/lgz/login")).toBe(true);
+    expect(mod.rutaDeVerificacionMl("/jms/mco/login")).toBe(true);
+    expect(mod.rutaDeVerificacionMl("/login")).toBe(true);
+  });
+
+  it("un listado o una ficha normal -> false", async () => {
+    const mod = (await cargarContentFresco()) as unknown as { rutaDeVerificacionMl: (p: string) => boolean };
+    expect(mod.rutaDeVerificacionMl("/cargadores")).toBe(false);
+    expect(mod.rutaDeVerificacionMl("/MCO-123456789-reloj")).toBe(false);
+    expect(mod.rutaDeVerificacionMl(undefined as unknown as string)).toBe(false);
   });
 });
