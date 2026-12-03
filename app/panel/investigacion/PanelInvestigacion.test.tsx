@@ -27,8 +27,8 @@ function aparece(texto: string | RegExp): boolean {
 // dispara un escaneo real (ver dispatchListadoImportado abajo) —
 // mockeado solo para poder importar PanelInvestigacion.tsx en vitest.
 vi.mock("./actions", () => ({
-  generarQueriesAnalizarAction: async (termino: string) => ({ queries: [termino], iaDisponible: true }),
-  generarQueriesPlataformaAction: async (termino: string) => ({ queries: [termino], iaDisponible: true }),
+  generarQueriesAnalizarAction: async (termino: string) => ({ queries: [termino], iaDisponible: true, sinIaConectada: false }),
+  generarQueriesPlataformaAction: async (termino: string) => ({ queries: [termino], iaDisponible: true, sinIaConectada: false }),
 }));
 
 afterEach(() => {

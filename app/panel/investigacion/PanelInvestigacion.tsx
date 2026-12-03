@@ -215,6 +215,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
   const [queriesUsadas, setQueriesUsadas] = useState<string[]>([]);
   // Issue #884 — nota discreta cuando la IA no estuvo disponible.
   const [notaIaMl, setNotaIaMl] = useState<string | null>(null);
+  const [sinIaConectada, setSinIaConectada] = useState(false);
   const [notasIa, setNotasIa] = useState<Record<string, string | null>>({});
   const [escaneoPlataformaEnCurso, setEscaneoPlataformaEnCurso] = useState<string | null>(null);
   const [captchaPlataforma, setCaptchaPlataforma] = useState<string | null>(null);
@@ -428,6 +429,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
         const r = await generarQueriesAnalizarAction(termino);
         queries = r.queries;
         iaOk = r.iaDisponible;
+        setSinIaConectada(r.sinIaConectada);
       } catch {
         queries = completarQueriesAnalizar(termino, []);
         iaOk = false;
@@ -636,6 +638,7 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
     try {
       const r = await generarQueriesPlataformaAction(termino, clave);
       queries = r.queries;
+      if (r.sinIaConectada) setSinIaConectada(true);
       setNotasIa((n) => ({ ...n, [clave]: r.iaDisponible ? null : `Las variantes con IA no estaban disponibles; se usaron ${queries.length} búsquedas de respaldo.` }));
     } catch {
       queries = [termino];
@@ -940,6 +943,11 @@ export function PanelInvestigacion({ termino, tab }: { termino: string; tab: "de
         </div>
       ) : null}
 
+      {sinIaConectada ? (
+        <p className={styles.notaInsignia}>
+          Conecta tu IA para búsquedas más precisas. <Link href="/panel/conectar-ia">Conectar IA</Link>
+        </p>
+      ) : null}
       {notaIaMl ? <p className={styles.notaInsignia}>Mercado Libre: {notaIaMl}</p> : null}
       {Object.entries(notasIa).map(([clave, nota]) =>
         nota ? (
