@@ -18,6 +18,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasMl, publicaciones, publicacionesVariaciones } from "@/db/schema";
 import {
+  cuerpoItemUsableMl,
   LimiteMercadoLibreError,
   leerItemsBulkMl,
   MlNoAutorizadoError,
@@ -245,7 +246,10 @@ export async function leerSkusPublicacionesMl(token: string, ids: string[], opci
       // Issue #828 — sin status numérico pero con un ítem legible del lote
       // se toma como 200 (filaItemsBulkMl ya puso en body el ítem crudo de
       // la raíz, si vino así).
-      const item = fila.status === 200 || fila.status === null ? itemSkuDesdeCuerpoMl(fila.body) : null;
+      // Un body con solo id (sin campos de ítem) no cuenta aunque el sobre
+      // diga 200: va al respaldo GET /items/{id} de abajo, nunca se guarda
+      // como leído con SKU vacío.
+      const item = (fila.status === 200 || fila.status === null) && cuerpoItemUsableMl(fila.body) ? itemSkuDesdeCuerpoMl(fila.body) : null;
       if (!item || !lote.includes(item.id)) {
         if (fila.status !== null && fila.status !== 200) {
           // Fila con error propio (p. ej. status_code 404): código por causa.

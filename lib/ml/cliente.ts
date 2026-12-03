@@ -316,7 +316,15 @@ function esObjeto(valor: unknown): valor is Record<string, unknown> {
 }
 
 function tieneCamposDeItem(o: Record<string, unknown>): boolean {
-  return "title" in o || "attributes" in o || "variations" in o;
+  return "title" in o || "attributes" in o || "variations" in o || "seller_custom_field" in o;
+}
+
+// Issue #828 — un body con solo `id` (ML recortó los campos) no alcanza
+// para leer el SKU: guardarlo marcaría la publicación como leída con SKU
+// vacío. Solo cuenta como ítem si trae algún campo de donde sale el SKU o
+// el título.
+export function cuerpoItemUsableMl(cuerpo: unknown): boolean {
+  return esObjeto(cuerpo) && tieneCamposDeItem(cuerpo);
 }
 
 function idValido(valor: unknown): valor is string {
@@ -338,7 +346,7 @@ function statusHttpDe(valor: unknown): number | null {
 // Issue #828 — en producción (JCR) /items/bulk contestó 2xx pero cada fila
 // quedó sin status numérico («sin_status» en el log) y las 254 terminaron
 // en mp_http. Como no hay muestra oficial del JSON de bulk, se acepta
-// también: body con forma de ítem sin status (→ 200) y el ítem crudo en la
+// también: body con campos de ítem sin status (→ 200) y el ítem crudo en la
 // raíz, sin envoltorio (→ 200). El `status` de un ítem («active») es el de
 // la publicación, no un HTTP: nunca se lee.
 export function filaItemsBulkMl(fila: unknown): FilaItemsBulkMl {
@@ -348,7 +356,8 @@ export function filaItemsBulkMl(fila: unknown): FilaItemsBulkMl {
   let status = statusHttpDe(f.status_code ?? f.code);
   let body: unknown = f.body ?? null;
   if (esObjeto(body)) {
-    if (status === null && (idValido(body.id) || tieneCamposDeItem(body))) status = 200;
+    // Solo con campos de ítem: un body con solo id deja status null.
+    if (status === null && tieneCamposDeItem(body)) status = 200;
   } else if (body === null && idValido(f.id) && tieneCamposDeItem(f)) {
     body = f;
     if (status === null) status = 200;

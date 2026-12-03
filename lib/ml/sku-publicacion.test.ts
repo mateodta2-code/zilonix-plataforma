@@ -310,6 +310,38 @@ describe("leerSkusPublicacionesMl — formatos de /items/bulk (issue #828)", () 
     expect(urls.find((u) => u.includes("/items/MCO1"))).toContain("include_attributes=all");
   });
 
+  it.each([
+    ["sin status_code", { id: "MCO1", body: { id: "MCO1" } }],
+    ["con status_code 200 (el sobre no basta)", { status_code: 200, id: "MCO1", body: { id: "MCO1" } }],
+  ])("body con solo id, %s: va a GET /items/MCO1 y guarda el SKU de ese 200", async (_caso, fila) => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        if (url.includes("/items/bulk")) return respuesta(200, [fila]);
+        if (url.includes("/items/MCO1")) return respuesta(200, { id: "MCO1", attributes: [sellerSku("respaldo")] });
+        throw new Error(`fetch no esperado: ${url}`);
+      })
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    expect(urls.some((u) => u.includes("/items/MCO1"))).toBe(true);
+    expect(r.items.get("MCO1")?.skuMl).toBe("RESPALDO");
+    expect(r.errores.size).toBe(0);
+  });
+
+  it("body con solo id y respaldo fallido: mp_http, nunca leído con SKU vacío", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (url.includes("/items/bulk") ? respuesta(200, [{ status_code: 200, id: "MCO1", body: { id: "MCO1" } }]) : respuesta(200, { message: "x" })))
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    expect(r.items.has("MCO1")).toBe(false);
+    expect(r.errores.get("MCO1")).toBe("mp_http");
+  });
+
   it("todo falla: mp_http y aviso rojo con el motivo; el log solo trae status y claves", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal(
@@ -332,6 +364,8 @@ describe("leerSkusPublicacionesMl — formatos de /items/bulk (issue #828)", () 
   it("filaItemsBulkMl: formato clásico intacto y error sin forma de ítem sin status", () => {
     expect(filaItemsBulkMl({ status_code: 200, id: "MCO1", body: { id: "MCO1" } })).toMatchObject({ id: "MCO1", status: 200 });
     expect(filaItemsBulkMl({ id: "MCO1", body: { message: "x" } })).toMatchObject({ id: "MCO1", status: null });
+    expect(filaItemsBulkMl({ id: "MCO1", body: { id: "MCO1" } }).status).toBeNull();
+    expect(filaItemsBulkMl({ id: "MCO1", body: { id: "MCO1", seller_custom_field: "a" } }).status).toBe(200);
     expect(filaItemsBulkMl({ id: "MCO1", status: "active" }).status).toBeNull();
   });
 });
