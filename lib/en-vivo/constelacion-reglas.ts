@@ -39,12 +39,17 @@ export type Marketplace = "ml" | "falabella";
 export const NOMBRE_MARKETPLACE: Record<Marketplace, string> = { ml: "Mercado Libre", falabella: "Falabella" };
 
 export type Conteos = Record<EstadoConstelacion, number>;
-export type NodoCuenta = { id: string; nombre: string; marketplace: Marketplace; movimientos: number; conteos: Conteos };
+// vendido (2-dic-2026): plata vendida hoy en `DatosConstelacion.moneda`.
+export type NodoCuenta = { id: string; nombre: string; marketplace: Marketplace; movimientos: number; conteos: Conteos; vendido: number };
 export type Movimiento = { id: string; tipo: TipoMovimiento; ts: string; cuentaId: string; pedido: string };
 export type DatosConstelacion = {
   generadoTs: string;
   totalMovimientos: number;
   totales: Conteos;
+  // Plata vendida hoy (todas las cuentas) en la moneda de más pedidos, la
+  // misma regla que el resto de En vivo. Otras monedas no se mezclan.
+  moneda: string;
+  vendido: number;
   cuentas: NodoCuenta[];
   // Cuentas conectadas que no se dibujan (pasan de MAX_TIENDAS_CONSTELACION).
   cuentasFuera: number;

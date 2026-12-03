@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codigoDepartamento, DEPARTAMENTOS, proyectar, PUNTOS_SILUETA } from "./mapa-colombia";
+import { codigoDepartamento, DEPARTAMENTOS, ISLAS_SAN_ANDRES, proyectar, PUNTOS_SILUETA, RECUADRO_SAN_ANDRES } from "./mapa-colombia";
 import { destinoDeEnvio } from "@/lib/finanzas/venta-ml";
 
 describe("mapa de Colombia (Inicio «En vivo»)", () => {
@@ -32,6 +32,20 @@ describe("mapa de Colombia (Inicio «En vivo»)", () => {
       const cerca = PUNTOS_SILUETA.some((p) => Math.hypot(p.x - x, p.y - y) <= 1.5);
       expect(cerca, d.nombre).toBe(true);
     }
+  });
+});
+
+describe("San Andrés y Providencia", () => {
+  it("las islas y el punto del departamento quedan dentro del recuadro, y el punto cae sobre San Andrés", () => {
+    const r = RECUADRO_SAN_ANDRES;
+    const dentro = (p: { x: number; y: number }) => p.x > r.x && p.x < r.x + r.ancho && p.y > r.y && p.y < r.y + r.alto;
+    for (const isla of ISLAS_SAN_ANDRES) expect(dentro(isla)).toBe(true);
+    const sap = DEPARTAMENTOS.find((d) => d.codigo === "SAP")!;
+    const punto = proyectar(sap.lat, sap.lon);
+    expect(dentro(punto)).toBe(true);
+    expect(ISLAS_SAN_ANDRES.some((p) => Math.hypot(p.x - punto.x, p.y - punto.y) <= 0.6)).toBe(true);
+    // El recuadro no tapa la silueta del continente.
+    expect(PUNTOS_SILUETA.some(dentro)).toBe(false);
   });
 });
 

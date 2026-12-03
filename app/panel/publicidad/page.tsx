@@ -176,7 +176,11 @@ export default async function PublicidadPage({
         descripcion="Product Ads de la cuenta, leídos de lo que ya está guardado. Esta pantalla no modifica campañas en Mercado Libre."
         accion={
           cuentaId ? (
-            <FormActualizar cuentaMlId={cuentaId} />
+            <FormActualizar
+              cuentaMlId={cuentaId}
+              ultimaTs={(tablero?.ultimaActualizacion?.terminadaTs ?? tablero?.ultimaActualizacion?.iniciadaTs)?.toISOString() ?? null}
+              enCurso={tablero?.enCurso ?? false}
+            />
           ) : null
         }
       />
@@ -280,7 +284,7 @@ function Cuerpo({
     return <EstadoVacio>La primera sincronización está en curso. Los datos aparecen cuando termine.</EstadoVacio>;
   }
   if (sinAnunciante) {
-    return <EstadoVacio>Todavía no hay una sincronización de esta cuenta. Usá Actualizar ahora.</EstadoVacio>;
+    return <EstadoVacio>Todavía no hay una sincronización de esta cuenta. Se pide sola en unos segundos; los datos aparecen cuando termine.</EstadoVacio>;
   }
 
   const siteId = tablero.anunciante?.siteId ?? "MCO";

@@ -27,7 +27,7 @@ import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 // Issue #256 — pestaña "Ganancia real por producto". Solo lectura: los
 // costos son de Finanzas y los precios y comisiones, la última foto que
-// guardó "Actualizar ahora". Nada de acá escribe en Mercado Libre.
+// guardó la actualización de publicidad (automática desde 2-dic-2026). Nada de acá escribe en Mercado Libre.
 
 const ROTULO_BANDA: Record<FiltroBanda, string> = {
   todas: "Todas",
@@ -91,7 +91,7 @@ export function GananciaProductos({
         <span className={styles.nota}>
           {datos.consultadoTs
             ? `Precios y comisiones consultados a Mercado Libre el ${fechaHoraBogota(datos.consultadoTs)}`
-            : "Todavía no hay precios ni comisiones consultados a Mercado Libre. Usá Actualizar ahora."}
+            : "Todavía no hay precios ni comisiones consultados a Mercado Libre. La publicidad se actualiza sola en unos minutos."}
         </span>
       </div>
 

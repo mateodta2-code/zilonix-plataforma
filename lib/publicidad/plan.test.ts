@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  cuentasQueTocanEnFondo,
+  textoHace,
+  tocaRefrescoAutomatico,
   DIAS_BACKFILL,
   DIAS_INCREMENTAL,
   DIAS_MAX_API,
@@ -322,5 +325,64 @@ describe("rango de sincronización de publicidad (issue #254)", () => {
     expect(convieneOtraTandaTrasCorte("dias", "2026-10-20", "2026-10-22")).toBe(true);
     expect(convieneOtraTandaTrasCorte("dias", "2026-10-20", "2026-10-20")).toBe(false);
     expect(convieneOtraTandaTrasCorte("dias", "2026-10-20", null)).toBe(false);
+  });
+});
+
+// Actualización automática de Publicidad (2-dic-2026).
+
+describe("tocaRefrescoAutomatico", () => {
+  const T = 1_000_000_000;
+  const min = (m: number) => m * 60_000;
+  it("sin datos, pide; con datos de 30 min o más, pide; con menos, no", () => {
+    expect(tocaRefrescoAutomatico(T, null, null, false)).toBe(true);
+    expect(tocaRefrescoAutomatico(T, T - min(30), null, false)).toBe(true);
+    expect(tocaRefrescoAutomatico(T, T - min(29), null, false)).toBe(false);
+  });
+  it("no pide si hay una en curso ni si esta pestaña lo intentó hace menos de 30 min", () => {
+    expect(tocaRefrescoAutomatico(T, null, null, true)).toBe(false);
+    expect(tocaRefrescoAutomatico(T, T - min(90), T - min(5), false)).toBe(false);
+    expect(tocaRefrescoAutomatico(T, T - min(90), T - min(30), false)).toBe(true);
+  });
+});
+
+describe("textoHace", () => {
+  const T = 1_000_000_000;
+  it("minutos, horas y días", () => {
+    expect(textoHace(T, T - 20_000)).toBe("hace un momento");
+    expect(textoHace(T, T - 5 * 60_000)).toBe("hace 5 min");
+    expect(textoHace(T, T - 3 * 3_600_000)).toBe("hace 3 h");
+    expect(textoHace(T, T - 26 * 3_600_000)).toBe("hace 1 día");
+  });
+});
+
+describe("cuentasQueTocanEnFondo (Inicio)", () => {
+  const ahora = new Date("2026-12-02T15:00:00Z");
+  const hace = (min: number) => new Date(ahora.getTime() - min * 60_000);
+  it("toca la que nunca se sincronizó y la de hace 30 min o más; no la reciente", () => {
+    const r = cuentasQueTocanEnFondo(
+      [
+        { id: "nunca", estadoAcceso: null, ultima: null },
+        { id: "vieja", estadoAcceso: "ok", ultima: { estado: "ok", iniciadaTs: hace(45) } },
+        { id: "reciente", estadoAcceso: "ok", ultima: { estado: "ok", iniciadaTs: hace(10) } },
+        { id: "fallo-reciente", estadoAcceso: "ok", ultima: { estado: "error", iniciadaTs: hace(5) } },
+      ],
+      ahora,
+      new Set()
+    );
+    expect(r).toEqual(["nunca", "vieja"]);
+  });
+  it("salta las sin Product Ads, sin permiso, en curso o ya lanzadas; una en curso abandonada sí toca", () => {
+    const r = cuentasQueTocanEnFondo(
+      [
+        { id: "sin-ads", estadoAcceso: "sin_product_ads", ultima: null },
+        { id: "sin-permiso", estadoAcceso: "sin_permiso_app", ultima: null },
+        { id: "en-curso", estadoAcceso: "ok", ultima: { estado: "en_curso", iniciadaTs: hace(31 - 2) } },
+        { id: "abandonada", estadoAcceso: "ok", ultima: { estado: "en_curso", iniciadaTs: hace(40) } },
+        { id: "lanzada", estadoAcceso: "ok", ultima: null },
+      ],
+      ahora,
+      new Set(["lanzada"])
+    );
+    expect(r).toEqual(["abandonada"]);
   });
 });

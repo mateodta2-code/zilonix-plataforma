@@ -14,6 +14,55 @@ export const DIAS_TRAMO = 7;
 export const DIAS_MAX_API = 90;
 export const MINUTOS_REFRESCO_MANUAL = 10;
 export const MINUTOS_EN_CURSO_ABANDONADO = 30;
+// Actualización automática de la pantalla (2-dic-2026, pedido del
+// usuario: sin botón «Actualizar ahora»). Con la página abierta se pide
+// sola cuando los datos tienen 30 minutos o más. No va más seguido:
+// Mercado Libre refresca las métricas de anuncios una vez al día (cerca de
+// las 10:00) y cada corrida tarda minutos.
+export const MINUTOS_REFRESCO_AUTOMATICO = 30;
+
+// ¿Toca pedirla ahora? No si ya hay una en curso (de otra pestaña o del
+// cron), ni si esta pestaña ya lo intentó hace menos de 30 minutos (así un
+// error no se repite cada minuto).
+export function tocaRefrescoAutomatico(ahoraMs: number, ultimaMs: number | null, ultimoIntentoMs: number | null, enCurso: boolean): boolean {
+  if (enCurso) return false;
+  const espera = MINUTOS_REFRESCO_AUTOMATICO * 60_000;
+  if (ultimoIntentoMs !== null && ahoraMs - ultimoIntentoMs < espera) return false;
+  return ultimaMs === null || ahoraMs - ultimaMs >= espera;
+}
+
+// Actualización desde Inicio (2-dic-2026): qué cuentas tocan. Se saltan
+// las ya lanzadas desde este proceso, las sin Product Ads o sin permiso de
+// la app, y las que no cumplen tocaRefrescoAutomatico contando desde el
+// último INTENTO (también si falló), con «en curso» vigente por 30 min.
+export type CuentaParaFondo = {
+  id: string;
+  estadoAcceso: string | null;
+  ultima: { estado: string; iniciadaTs: Date } | null;
+};
+export function cuentasQueTocanEnFondo(cuentas: CuentaParaFondo[], ahora: Date, yaLanzadas: ReadonlySet<string>): string[] {
+  return cuentas
+    .filter((c) => {
+      if (yaLanzadas.has(c.id)) return false;
+      if (c.estadoAcceso === "sin_product_ads" || c.estadoAcceso === "sin_permiso_app") return false;
+      const ultimaMs = c.ultima ? c.ultima.iniciadaTs.getTime() : null;
+      const enCurso =
+        c.ultima?.estado === "en_curso" && ultimaMs !== null && ahora.getTime() - ultimaMs < MINUTOS_EN_CURSO_ABANDONADO * 60_000;
+      return tocaRefrescoAutomatico(ahora.getTime(), ultimaMs, null, enCurso);
+    })
+    .map((c) => c.id);
+}
+
+// «hace 5 min», para el texto junto al título.
+export function textoHace(ahoraMs: number, ms: number): string {
+  const minutos = Math.max(0, Math.floor((ahoraMs - ms) / 60_000));
+  if (minutos < 1) return "hace un momento";
+  if (minutos < 60) return `hace ${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return `hace ${horas} h`;
+  const dias = Math.floor(horas / 24);
+  return dias === 1 ? "hace 1 día" : `hace ${dias} días`;
+}
 // Con el cron horario, una cuenta ya ok no vuelve a Mercado Libre
 // hasta pasadas ~20 h: el ritmo queda diario aunque el workflow
 // despierte cada hora. Un error real espera una hora para no gastar
