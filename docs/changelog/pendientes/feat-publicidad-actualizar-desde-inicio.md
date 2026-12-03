@@ -1,0 +1,7 @@
+- **feat-publicidad-actualizar-desde-inicio** — **Publicidad también se actualiza al abrir Inicio.** Antes solo se actualizaba sola con la página de Publicidad abierta.
+  - **Cuándo:** al abrir Inicio, y cada 30 minutos mientras siga abierto y visible (por ejemplo, un TV con «En vivo»), se piden por detrás las cuentas que tengan datos de 30 minutos o más. No se dibuja nada.
+  - **Cómo:** `actualizarPublicidadEnFondoAction` responde enseguida y la actualización corre en segundo plano en el servidor (`lanzarRefrescoPublicidadEnFondo`), cuenta por cuenta. No se espera: las Server Actions de una página van en fila, y una de varios minutos frenaría el refresco de «En vivo».
+  - **Qué cuentas:** las elige `cuentasQueTocanEnFondo` (`lib/publicidad/plan.ts`). Salta las cuentas sin Product Ads o sin permiso de la app, las que están en curso, las ya lanzadas desde ese proceso y las de una empresa suspendida. Cuenta desde el último intento, así un error no se repite cada vez que alguien abre Inicio. Usa `refrescarPublicidadManual`, con los mismos frenos.
+  - **Permiso:** solo para quien tiene Publicidad (consultar). Sin permiso, no pasa nada.
+  - **Por qué:** en producción el cron de publicidad está apagado.
+  - Guía de Publicidad actualizada. Sin migración.

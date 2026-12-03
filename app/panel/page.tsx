@@ -12,6 +12,7 @@ import { InicioFinanzas } from "@/components/finanzas/InicioFinanzas";
 import { EnVivo } from "@/components/en-vivo/EnVivo";
 import { leerEnVivo } from "@/lib/en-vivo/datos";
 import { ChecklistOnboarding } from "@/components/panel/ChecklistOnboarding";
+import { ActualizarPublicidadEnFondo } from "./publicidad/ActualizarEnFondo";
 import { TarjetaKpi } from "@/components/marco/TarjetaKpi";
 import { iconoDeClave } from "@/components/marco/iconos";
 import styles from "./page.module.css";
@@ -150,6 +151,9 @@ export default async function PanelPage({ searchParams = {} }: { searchParams?: 
       <ChecklistOnboarding empresaId={activa.id} puedeConectarMl={puedeConectarMl} puedeVerPedidos={vePedidosYDespachos} />
 
       {enVivo && <EnVivo key={activa.id} empresaId={activa.id} inicial={enVivo} puedeFijarMeta={rolNombre === "Dueño"} />}
+
+      {/* Publicidad se actualiza por detrás al abrir Inicio (2-dic-2026): no dibuja nada. */}
+      {tienePermiso(permisos, "publicidad", "consultar") && <ActualizarPublicidadEnFondo key={`pub-${activa.id}`} empresaId={activa.id} />}
 
       {finanzas ? (
         <InicioFinanzas {...finanzas} operacion={operacion} />

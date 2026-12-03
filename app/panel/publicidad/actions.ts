@@ -65,6 +65,33 @@ export async function actualizarPublicidadAction(formData: FormData): Promise<Re
   }
 }
 
+// Inicio (2-dic-2026): al abrirlo, la publicidad de las cuentas se
+// actualiza por detrás si tiene 30 minutos o más. Responde enseguida con
+// cuántas cuentas lanzó (lib/trabajos/sincronizarPublicidad.ts). Sin
+// permiso de Publicidad, o si falla, no hace nada ni avisa: Inicio no
+// muestra nada de esto.
+export async function actualizarPublicidadEnFondoAction(): Promise<number> {
+  const usuario = await obtenerOCrearUsuarioActual();
+  if (!usuario) return 0;
+  const propias = await listarEmpresasDeUsuario(usuario.id);
+  const empresaIdCookie = cookies().get("empresa_actual")?.value;
+  const empresa = propias.find((e) => e.id === empresaIdCookie) ?? propias[0];
+  if (!empresa) return 0;
+  try {
+    await requierePermiso(usuario.id, empresa.id, "publicidad", "consultar");
+  } catch (error) {
+    if (!(error instanceof SinPermisoError)) throw error;
+    return 0;
+  }
+  try {
+    const { lanzarRefrescoPublicidadEnFondo } = await import("@/lib/trabajos/sincronizarPublicidad");
+    return await lanzarRefrescoPublicidadEnFondo(empresa.id, usuario.id);
+  } catch (error) {
+    console.error("[app/panel/publicidad] actualización desde Inicio falló:", textoErrorCorto(error));
+    return 0;
+  }
+}
+
 export type ResultadoMeta = { ok: boolean; aviso: string };
 
 // Semáforo de productos (16-nov): cada comercio fija su meta de margen.
