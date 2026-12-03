@@ -34,9 +34,13 @@ export function etiquetaOrigen(origen: string): string {
   return ETIQUETA_ORIGEN[origen] ?? origen;
 }
 
-// Pedido de Franky: 11 columnas en español, el producto después del SKU
+// Pedido de Franky: 13 columnas en español, el producto después del SKU
 // y el responsable al final. Sin delta_*, sin referencia (era un UUID
 // interno: Origen + Nota ya dicen de dónde viene) y sin correo.
+// «Disponible antes/después» (3-dic) van justo después de los saldos
+// físicos: una reserva aparta unidades sin moverlas (el saldo no cambia
+// pero el disponible sí) y la confirmación baja el saldo sin tocar el
+// disponible, que ya se había restado en la reserva.
 export const ENCABEZADOS_KARDEX = [
   "Fecha",
   "Tipo",
@@ -47,13 +51,15 @@ export const ENCABEZADOS_KARDEX = [
   "Cantidad",
   "Saldo antes",
   "Saldo después",
+  "Disponible antes",
+  "Disponible después",
   "Nota",
   "Responsable",
 ] as const;
 
 export type FilaParaExportar = Pick<
   FilaTrazabilidad,
-  "ts" | "tipo" | "origen" | "skuCodigo" | "productoNombre" | "bodegaNombre" | "cantidad" | "saldoAntes" | "saldoDespues" | "nota" | "actorTipo" | "responsableNombre"
+  "ts" | "tipo" | "origen" | "skuCodigo" | "productoNombre" | "bodegaNombre" | "cantidad" | "saldoAntes" | "saldoDespues" | "saldoDisponible" | "deltaDisponible" | "nota" | "actorTipo" | "responsableNombre"
 >;
 
 // Mismo criterio que la pantalla: «Sistema», el nombre o «Persona»
@@ -68,6 +74,8 @@ export function responsableParaExportar(f: Pick<FilaTrazabilidad, "actorTipo" | 
 // numérica real y el CSV como "-5" / "12345", sin punto de miles (nunca
 // toLocaleString: en es-CO el punto es de miles y Excel lo leería mal).
 // La fecha es solo el día en Bogotá (fechaArchivoBogota), sin hora.
+// saldoDisponible es el disponible DESPUÉS del movimiento: el de antes
+// es ese menos deltaDisponible.
 export function filaKardexParaExportar(f: FilaParaExportar): ValorCsv[] {
   return [
     fechaArchivoBogota(f.ts),
@@ -79,6 +87,8 @@ export function filaKardexParaExportar(f: FilaParaExportar): ValorCsv[] {
     f.cantidad,
     f.saldoAntes,
     f.saldoDespues,
+    f.saldoDisponible - f.deltaDisponible,
+    f.saldoDisponible,
     f.nota ?? "",
     responsableParaExportar(f),
   ];

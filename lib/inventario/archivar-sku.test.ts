@@ -7,12 +7,17 @@ vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
 import {
   calcularMotivos,
   codigoConfirmado,
+  MAXIMO_LOTE_ARCHIVAR,
   parsearFiltroArchivados,
+  parsearIdsLote,
   resumenMotivosArchivar,
   resumenMotivosEliminar,
+  rutaListaSku,
   textoAvisoArchivar,
+  textoAvisoLote,
   textoMotivoArchivar,
   textoMotivoEliminar,
+  type ResultadoLoteSku,
   type UsosSku,
 } from "./archivar-sku";
 
@@ -77,5 +82,69 @@ describe("archivar y eliminar SKU", () => {
     expect(codigoConfirmado("FULLIN0002", "FULLIN0001")).toBe(false);
     expect(codigoConfirmado("", "FULLIN0001")).toBe(false);
     expect(codigoConfirmado(null, "FULLIN0001")).toBe(false);
+  });
+});
+
+// Refs #280 — archivar / desarchivar varios desde la selección de /panel/sku.
+describe("archivar y desarchivar en lote", () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const LOTE_VACIO: ResultadoLoteSku = { accion: "archivar", hechos: [], yaEstaban: [], fallidos: [], excedente: 0 };
+
+  it("ids: únicos (sin distinguir mayúsculas), UUID válidos y sin espacios; lo inválido se ignora", () => {
+    const id = uuid(1);
+    expect(parsearIdsLote([id, ` ${id.toUpperCase()} `, "no-es-uuid", "", null, 5, uuid(2)])).toEqual({ ids: [id, uuid(2)], excedente: 0 });
+    expect(parsearIdsLote([])).toEqual({ ids: [], excedente: 0 });
+  });
+
+  it("ids: tope de 25 (la página); el excedente no se procesa y se cuenta", () => {
+    expect(MAXIMO_LOTE_ARCHIVAR).toBe(25);
+    const r = parsearIdsLote(Array.from({ length: 30 }, (_, i) => uuid(i + 1)));
+    expect(r.ids).toHaveLength(25);
+    expect(r.ids[24]).toBe(uuid(25));
+    expect(r.excedente).toBe(5);
+  });
+
+  it("aviso: nada elegido", () => {
+    expect(textoAvisoLote(LOTE_VACIO)).toEqual({ clave: "error", mensaje: "No elegiste ningún producto." });
+  });
+
+  it("aviso: uno y varios, archivar y desarchivar", () => {
+    expect(textoAvisoLote({ ...LOTE_VACIO, hechos: ["A-1"] })).toEqual({ clave: "ok", mensaje: "1 producto archivado. Su stock y su historial se conservan." });
+    expect(textoAvisoLote({ ...LOTE_VACIO, hechos: ["A-1", "A-2", "A-3"] }).mensaje).toBe("3 productos archivados. Su stock y su historial se conservan.");
+    expect(textoAvisoLote({ ...LOTE_VACIO, accion: "desarchivar", hechos: ["A-1", "A-2"] })).toEqual({ clave: "ok", mensaje: "2 productos desarchivados." });
+  });
+
+  it("aviso: mixto con bloqueados y ya archivados (éxito parcial)", () => {
+    const r = textoAvisoLote({
+      ...LOTE_VACIO,
+      hechos: ["A-1", "A-2"],
+      yaEstaban: ["A-3"],
+      fallidos: [{ codigo: "COMP-1", motivo: "Es componente de un kit vigente: primero quítalo del kit o archiva el kit." }],
+    });
+    expect(r).toEqual({
+      clave: "ok",
+      mensaje:
+        "2 productos archivados. Su stock y su historial se conservan. 1 ya estaba archivado (A-3). No se pudo archivar: COMP-1 (Es componente de un kit vigente: primero quítalo del kit o archiva el kit).",
+    });
+  });
+
+  it("aviso: todos bloqueados es error; más de 5 fallidos se resumen; el excedente se avisa", () => {
+    const fallidos = Array.from({ length: 7 }, (_, i) => ({ codigo: `K-${i + 1}`, motivo: "Bloqueado" }));
+    const r = textoAvisoLote({ ...LOTE_VACIO, fallidos, excedente: 3 });
+    expect(r.clave).toBe("error");
+    expect(r.mensaje).toBe(
+      "No se pudo archivar: K-1 (Bloqueado); K-2 (Bloqueado); K-3 (Bloqueado); K-4 (Bloqueado); K-5 (Bloqueado) y 2 más. Solo se procesan 25 por vez: 3 quedaron sin procesar."
+    );
+    expect(textoAvisoLote({ ...LOTE_VACIO, yaEstaban: ["A-1", "A-2"] })).toEqual({ clave: "ok", mensaje: "2 ya estaban archivados." });
+  });
+
+  it("ruta de vuelta: misma pestaña y filtros, solo parámetros de la lista blanca", () => {
+    expect(rutaListaSku({})).toBe("/panel/sku");
+    expect(rutaListaSku({ q: " taza ", tipo: "kit", orden: "codigo_asc", pagina: "3", archivados: "1" })).toBe(
+      "/panel/sku?q=taza&tipo=kit&orden=codigo_asc&archivados=1&pagina=3"
+    );
+    expect(rutaListaSku({ pagina: "1", archivados: "0", tipo: "x'; drop", orden: "<script>" })).toBe("/panel/sku");
+    expect(rutaListaSku({ q: "a&b=c" })).toBe("/panel/sku?q=a%26b%3Dc");
+    expect(rutaListaSku({ q: "x".repeat(150) })).toBe(`/panel/sku?q=${"x".repeat(100)}`);
   });
 });
