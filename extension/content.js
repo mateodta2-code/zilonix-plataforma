@@ -1818,9 +1818,34 @@
   // fallo de lectura (tipoDePagina no reconoce nada, leerProducto no
   // trae título) se reporta como un fallo genérico — nunca se inventa
   // que fue específicamente un captcha sin poder confirmarlo.
-  function esPaginaDeCuentasMl() {
-    return typeof location !== "undefined" && typeof location.hostname === "string" && /(^|\.)accounts\.mercado(libre|livre)\.com/i.test(location.hostname);
+  // Issue #881 — además del subdominio de cuentas, Mercado Libre manda
+  // a /gz/account-verification (con o sin `go=`) o a una ruta de login
+  // (/jms/<sitio>/login, /login) cuando pide verificar la cuenta. La
+  // redirección pierde el marcador _zilonix_escaneo=1, así que esto se
+  // decide solo por host y ruta. Nunca se intenta resolver ni saltar.
+  function rutaDeVerificacionMl(pathname) {
+    if (typeof pathname !== "string") return false;
+    return /^\/gz\/account-verification(\/|$)/i.test(pathname) || /^\/jms\/[^/]+\/(?:[^/]+\/)*login(\/|$)/i.test(pathname) || /^\/(login|registration)(\/|$)/i.test(pathname);
   }
+  function esPaginaDeCuentasMl() {
+    if (typeof location === "undefined") return false;
+    if (typeof location.hostname === "string" && /(^|\.)accounts\.mercado(libre|livre)\.com/i.test(location.hostname)) return true;
+    return rutaDeVerificacionMl(location.pathname);
+  }
+
+  // Issue #881 — avisa a background.js que ESTA pestaña terminó en una
+  // página de verificación/login. background.js decide, por el id de la
+  // pestaña, si es una que él abrió para un escaneo; si no, lo ignora.
+  function avisarVerificacionSiCorresponde() {
+    if (!esPaginaDeCuentasMl()) return;
+    if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    try {
+      chrome.runtime.sendMessage({ tipo: "zilonix:verificacion-ml" }, () => void chrome.runtime.lastError);
+    } catch {
+      // Contexto de la extensión invalidado — nunca rompe la página.
+    }
+  }
+  avisarVerificacionSiCorresponde();
 
   // Issue #44 — la lectura real para "Importar publicación desde un
   // link": mismo par de funciones que ya usa el botón "Importar a
@@ -2045,6 +2070,7 @@
       esMensajeDePropiaExtension,
       etiquetaAmbienteDeUrlApp,
       esPaginaDeCuentasMl,
+      rutaDeVerificacionMl,
       // Análisis del nicho — puras (sin DOM ni chrome).
       csvNicho,
       urlPaginaNichoSegura,
