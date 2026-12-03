@@ -10,6 +10,8 @@ import {
   calcularUtilidadFalabella,
   construirMaestraFalabella,
   construirReferenciasEstimacionFalabella,
+  DIA_MAXIMO_COBRO_PUBLICIDAD,
+  fechaImputacionCargoSinOrden,
   type ItemApiFalabella,
   type ResultadoUtilidadFalabella,
 } from "./utilidad-falabella";
@@ -173,7 +175,11 @@ export async function listarUtilidadFalabella(
     const moneda = pedidos[0]?.moneda ?? null;
 
     const numeros = [...new Set(pedidos.flatMap((x) => [x.pedidoIdExterno, x.numeroOrden].filter((n): n is string => !!n)))];
-    const movimientos = await tx
+    // La publicidad cobrada los primeros días del mes siguiente es de
+    // este periodo (fechaImputacionCargoSinOrden): se trae unos días de
+    // más y se decide abajo, por fecha de imputación, qué cargo entra.
+    const hastaAmpliado = sumarDias(filtro.hasta, DIA_MAXIMO_COBRO_PUBLICIDAD);
+    const movimientosLeidos = await tx
       .select({
         cuentaId: m.cuentaFalabellaId,
         numeroOrden: m.numeroOrden,
@@ -182,6 +188,7 @@ export async function listarUtilidadFalabella(
         monto: m.monto,
         moneda: m.moneda,
         tipoTransaccion: m.tipoTransaccion,
+        fechaTransaccion: m.fechaTransaccion,
       })
       .from(m)
       .where(
@@ -194,10 +201,17 @@ export async function listarUtilidadFalabella(
             numeros.length > 0 ? inArray(m.numeroOrden, numeros) : sql`false`,
             // Publicidad y servicios sin orden: por fecha de transacción
             // (no con búsqueda: no son de ninguna orden encontrada).
-            buscar ? sql`false` : and(isNull(m.numeroOrden), gte(m.fechaTransaccion, filtro.desde), lte(m.fechaTransaccion, filtro.hasta))
+            buscar ? sql`false` : and(isNull(m.numeroOrden), gte(m.fechaTransaccion, filtro.desde), lte(m.fechaTransaccion, hastaAmpliado))
           )
         )
       );
+    const movimientos = movimientosLeidos.filter((mov) => {
+      if (mov.numeroOrden) return true;
+      // Sin fecha no pasa el filtro SQL de arriba; se descarta por tipos.
+      if (!mov.fechaTransaccion) return false;
+      const fecha = fechaImputacionCargoSinOrden({ ...mov, fechaTransaccion: mov.fechaTransaccion });
+      return fecha >= filtro.desde && fecha <= filtro.hasta;
+    });
 
     // Sin órdenes en el rango igual puede haber publicidad del periodo.
     const monedasMovimientos = new Set(movimientos.map((x) => x.moneda));
@@ -326,4 +340,10 @@ export async function listarUtilidadFalabella(
     });
     return { ok: true, moneda: monedaFinal, resultado, recortado };
   });
+}
+
+// AAAA-MM-DD + n días, sin zona horaria (solo aritmética de calendario).
+function sumarDias(fecha: string, dias: number): string {
+  const [anio, mes, dia] = fecha.split("-").map(Number);
+  return new Date(Date.UTC(anio, mes - 1, dia + dias)).toISOString().slice(0, 10);
 }
