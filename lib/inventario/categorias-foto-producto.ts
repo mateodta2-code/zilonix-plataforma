@@ -72,7 +72,7 @@ export const LARGO_MAXIMO_FOTO_URL = 2000;
 // pero saldría ROTO en pantalla. Un test comprueba que cada uno sigue
 // en IMG_SRC_CSP. Los de comodín (*.x) exigen subdominio: el CSP
 // «https://*.mlstatic.com» NO deja pasar «mlstatic.com» pelado.
-export const HOSTS_FOTO_CON_SUBDOMINIO = ["mlstatic.com", "media-amazon.com", "kwcdn.com", "alicdn.com", "aliexpress-media.com", "ltwebstatic.com"] as const;
+export const HOSTS_FOTO_CON_SUBDOMINIO = ["mlstatic.com", "media-amazon.com", "kwcdn.com", "alicdn.com", "aliexpress-media.com", "ltwebstatic.com", "falabella.com"] as const;
 export const HOSTS_FOTO_EXACTOS = ["res.cloudinary.com"] as const;
 
 export const MENSAJE_FOTO_NO_PERMITIDA =

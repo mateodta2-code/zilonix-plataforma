@@ -70,6 +70,8 @@ describe("foto del producto (link)", () => {
       "https://res.cloudinary.com/demo/image/upload/v1/zilonix/foto.jpg"
     );
     expect(validarFotoUrl("https://ae01.alicdn.com/kf/abc.webp")).not.toBeNull();
+    // Foto principal de Falabella (MainImage de GetProducts).
+    expect(validarFotoUrl("https://sellercenter-static.falabella.com/x/a.jpeg")).not.toBeNull();
   });
 
   it("rechaza http, otro sitio y hosts que solo se parecen", () => {
@@ -81,6 +83,7 @@ describe("foto del producto (link)", () => {
     expect(() => validarFotoUrl("https://drive.google.com/file/d/1/view")).toThrow(MENSAJE_FOTO_NO_PERMITIDA);
     // El CSP «*.mlstatic.com» no deja pasar el dominio pelado.
     expect(() => validarFotoUrl("https://mlstatic.com/a.jpg")).toThrow(MENSAJE_FOTO_NO_PERMITIDA);
+    expect(() => validarFotoUrl("https://falabella.com.evil.com/a.jpg")).toThrow(MENSAJE_FOTO_NO_PERMITIDA);
     expect(() => validarFotoUrl("https://res.cloudinary.com:8443/a.jpg")).toThrow(MENSAJE_FOTO_NO_PERMITIDA);
   });
 
