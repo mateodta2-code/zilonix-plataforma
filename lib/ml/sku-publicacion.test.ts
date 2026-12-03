@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // Postgres real en db/rls-publicaciones-variaciones.test.ts.
 vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
 
-import { LimiteMercadoLibreError, leerItemsBulkMl } from "./cliente";
+import { filaItemsBulkMl, LimiteMercadoLibreError, leerItemsBulkMl } from "./cliente";
 import { itemSkuDesdeCuerpoMl, leerSkusPublicacionesMl, mensajeActualizarSku } from "./sku-publicacion";
 
 const sellerSku = (valor: string) => ({ id: "SELLER_SKU", value_name: valor });
@@ -69,7 +69,7 @@ describe("leerSkusPublicacionesMl (issue #128)", () => {
     expect(url).toContain("/items/bulk?ids=MCO1");
     expect(url).not.toContain("/items?ids=");
     expect(url).toContain("include_attributes=all");
-    expect(url).toContain("attributes=body.id,body.title,body.price,body.available_quantity,body.seller_custom_field,body.attributes,body.variations");
+    expect(url).toContain("attributes=id,status_code,body.id,body.title,body.price,body.available_quantity,body.seller_custom_field,body.attributes,body.variations");
     expect(r.items.get("MCO1")?.skuMl).toBe("V1");
   });
 
@@ -225,5 +225,113 @@ describe("leerItemsBulkMl (issue #828)", () => {
     await expect(leerItemsBulkMl(Array.from({ length: 21 }, (_, i) => `MCO${i}`), "tok", ["id"])).rejects.toThrow("no se llamó");
     await expect(leerItemsBulkMl(["MCO1"], "tok", ["id,otro"])).rejects.toThrow("no se llamó");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #828 — en JCR /items/bulk contestó 2xx y las 254 filas quedaron
+// «sin_status» → mp_http. Formatos que ahora se aceptan, y respaldo uno a uno.
+describe("leerSkusPublicacionesMl — formatos de /items/bulk (issue #828)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const sinEspera = async () => {};
+  const soloBulk = (data: unknown) => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/items/bulk")) return respuesta(200, data);
+      throw new Error("no debía pedir ítem suelto");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  it("pide los campos del sobre sin prefijo y nunca body.status_code", async () => {
+    const fetchMock = soloBulk([{ status_code: 200, id: "MCO1", body: { id: "MCO1", seller_custom_field: "a" } }]);
+    await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    const url = String(fetchMock.mock.calls[0][0]);
+    expect(url).toMatch(/attributes=id,status_code,body\.id,/);
+    expect(url).not.toContain("body.status_code");
+  });
+
+  it("fila con id + body sin status_code: se lee el SKU", async () => {
+    soloBulk([{ id: "MCO1", body: { id: "MCO1", attributes: [sellerSku("x1")] } }]);
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    expect(r.items.get("MCO1")?.skuMl).toBe("X1");
+    expect(r.errores.size).toBe(0);
+  });
+
+  it("ítem crudo en la raíz (status «active» no es HTTP): se lee", async () => {
+    soloBulk([{ id: "MCO1", title: "T", price: 10, status: "active", attributes: [sellerSku("crudo")] }]);
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    expect(r.items.get("MCO1")?.skuMl).toBe("CRUDO");
+    expect(r.items.get("MCO1")?.precio).toBe(10);
+  });
+
+  it("envoltorio {results:[…]} o {items:[…]}", async () => {
+    soloBulk({ results: [{ status_code: 200, id: "MCO1", body: { id: "MCO1", seller_custom_field: "r1" } }] });
+    expect((await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera })).items.get("MCO1")?.skuMl).toBe("R1");
+    soloBulk({ items: [{ status_code: 200, id: "MCO2", body: { id: "MCO2", seller_custom_field: "i2" } }] });
+    expect((await leerSkusPublicacionesMl("tok", ["MCO2"], { esperar: sinEspera })).items.get("MCO2")?.skuMl).toBe("I2");
+  });
+
+  it("status_code «200 OK» cuenta como 200", async () => {
+    soloBulk([{ status_code: "200 OK", id: "MCO1", body: { id: "MCO1", seller_custom_field: "ok" } }]);
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    expect(r.items.get("MCO1")?.skuMl).toBe("OK");
+  });
+
+  it("fila 404 sigue en mp_404 y no pisa un 200 del mismo id", async () => {
+    soloBulk([
+      { status_code: 200, id: "MCO1", body: { id: "MCO1", seller_custom_field: "bien" } },
+      { status_code: 404, id: "MCO1", body: { message: "Item not found" } },
+      { status_code: "404 Not Found", id: "MCO2", body: { message: "Item not found" } },
+    ]);
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1", "MCO2"], { esperar: sinEspera });
+    expect(r.items.get("MCO1")?.skuMl).toBe("BIEN");
+    expect(r.errores.has("MCO1")).toBe(false);
+    expect(r.errores.get("MCO2")).toBe("mp_404");
+  });
+
+  it("lote 200 sin body usable: se pide GET /items/{id} y ese 200 cuenta", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        if (url.includes("/items/bulk")) return respuesta(200, [{ id: "MCO1" }]);
+        if (url.includes("/items/MCO1")) return respuesta(200, { id: "MCO1", attributes: [sellerSku("suelto")] });
+        throw new Error(`fetch no esperado: ${url}`);
+      })
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = await leerSkusPublicacionesMl("tok", ["MCO1"], { esperar: sinEspera });
+    expect(r.items.get("MCO1")?.skuMl).toBe("SUELTO");
+    expect(r.errores.size).toBe(0);
+    expect(urls.find((u) => u.includes("/items/MCO1"))).toContain("include_attributes=all");
+  });
+
+  it("todo falla: mp_http y aviso rojo con el motivo; el log solo trae status y claves", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/items/bulk")) return respuesta(200, [{ id: "MCO1", raro: "valor-secreto", access_token: "APP_USR-x", MCO999: 1 }]);
+        return respuesta(200, { message: "cuerpo-raro-sin-id" });
+      })
+    );
+    const r = await leerSkusPublicacionesMl("tok-secreto", ["MCO1"], { esperar: sinEspera });
+    expect(r.errores.get("MCO1")).toBe("mp_http");
+    const m = mensajeActualizarSku({ revisadas: 1, actualizadas: 0, conError: 1, cortada: null, pendientes: 1, errores: { mp_http: 1 } });
+    expect(m.clave).toBe("error");
+    expect(m.texto).toContain("respuesta inesperada");
+    const logs = warn.mock.calls.map((c) => c.join(" ")).join(" | ");
+    expect(logs).toContain("sin_status claves=access_token,id,raro");
+    for (const prohibido of ["tok-secreto", "APP_USR", "valor-secreto", "MCO1", "MCO999", "cuerpo-raro"]) expect(logs).not.toContain(prohibido);
+  });
+
+  it("filaItemsBulkMl: formato clásico intacto y error sin forma de ítem sin status", () => {
+    expect(filaItemsBulkMl({ status_code: 200, id: "MCO1", body: { id: "MCO1" } })).toMatchObject({ id: "MCO1", status: 200 });
+    expect(filaItemsBulkMl({ id: "MCO1", body: { message: "x" } })).toMatchObject({ id: "MCO1", status: null });
+    expect(filaItemsBulkMl({ id: "MCO1", status: "active" }).status).toBeNull();
   });
 });
