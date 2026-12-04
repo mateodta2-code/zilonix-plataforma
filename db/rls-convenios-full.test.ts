@@ -90,15 +90,36 @@ describe("convenios: exclusión de ventas Full", () => {
   });
 
   it("el listado de la dueña oculta un despacho fulfillment; sigue pendiente y el stock no cambia", async () => {
-    const v = await nuevaVenta("flex");
-    await conEnvio(v, "self_service");
-    const id = (await enviarPedidoAConvenio(B, null, v.numero, convenioId, { automatico: true })).despachoId!;
-    expect((await listarDespachosConvenioComoDuena(A)).map((d) => d.id)).toContain(id);
-    // Simula un despacho Full viejo (escritura solo en datos de prueba).
-    await dbComoEmpresa(B, (tx) => tx.update(despachosConvenio).set({ tipoEnvio: "fulfillment" }).where(eq(despachosConvenio.id, id)));
+    // Despacho Flex normal, creado por el flujo real: debe aparecer.
+    const flex = await nuevaVenta("flex");
+    await conEnvio(flex, "self_service");
+    const idFlex = (await enviarPedidoAConvenio(B, null, flex.numero, convenioId, { automatico: true })).despachoId!;
+
+    // Despacho Full "viejo": la vendedora (rol app) solo puede INSERT en despachos_convenio
+    // (no UPDATE), así que se simula con un INSERT directo, sin reservar stock.
+    const viejo = await nuevaVenta("full_ml");
+    const [{ id: idViejo }] = await dbComoEmpresa(B, (tx) =>
+      tx
+        .insert(despachosConvenio)
+        .values({
+          convenioId,
+          bodegaId: bodegaA,
+          empresaDuenaId: A,
+          empresaVendedoraId: B,
+          pedidoId: viejo.pedidoId,
+          numeroPedido: viejo.numero,
+          tipoEnvio: "fulfillment",
+          vendedoraNombre: "Vendedora de prueba",
+          creadoPor: null,
+        })
+        .returning({ id: despachosConvenio.id })
+    );
+
     const antes = await disponible();
-    expect((await listarDespachosConvenioComoDuena(A)).map((d) => d.id)).not.toContain(id);
-    const [fila] = await dbComoEmpresa(B, (tx) => tx.select({ estado: despachosConvenio.estado }).from(despachosConvenio).where(eq(despachosConvenio.id, id)));
+    const ids = (await listarDespachosConvenioComoDuena(A)).map((d) => d.id);
+    expect(ids).toContain(idFlex);
+    expect(ids).not.toContain(idViejo);
+    const [fila] = await dbComoEmpresa(B, (tx) => tx.select({ estado: despachosConvenio.estado }).from(despachosConvenio).where(eq(despachosConvenio.id, idViejo)));
     expect(fila.estado).toBe("pendiente");
     expect(await disponible()).toBe(antes);
   });
