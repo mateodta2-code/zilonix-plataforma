@@ -1,0 +1,3 @@
+ALTER TABLE "kardex_movimientos" DROP CONSTRAINT "kardex_movimientos_saldos_no_negativos";--> statement-breakpoint
+ALTER TABLE "stock_bodega" DROP CONSTRAINT "stock_bodega_disponible_no_negativo";--> statement-breakpoint
+ALTER TABLE "kardex_movimientos" ADD CONSTRAINT "kardex_movimientos_saldos_no_negativos" CHECK ("kardex_movimientos"."saldo_reservado" >= 0 AND "kardex_movimientos"."saldo_en_transito" >= 0);

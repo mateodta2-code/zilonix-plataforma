@@ -1,0 +1,136 @@
+import { and, eq } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { dbComoEmpresa } from "./empresa-context";
+import { costosSku, despachosConvenio, kardexMovimientos, pedidosFinanzas, pedidoItems, pedidos, skus, stockBodega } from "./schema";
+import { crearDosEmpresas } from "./test-utils/aislamiento";
+import { crearVentaDePrueba } from "./test-utils/venta";
+import { crearBodega } from "../lib/inventario/bodegas";
+import { aplicarMovimientos } from "../lib/inventario/movimientos";
+import { StockInsuficienteError } from "../lib/inventario/calculos";
+import { cambiarVisibilidadBodega, decidirConvenio, listarConvenios, solicitarConvenio } from "../lib/convenios/bodegas";
+import { despacharAutomaticoAConvenio, liberarConvenioDePedidoCancelado } from "../lib/convenios/auto-despacho";
+import { marcarDespachadoConvenio } from "../lib/convenios/despachos";
+import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora } from "../lib/convenios/alertas-stock";
+import { listarDespachosConvenioComoDuena, listarDespachosConvenioComoVendedora } from "../lib/convenios/despachos";
+
+// Regla de Sharel (4-dic, orden 2000019990142964) contra Postgres real: con
+// convenio de bodega activo la orden entra SIEMPRE y el saldo de la dueña
+// queda en negativo. A = dueña (Infinity) SIN stock, B = vendedora,
+// C = otra empresa ajena al convenio. Nada toca Mercado Libre.
+describe("convenio con stock en negativo", () => {
+  let A: string, B: string, C: string, usuarioA: string, usuarioB: string, bodegaA: string, skuA: string;
+  const sufijo = Math.random().toString(36).slice(2, 8);
+  const codigo = `NEG-${sufijo}`.toUpperCase();
+
+  async function ventaDeB(cantidad: number, sku = codigo) {
+    const venta = await crearVentaDePrueba(B, { lineas: 1 });
+    await dbComoEmpresa(B, async (tx) => {
+      await tx.update(pedidos).set({ fecha: new Date() }).where(eq(pedidos.id, venta.pedidoId));
+      await tx.update(pedidoItems).set({ skuCodigo: sku, cantidad }).where(eq(pedidoItems.pedidoId, venta.pedidoId));
+    });
+    return venta.pedidoId;
+  }
+  const saldo = async () => {
+    const [f] = await dbComoEmpresa(A, (tx) =>
+      tx
+        .select({ d: stockBodega.disponible, r: stockBodega.reservado })
+        .from(stockBodega)
+        .where(and(eq(stockBodega.empresaId, A), eq(stockBodega.bodegaId, bodegaA), eq(stockBodega.skuId, skuA)))
+    );
+    return f;
+  };
+  const despachoDe = async (pedidoId: string) =>
+    (await dbComoEmpresa(B, (tx) => tx.select().from(despachosConvenio).where(and(eq(despachosConvenio.empresaVendedoraId, B), eq(despachosConvenio.pedidoId, pedidoId)))))[0];
+
+  beforeAll(async () => {
+    const uno = await crearDosEmpresas();
+    const dos = await crearDosEmpresas();
+    A = uno.empresaAId;
+    B = uno.empresaBId;
+    C = dos.empresaAId;
+    usuarioA = uno.usuarioAId;
+    usuarioB = uno.usuarioBId;
+    bodegaA = (await crearBodega(A, usuarioA, { nombre: `Infinity ${sufijo}`, tipo: "propia" })).id;
+    skuA = (await dbComoEmpresa(A, (tx) => tx.insert(skus).values({ empresaId: A, codigo, nombre: "Producto" }).returning({ id: skus.id })))[0].id;
+    await cambiarVisibilidadBodega(A, usuarioA, bodegaA, "publica", "Medellín");
+    await dbComoEmpresa(B, (tx) => tx.insert(costosSku).values({ empresaId: B, skuCodigo: codigo, costo: "1234" }));
+    await solicitarConvenio(B, usuarioB, bodegaA);
+    await decidirConvenio(A, usuarioA, (await listarConvenios(B)).comoVendedora[0].id, "activo");
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  it("reservar con disponible 0 deja disponible −n y reservado +n, y el kardex lo registra", async () => {
+    const p = await ventaDeB(2);
+    expect((await despacharAutomaticoAConvenio(B, p)).creado).toBe(true);
+    expect(await saldo()).toEqual({ d: -2, r: 2 });
+    const d = await despachoDe(p);
+    expect(d.stockReserva).toBe("reservado");
+    const [k] = await dbComoEmpresa(A, (tx) =>
+      tx.select().from(kardexMovimientos).where(and(eq(kardexMovimientos.empresaId, A), eq(kardexMovimientos.referenciaId, d.id), eq(kardexMovimientos.tipo, "reserva")))
+    );
+    expect(k.saldoDisponible).toBe(-2);
+    expect(k.saldoReservado).toBe(2);
+    // El aviso de la tarjeta, para las dos partes.
+    expect((await alertasStockConvenioComoDuena(A, await listarDespachosConvenioComoDuena(A))).get(d.id)).toBe("sin_stock");
+    expect((await alertasStockConvenioComoVendedora(B, await listarDespachosConvenioComoVendedora(B))).get(d.id)).toBe("sin_stock");
+  });
+
+  it("dos órdenes seguidas del mismo SKU suman al negativo", async () => {
+    const p = await ventaDeB(1);
+    expect((await despacharAutomaticoAConvenio(B, p)).creado).toBe(true);
+    expect(await saldo()).toEqual({ d: -3, r: 3 });
+  });
+
+  it("una salida normal (no convenio) sobre el negativo se sigue rechazando", async () => {
+    await expect(
+      aplicarMovimientos(A, { claveIdempotencia: `sal-${sufijo}`, origen: "manual", actor: { tipo: "persona", usuarioId: usuarioA }, lineas: [{ tipo: "salida", bodegaId: bodegaA, skuId: skuA, cantidad: 1 }] })
+    ).rejects.toBeInstanceOf(StockInsuficienteError);
+    expect(await saldo()).toEqual({ d: -3, r: 3 });
+  });
+
+  it("liberar al cancelar devuelve el saldo", async () => {
+    const p = await ventaDeB(1);
+    await despacharAutomaticoAConvenio(B, p);
+    expect(await saldo()).toEqual({ d: -4, r: 4 });
+    await dbComoEmpresa(B, (tx) => tx.update(pedidosFinanzas).set({ cancelada: true }).where(and(eq(pedidosFinanzas.empresaId, B), eq(pedidosFinanzas.pedidoId, p))));
+    expect((await liberarConvenioDePedidoCancelado(B, p)).liberado).toBe(true);
+    expect(await saldo()).toEqual({ d: -3, r: 3 });
+    expect((await despachoDe(p)).estado).toBe("cancelado");
+  });
+
+  it("confirmar al salir baja lo reservado sin volver a descontar el disponible", async () => {
+    const [d] = await dbComoEmpresa(A, (tx) =>
+      tx.select().from(despachosConvenio).where(and(eq(despachosConvenio.empresaDuenaId, A), eq(despachosConvenio.estado, "pendiente"))).limit(1)
+    );
+    await marcarDespachadoConvenio(A, usuarioA, d.id, "GUIA-NEG");
+    const despues = await saldo();
+    expect(despues.d).toBe(-3);
+    expect(despues.r).toBeLessThan(3);
+    expect(despues.r).toBeGreaterThanOrEqual(0);
+  });
+
+  it("una entrada posterior neutraliza el negativo y apaga el aviso", async () => {
+    await aplicarMovimientos(A, { claveIdempotencia: `ent1-${sufijo}`, origen: "manual", actor: { tipo: "persona", usuarioId: usuarioA }, lineas: [{ tipo: "entrada", bodegaId: bodegaA, skuId: skuA, cantidad: 2 }] });
+    expect((await saldo()).d).toBe(-1);
+    await aplicarMovimientos(A, { claveIdempotencia: `ent2-${sufijo}`, origen: "manual", actor: { tipo: "persona", usuarioId: usuarioA }, lineas: [{ tipo: "entrada", bodegaId: bodegaA, skuId: skuA, cantidad: 1 }] });
+    expect((await saldo()).d).toBe(0);
+    expect((await alertasStockConvenioComoDuena(A, await listarDespachosConvenioComoDuena(A))).size).toBe(0);
+  });
+
+  it("SKU que no existe en la dueña: entra sin reserva, sin crear SKU, con su aviso", async () => {
+    const p = await ventaDeB(1, `NOEXISTE-${sufijo}`.toUpperCase());
+    expect((await despacharAutomaticoAConvenio(B, p)).creado).toBe(true);
+    const d = await despachoDe(p);
+    expect(d.stockReserva).toBe("sin_reserva");
+    const creados = await dbComoEmpresa(A, (tx) => tx.select().from(skus).where(and(eq(skus.empresaId, A), eq(skus.codigo, `NOEXISTE-${sufijo}`.toUpperCase()))));
+    expect(creados).toHaveLength(0);
+    expect((await alertasStockConvenioComoDuena(A, await listarDespachosConvenioComoDuena(A))).get(d.id)).toBe("sku_no_existe");
+  });
+
+  it("aislamiento: C no ve el saldo negativo ni los despachos de A y B", async () => {
+    expect(await dbComoEmpresa(C, (tx) => tx.select().from(stockBodega).where(eq(stockBodega.skuId, skuA)))).toHaveLength(0);
+    expect(await dbComoEmpresa(C, (tx) => tx.select().from(despachosConvenio))).toHaveLength(0);
+    expect(await dbComoEmpresa(C, (tx) => tx.select().from(kardexMovimientos).where(eq(kardexMovimientos.skuId, skuA)))).toHaveLength(0);
+    expect((await listarConvenios(C)).comoVendedora).toHaveLength(0);
+  });
+});

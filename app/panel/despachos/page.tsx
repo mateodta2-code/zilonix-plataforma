@@ -45,6 +45,7 @@ import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
+import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
 import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
@@ -173,11 +174,16 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   const convenios = await listarConvenios(empresa.id);
   const conveniosActivos = convenios.comoVendedora.filter((c) => c.estado === "activo");
   const esDuenaDeConvenios = convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
-  const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
+  const despachosConvenioDuenaSinOrden = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
+  // Regla 4-dic: los pedidos sin stock o con SKU inexistente van arriba y
+  // destacados (el aviso se calcula al mostrar, con el saldo de hoy).
+  const alertasStockDuena = await alertasStockConvenioComoDuena(empresa.id, despachosConvenioDuenaSinOrden.map((x) => x.despacho));
+  const despachosConvenioDuena = [...despachosConvenioDuenaSinOrden].sort((a, b) => Number(alertasStockDuena.has(b.despacho.id)) - Number(alertasStockDuena.has(a.despacho.id)));
   const convenioPorPedido =
     conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
       ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
       : new Map();
+  const alertasStockVendedora = await alertasStockConvenioComoVendedora(empresa.id, [...convenioPorPedido.values()]);
   const motivoNoAutomatico =
     pestañaFiltro === "pendientes" && conveniosActivos.length > 0
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
@@ -247,6 +253,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                     chipPlazo: formatoPlazoChip(c?.slaExpectedDate ?? null),
                     estadoPlazo: estadoPlazo(c?.slaExpectedDate ?? null, ahora),
                     guia: d.guia,
+                    alertaStock: alertasStockDuena.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockDuena.get(d.id)!] : null,
                     lineas: d.lineas.map((l) => ({
                       clave: l.sku,
                       itemIdExterno: c?.items.get(l.sku)?.itemIdExterno ?? null,
@@ -385,6 +392,9 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                 bodega: convenioNombrePorId.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId) ?? "convenio",
                                 guia: convenioPorPedido.get(d.pedidoIdExterno)!.guia,
                                 automatico: convenioPorPedido.get(d.pedidoIdExterno)!.automatico,
+                                alertaStock: alertasStockVendedora.has(convenioPorPedido.get(d.pedidoIdExterno)!.id)
+                                  ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id)!]
+                                  : null,
                               }
                             : null
                         }
