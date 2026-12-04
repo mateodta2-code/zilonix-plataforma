@@ -138,6 +138,18 @@ export async function sincronizarDespacho(empresaId: string, cuentaId: string, p
         set: { status: envio.status, substatus: envio.substatus, logisticType, imprimible, slaExpectedDate, actualizadoTs: new Date() },
       })
   );
+
+  // Full no sale de la bodega de un convenio (Refs #915): si ya se había creado
+  // un despacho pendiente antes de conocer la logística, se libera. Nunca
+  // tumba la sincronización de la venta.
+  if (logisticType === "fulfillment") {
+    try {
+      const { liberarConvenioDePedidoFull } = await import("@/lib/convenios/auto-despacho");
+      await liberarConvenioDePedidoFull(empresaId, pedidoId);
+    } catch (error) {
+      console.error("[sincronizarDespacho] no se pudo liberar el convenio de un pedido Full:", (error as Error).message);
+    }
+  }
 }
 
 export async function listarDespachosPendientes(empresaId: string) {

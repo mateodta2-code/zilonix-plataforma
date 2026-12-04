@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, skus } from "@/db/schema";
+import { conveniosBodega, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requierePermiso } from "@/lib/permisos";
 import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
@@ -84,6 +84,20 @@ export async function enviarPedidoAConvenio(
     const detalle = new Map<string, { titulo: string; precio: string }>();
     for (const i of items) detalle.set((i.sku ?? "").trim().toUpperCase(), { titulo: i.titulo, precio: i.precio });
     const [envio] = await tx.select({ tipo: despachosMl.logisticType }).from(despachosMl).where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.pedidoId, pedido.id))).limit(1);
+    // Full lo despacha Mercado Libre desde su bodega (Refs #915): nunca va a la
+    // bodega de la dueña ni aparta su stock. despachos_ml puede no existir aún
+    // (se escribe después del gancho), por eso también se mira forma_entrega,
+    // que guardarVentaFinanzas ya dejó guardada.
+    const [fin] = await tx
+      .select({ forma: pedidosFinanzas.formaEntrega })
+      .from(pedidosFinanzas)
+      .where(and(eq(pedidosFinanzas.empresaId, empresaId), eq(pedidosFinanzas.pedidoId, pedido.id)))
+      .limit(1);
+    const esFull = envio?.tipo === "fulfillment" || fin?.forma === "full_ml";
+    if (esFull) {
+      if (opciones.automatico) return { despachoId: null, yaExistia: false, sinStock: "full" };
+      throw new ConvenioError("Un pedido Full lo despacha Mercado Libre: no se envía a una bodega.");
+    }
 
     const insertado = await tx
       .insert(despachosConvenio)
@@ -177,16 +191,18 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
 }
 
 // DUEÑA: las ventas de otros vendedores que salen de sus bodegas.
-export async function listarDespachosConvenioComoDuena(empresaId: string, filtro: { estado?: "pendiente" | "despachado" } = {}, limite = 200): Promise<DespachoConvenio[]> {
+export async function listarDespachosConvenioComoDuena(empresaId: string, filtro: { estado?: "pendiente" | "despachado" } = {}, limite = 200, desde = 0): Promise<DespachoConvenio[]> {
   return dbComoEmpresa(empresaId, async (tx) => {
-    const condiciones = [eq(despachosConvenio.empresaDuenaId, empresaId)];
+    // Los Full no son de la bodega (Refs #915): se ocultan al leer, sin escribir.
+    const condiciones = [eq(despachosConvenio.empresaDuenaId, empresaId), or(isNull(despachosConvenio.tipoEnvio), ne(despachosConvenio.tipoEnvio, "fulfillment"))!];
     if (filtro.estado) condiciones.push(eq(despachosConvenio.estado, filtro.estado));
     const cabeceras = await tx
       .select()
       .from(despachosConvenio)
       .where(and(...condiciones))
       .orderBy(asc(despachosConvenio.estado), desc(despachosConvenio.creadoTs))
-      .limit(limite);
+      .limit(limite)
+      .offset(desde);
     return armarDespachos(tx, cabeceras);
   });
 }
@@ -215,7 +231,24 @@ export async function listarDespachosConvenioComoDuenaConContexto(
   filtro: { estado?: "pendiente" | "despachado" } = {}
 ): Promise<{ despacho: DespachoConvenio; contexto: ContextoVentaConvenio | null }[]> {
   await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
-  const despachos = await listarDespachosConvenioComoDuena(empresaId, filtro);
+  const LIMITE = 200;
+  // Los Full con tipo_envio nulo solo se descubren con el contexto de la
+  // vendedora (Refs #915): se descartan después y, para que no se coman el
+  // cupo, se piden más tandas hasta completar el límite o agotar.
+  const salida: { despacho: DespachoConvenio; contexto: ContextoVentaConvenio | null }[] = [];
+  for (let desde = 0, tandas = 0; salida.length < LIMITE && tandas < 10; desde += LIMITE, tandas++) {
+    const tanda = await listarDespachosConvenioComoDuena(empresaId, filtro, LIMITE, desde);
+    const conContexto = await contextosDeDespachos(empresaId, tanda);
+    for (const x of conContexto) {
+      if (x.contexto?.logisticType === "fulfillment") continue;
+      if (salida.length < LIMITE) salida.push(x);
+    }
+    if (tanda.length < LIMITE) break;
+  }
+  return salida;
+}
+
+async function contextosDeDespachos(empresaId: string, despachos: DespachoConvenio[]): Promise<{ despacho: DespachoConvenio; contexto: ContextoVentaConvenio | null }[]> {
   const pedidosPorVendedora = new Map<string, string[]>();
   const skusPorPedido = new Map<string, Set<string>>();
   for (const d of despachos) {

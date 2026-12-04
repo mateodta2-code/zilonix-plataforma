@@ -46,6 +46,12 @@ describe("decidirDespachoAutomatico", () => {
     expect(decidirDespachoAutomatico(entrada({ pedido: { ...base, esFull: true } }))).toEqual({ despachar: false, motivo: "full" });
     expect(decidirDespachoAutomatico(entrada({ pedido: { ...base, yaDespachado: true } }))).toEqual({ despachar: false, motivo: "ya_despachado" });
   });
+  it("Full conocido solo por la forma de entrega (sin despachos_ml) → full (Refs #915)", () => {
+    // evaluar() arma esFull con despachos_ml O pedidos_finanzas.forma_entrega = full_ml.
+    const esFull = (tipo: string | undefined, forma: string) => tipo === "fulfillment" || forma === "full_ml";
+    expect(decidirDespachoAutomatico(entrada({ pedido: { ...entrada().pedido, esFull: esFull(undefined, "full_ml") } }))).toEqual({ despachar: false, motivo: "full" });
+    expect(esFull(undefined, "flex")).toBe(false);
+  });
   it("con varios convenios que cubren, elige el más antiguo", () => {
     const nuevo = convenio({ id: "c0", creadoTs: new Date("2026-11-15T00:00:00Z") });
     expect(decidirDespachoAutomatico(entrada({ convenios: [nuevo, convenio()] }))).toEqual({ despachar: true, convenioId: "c1" });

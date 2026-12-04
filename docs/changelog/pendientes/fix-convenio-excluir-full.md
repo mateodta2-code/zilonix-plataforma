@@ -1,0 +1,1 @@
+- Las ventas Full ya no llegan a la bodega de convenio: no se crea el despacho, no se aparta stock de la dueña y se ocultan de «Ventas de otros vendedores» (Refs #915).

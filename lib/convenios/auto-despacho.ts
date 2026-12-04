@@ -55,6 +55,12 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
     .select({ pedidoId: despachosMl.pedidoId, tipo: despachosMl.logisticType, status: despachosMl.status, despachadoTs: despachosMl.despachadoTs })
     .from(despachosMl)
     .where(and(eq(despachosMl.empresaId, empresaId), inArray(despachosMl.pedidoId, ids)));
+  // forma_entrega ya está guardada cuando corre el gancho (despachos_ml aún no):
+  // sin esto una venta Full nueva no se reconocía como Full (Refs #915).
+  const formas = await tx
+    .select({ pedidoId: pedidosFinanzas.pedidoId, forma: pedidosFinanzas.formaEntrega })
+    .from(pedidosFinanzas)
+    .where(and(eq(pedidosFinanzas.empresaId, empresaId), inArray(pedidosFinanzas.pedidoId, ids)));
   const existentes = await tx
     .select({ pedidoId: despachosConvenio.pedidoId })
     .from(despachosConvenio)
@@ -76,6 +82,7 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
 
   return filas.map((f) => {
     const envio = envios.find((e) => e.pedidoId === f.id);
+    const formaEntrega = formas.find((x) => x.pedidoId === f.id)?.forma;
     return {
       numero: f.numero,
       pedidoId: f.id,
@@ -84,7 +91,7 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
         pedido: {
           estado: f.estado,
           fecha: f.fecha,
-          esFull: envio?.tipo === "fulfillment",
+          esFull: envio?.tipo === "fulfillment" || formaEntrega === "full_ml",
           yaDespachado: !!envio && (envio.despachadoTs !== null || envio.status === "shipped" || envio.status === "delivered"),
         },
         lineas: items.filter((i) => i.pedidoId === f.id).map((i) => ({ sku: i.sku ?? "", cantidad: i.cantidad })),
@@ -104,6 +111,7 @@ export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: 
   if (!evaluado.decision.despachar) return { creado: false, motivo: evaluado.decision.motivo };
   const r = await enviarPedidoAConvenio(empresaId, null, evaluado.numero, evaluado.decision.convenioId, { automatico: true });
   // La reserva bloqueada decide: sin stock no se crea el despacho (la venta sí queda).
+  if (r.sinStock === "full") return { creado: false, motivo: "full" };
   if (r.sinStock) return { creado: false, motivo: "sin_stock" };
   return { creado: !r.yaExistia, motivo: r.yaExistia ? "ya_existia" : undefined };
 }
@@ -131,6 +139,22 @@ export async function liberarConvenioDePedidoCancelado(empresaId: string, pedido
       .leftJoin(pedidosFinanzas, and(eq(pedidosFinanzas.empresaId, pedidos.empresaId), eq(pedidosFinanzas.pedidoId, pedidos.id)))
       .where(and(eq(pedidos.empresaId, empresaId), eq(pedidos.id, pedidoId)));
     if (!cancelada || !(cancelada.cancelada === true || cancelada.estado.toLowerCase() === "cancelled")) return { liberado: false };
+    const [despacho] = await tx
+      .select({ id: despachosConvenio.id, estado: despachosConvenio.estado })
+      .from(despachosConvenio)
+      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.pedidoId, pedidoId)));
+    if (!despacho || despacho.estado !== "pendiente") return { liberado: false };
+    const [{ liberar }] = (await tx.execute(sql`select liberar_stock_convenio(${despacho.id}::uuid) as liberar`)) as unknown as { liberar: string }[];
+    return { liberado: liberar === "cancelado" };
+  });
+}
+
+// Autocorrección (Refs #915): si al sincronizar el envío resulta Full y el
+// pedido ya tenía un despacho de convenio PENDIENTE (la carrera con
+// despachos_ml), se cancela y se devuelve el stock apartado. Idempotente; un
+// despacho ya despachado no se toca (liberar_stock_convenio lo respeta).
+export async function liberarConvenioDePedidoFull(empresaId: string, pedidoId: string): Promise<{ liberado: boolean }> {
+  return dbComoEmpresa(empresaId, async (tx) => {
     const [despacho] = await tx
       .select({ id: despachosConvenio.id, estado: despachosConvenio.estado })
       .from(despachosConvenio)
