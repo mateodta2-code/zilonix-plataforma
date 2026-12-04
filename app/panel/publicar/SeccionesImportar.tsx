@@ -19,12 +19,14 @@ export function SeccionesImportar({
   itemImportado,
   importarOrigen,
   skuNoEncontrado,
+  errorImportacion,
   onImportarBookmarklet,
 }: {
   cuentas: Cuenta[];
   itemImportado: ItemImportado | null;
   importarOrigen: string;
   skuNoEncontrado: string;
+  errorImportacion?: string;
   onImportarBookmarklet: (item: ItemImportado) => void;
 }) {
   return (
@@ -32,7 +34,7 @@ export function SeccionesImportar({
       <details className={styles.recuadroMarca}>
         <summary className={styles.resumenDetalle}>Importar publicación por SKU</summary>
         <div className={styles.cuerpoDetalle}>
-          <ImportarPorSku cuentas={cuentas} skuNoEncontrado={skuNoEncontrado} importado={Boolean(itemImportado) && importarOrigen === "sku"} />
+          <ImportarPorSku cuentas={cuentas} skuNoEncontrado={skuNoEncontrado} importado={Boolean(itemImportado) && importarOrigen === "sku"} errorImportacion={errorImportacion} />
         </div>
       </details>
       <details className={styles.recuadroMarca}>
