@@ -536,6 +536,92 @@ describe("publicarProductoEnCuentas (tarea 2.11) — camino clásico", () => {
   });
 });
 
+describe("publicarProductoEnCuentas — categoría por cuenta (issue #913)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function dosCuentas() {
+    const { empresaId, cuentaId: cuentaA } = await crearEmpresaYCuenta(randomUUID().slice(0, 8));
+    const [cuentaB] = await dbComoEmpresa(empresaId, (tx) =>
+      tx
+        .insert(cuentasMl)
+        .values({
+          empresaId,
+          cuentaIdExterna: cuentaIdExternaDePrueba(),
+          nickname: "VENDEDOR_B",
+          accessTokenCifrado: cifrarToken("access"),
+          refreshTokenCifrado: cifrarToken("refresh"),
+          tokenExpiraTs: new Date(Date.now() + 3600_000),
+        })
+        .returning({ id: cuentasMl.id })
+    );
+    return { empresaId, cuentaA, cuentaB: cuentaB.id };
+  }
+
+  // Dos categorías manuales: MCO111 define COLOR, MCO222 no.
+  function reglasDosCategorias(cuerpos: Record<string, unknown>[]): [RegExp, Handler][] {
+    const base = reglasBase({
+      onCrearItem: (body) => {
+        cuerpos.push(body);
+        return null;
+      },
+    });
+    return [
+      [/\/categories\/MCO111\/attributes/, () => jsonRes(200, [...ATRIBUTOS_CATEGORIA_BASICA, { id: "COLOR", name: "Color", value_type: "string" }])],
+      [/\/categories\/MCO222\/attributes/, () => jsonRes(200, ATRIBUTOS_CATEGORIA_BASICA)],
+      [/\/categories\/MCO111$/, () => jsonRes(200, { id: "MCO111", name: "Cat 111", max_pictures_per_item: 10, children_categories: [], path_from_root: [] })],
+      [/\/categories\/MCO222$/, () => jsonRes(200, { id: "MCO222", name: "Cat 222", max_pictures_per_item: 10, children_categories: [], path_from_root: [] })],
+      ...base,
+    ];
+  }
+
+  it("dos cuentas, mismo título, categorías distintas ⇒ dos category_id distintos y COLOR solo donde la categoría lo define", async () => {
+    const { empresaId, cuentaA, cuentaB } = await dosCuentas();
+    const producto = await crearProducto(empresaId, cuentaA, {
+      cuentasSeleccionadas: [cuentaA, cuentaB],
+      porCuenta: { [cuentaA]: { titulo: "Mismo título" }, [cuentaB]: { titulo: "Mismo título" } },
+      atributosExtra: { COLOR: "Rojo" },
+      categoriasOverride: { [`cuenta::${cuentaA}`]: "MCO111", [`cuenta::${cuentaB}`]: "MCO222" },
+    });
+    const cuerpos: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", enrutarFetch(reglasDosCategorias(cuerpos)));
+    const resultados = await publicarProductoEnCuentas(empresaId, producto.id);
+    expect(resultados.filter((r) => r.ok)).toHaveLength(2);
+    expect(cuerpos.map((c) => c.category_id).sort()).toEqual(["MCO111", "MCO222"]);
+    const attrsDe = (cat: string) => (cuerpos.find((c) => c.category_id === cat)!.attributes as { id: string }[]).map((a) => a.id);
+    expect(attrsDe("MCO111")).toContain("COLOR");
+    expect(attrsDe("MCO222")).not.toContain("COLOR");
+  });
+
+  it("clave vieja 'siteId::título' se sigue respetando cuando no hay clave por cuenta", async () => {
+    const { empresaId, cuentaA } = await dosCuentas();
+    const producto = await crearProducto(empresaId, cuentaA, {
+      porCuenta: { [cuentaA]: { titulo: "Título viejo" } },
+      categoriasOverride: { "MCO::Título viejo": "MCO111" },
+    });
+    const cuerpos: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", enrutarFetch(reglasDosCategorias(cuerpos)));
+    const resultados = await publicarProductoEnCuentas(empresaId, producto.id);
+    expect(resultados[0].ok).toBe(true);
+    expect(cuerpos[0].category_id).toBe("MCO111");
+  });
+
+  it("con una sola categoría para todas no se descartan atributos (comportamiento de siempre)", async () => {
+    const { empresaId, cuentaA, cuentaB } = await dosCuentas();
+    const producto = await crearProducto(empresaId, cuentaA, {
+      cuentasSeleccionadas: [cuentaA, cuentaB],
+      porCuenta: { [cuentaA]: { titulo: "T" }, [cuentaB]: { titulo: "T" } },
+      atributosExtra: { COLOR: "Rojo" },
+      categoriasOverride: { [`cuenta::${cuentaA}`]: "MCO222", [`cuenta::${cuentaB}`]: "MCO222", "MCO::T": "MCO222" },
+    });
+    const cuerpos: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", enrutarFetch(reglasDosCategorias(cuerpos)));
+    await publicarProductoEnCuentas(empresaId, producto.id);
+    // COLOR no está en MCO222, pero con una sola categoría no se filtra: se manda tal cual, como siempre.
+    expect(cuerpos.every((c) => c.category_id === "MCO222")).toBe(true);
+    expect(cuerpos.every((c) => (c.attributes as { id: string }[]).some((a) => a.id === "COLOR"))).toBe(true);
+  });
+});
+
 describe("publicarProductoEnCuentas — camino 'User Products' (variantes que no admiten variations clásico)", () => {
   afterEach(() => vi.unstubAllGlobals());
 

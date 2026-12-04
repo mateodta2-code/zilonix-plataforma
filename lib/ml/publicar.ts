@@ -253,7 +253,11 @@ export type AtributosObligatoriosResueltos = {
 export async function resolverAtributosObligatorios(
   categoryId: string,
   atributosExtraEntrada: Record<string, string>,
-  titulo: string
+  titulo: string,
+  // Categoría propia de una cuenta (distinta de la de referencia): solo se
+  // mandan los atributos que ESA categoría define — Mercado Libre rechaza
+  // la publicación si llega un atributo que su categoría no tiene.
+  soloAtributosDeLaCategoria = false
 ): Promise<AtributosObligatoriosResueltos> {
   const todos = (await leerAtributosCategoriaMl(categoryId)) as DefinicionAtributoMl[];
   const obligatorios = todos.filter((a) => a.tags?.required);
@@ -270,6 +274,7 @@ export async function resolverAtributosObligatorios(
     let texto = String(valorCrudo);
     if (CAMPOS_NUMERICOS.test(id) && !esValorNumericoValido(texto)) continue; // ej. "N/A" en un campo numérico — se omite, nunca se manda basura
     const defAtributo = todos.find((a) => a.id === id);
+    if (soloAtributosDeLaCategoria && !defAtributo) continue;
     if (defAtributo) texto = canonicalizarValorListaCerrada(defAtributo, texto); // puede lanzar — lista cerrada real
     if (defAtributo?.value_type === "number_unit" && defAtributo.allowed_units?.length) {
       const conUnidad = normalizarNumeroConUnidad(defAtributo, texto); // puede lanzar UnidadInvalidaError — antes de llamar a ML
@@ -581,11 +586,23 @@ export async function publicarProductoEnCuenta(
   if (producto.sku) atributosDimensiones.push({ id: "SELLER_SKU", value_name: producto.sku });
 
   // 3.8 — categoría + atributos obligatorios, con caché compartido entre cuentas.
-  const claveCache = `${siteId}::${titulo}`;
+  // Categoría por cuenta: primero la clave `cuenta::<id>` (una por cuenta),
+  // luego la clave vieja `siteId::título` (productos ya guardados), luego la
+  // detección automática. La clave del caché incluye el categoryId manual
+  // para no mezclar dos cuentas con el mismo título y distinta categoría.
+  const overrides = producto.categoriasOverride ?? {};
+  const claveTitulo = `${siteId}::${titulo}`;
+  const categoriaPropia = overrides[`cuenta::${cuenta.id}`];
+  const categoriaViejaPorTitulo = overrides[claveTitulo];
+  const categoriaManual = categoriaPropia || categoriaViejaPorTitulo;
+  const categoriasDistintasEntreCuentas = new Set(Object.entries(overrides).filter(([k, v]) => k.startsWith("cuenta::") && v).map(([, v]) => v));
+  // Solo se descartan atributos ajenos cuando de verdad hay más de una
+  // categoría; con una sola categoría el comportamiento no cambia.
+  const filtrarAtributosAjenos = Boolean(categoriaPropia) && (categoriaViejaPorTitulo ? categoriaPropia !== categoriaViejaPorTitulo : categoriasDistintasEntreCuentas.size > 1);
+  const claveCache = categoriaManual ? `${claveTitulo}::${categoriaManual}::${filtrarAtributosAjenos ? "propia" : "comun"}` : claveTitulo;
   if (!categoriasCache[claveCache]) {
-    const categoriaManual = (producto.categoriasOverride ?? {})[claveCache];
     const cat = categoriaManual ? await leerCategoriaPorId(categoriaManual) : await resolverCategoria(siteId, titulo, token);
-    const { atributos, asumidos, emptyGtinReasonDef, brandDef, paqueteIds } = await resolverAtributosObligatorios(cat.categoryId, atributosExtra, titulo);
+    const { atributos, asumidos, emptyGtinReasonDef, brandDef, paqueteIds } = await resolverAtributosObligatorios(cat.categoryId, atributosExtra, titulo, filtrarAtributosAjenos);
     categoriasCache[claveCache] = { categoryId: cat.categoryId, categoryName: cat.categoryName, atributos, asumidos, emptyGtinReasonDef, brandDef, paqueteIds };
   }
   const { categoryId, categoryName, asumidos, emptyGtinReasonDef, brandDef, paqueteIds } = categoriasCache[claveCache];

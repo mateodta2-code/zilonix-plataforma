@@ -70,6 +70,27 @@ export function serializarCategoriaOverride(siteId: string, titulo: string, cate
   return `${siteId}::${titulo}=${categoryId}`;
 }
 
+// Categoría por cuenta (issue #913): una línea `cuenta::<cuentaId>=<categoryId>`
+// por cuenta con categoría elegida, dentro del mismo campo categoriasOverride
+// (jsonb existente, sin migración). `extra` es la línea de compatibilidad
+// `siteId::título` de la cuenta de referencia, que ya leen los productos viejos.
+export const PREFIJO_CATEGORIA_CUENTA = "cuenta::";
+
+export function serializarCategoriasPorCuenta(categoriaPorCuenta: Record<string, string>, cuentasMarcadas: string[], extra = ""): string {
+  const lineas = cuentasMarcadas.filter((id) => (categoriaPorCuenta[id] ?? "").trim() !== "").map((id) => `${PREFIJO_CATEGORIA_CUENTA}${id}=${categoriaPorCuenta[id]}`);
+  if (extra) lineas.push(extra);
+  return lineas.join("\n");
+}
+
+// Inverso: del mapa crudo guardado (categoriasOverride) saca cuentaId -> categoryId.
+export function categoriasPorCuentaDesdeOverride(categoriasOverride: Record<string, string>): Record<string, string> {
+  const salida: Record<string, string> = {};
+  for (const [clave, categoryId] of Object.entries(categoriasOverride ?? {})) {
+    if (clave.startsWith(PREFIJO_CATEGORIA_CUENTA) && categoryId) salida[clave.slice(PREFIJO_CATEGORIA_CUENTA.length)] = categoryId;
+  }
+  return salida;
+}
+
 export type MaxFotos = number | null;
 
 // Punto 5 del ADENDO — "galería por URL: respetar max_pictures; la
