@@ -99,3 +99,22 @@ export function rankingCategorias(filas: FilaCategoria[], moneda: string): { por
     .map(({ categoria, c, pedidos }) => ({ categoria, total: desdeCentavos(c), pedidos }));
   return { porCategoria, sinCategoria };
 }
+
+// Una línea vendida hoy, ya con su categoría (null = sin categoría). En
+// vivo arma estas líneas en lib/en-vivo/datos.ts: ML con la categoría
+// principal de Mercado Libre, Falabella con la del SKU.
+export type LineaCategoria = { pedido: string; moneda: string; categoria: string | null; monto: string };
+
+// Agrupa por (categoría, moneda): suma en centavos y cuenta pedidos
+// distintos (un pedido con dos líneas de la misma categoría cuenta una vez).
+export function agruparLineasCategoria(lineas: LineaCategoria[]): FilaCategoria[] {
+  const grupos = new Map<string, { categoria: string | null; moneda: string; c: bigint; pedidos: Set<string> }>();
+  for (const l of lineas) {
+    const clave = JSON.stringify([l.categoria, l.moneda]);
+    const g = grupos.get(clave) ?? { categoria: l.categoria, moneda: l.moneda, c: BigInt(0), pedidos: new Set<string>() };
+    g.c += aCentavos(l.monto);
+    g.pedidos.add(l.pedido);
+    grupos.set(clave, g);
+  }
+  return [...grupos.values()].map((g) => ({ categoria: g.categoria, moneda: g.moneda, total: desdeCentavos(g.c), pedidos: g.pedidos.size }));
+}
