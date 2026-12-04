@@ -27,7 +27,7 @@ describe("convenios: exclusión de ventas Full", () => {
     const [p] = await dbComoEmpresa(B, (tx) => tx.select({ n: pedidos.pedidoIdExterno }).from(pedidos).where(eq(pedidos.id, v.pedidoId)));
     return { ...v, numero: p.n };
   };
-  const conEnvio = (v: { pedidoId: string; cuentaMlId: string }, tipo: string) =>
+  const conEnvio = (v: { pedidoId: string; cuentaMlId: string }, tipo: NonNullable<typeof despachosMl.$inferInsert["logisticType"]>) =>
     dbComoEmpresa(B, (tx) =>
       tx.insert(despachosMl).values({ empresaId: B, pedidoId: v.pedidoId, cuentaMlId: v.cuentaMlId, shipmentIdExterno: `s-${v.pedidoId}`, logisticType: tipo, status: "ready_to_ship" })
     );
@@ -69,8 +69,9 @@ describe("convenios: exclusión de ventas Full", () => {
     expect(await disponible()).toBe(antes - 1);
   });
 
-  it("transportadora (cross_docking, xd_drop_off, drop_off) sigue entrando y reservando", async () => {
-    for (const tipo of ["cross_docking", "xd_drop_off", "drop_off"]) {
+  // Nota: `drop_off` no existe en logisticTypeEnum, por eso no se prueba aquí.
+  it("transportadora (cross_docking, xd_drop_off) sigue entrando y reservando", async () => {
+    for (const tipo of ["cross_docking", "xd_drop_off"] as const) {
       const v = await nuevaVenta("desconocida");
       await conEnvio(v, tipo);
       const antes = await disponible();
