@@ -21,14 +21,17 @@ const INICIALES: Evento[] = [
   { id: 5, hora: "09:41:30", canal: "ML", texto: "despacho listo · guía impresa" },
 ];
 
+// Cada línea es algo que el panel SÍ hace (4-dic: se quitaron «avisar
+// compra» y «respondida en 2 min», que exageraban: la IA solo sugiere
+// y una persona envía la respuesta).
 const PLANTILLAS: Omit<Evento, "id" | "hora">[] = [
   { canal: "ML", texto: "venta · Bogotá", monto: "+99.900 COP" },
   { canal: "ML", texto: "venta · Cali", monto: "+159.900 COP" },
   { canal: "FALA", texto: "venta · Barranquilla", monto: "+79.900 COP" },
   { canal: "ML", texto: "venta · Medellín", monto: "+49.900 COP" },
-  { canal: "STOCK", texto: "SKU-0098 · stock bajo, avisar compra" },
+  { canal: "STOCK", texto: "SKU-0098 · stock bajo en publicación" },
   { canal: "IA", texto: "título optimizado · publicación MCO" },
-  { canal: "ML", texto: "pregunta nueva · respondida en 2 min" },
+  { canal: "IA", texto: "respuesta sugerida · lista para enviar" },
   { canal: "FALA", texto: "venta · Bucaramanga", monto: "+129.900 COP" },
   { canal: "STOCK", texto: "SKU-0142 · traslado entre bodegas" },
   { canal: "ML", texto: "utilidad calculada · margen 31%" },
