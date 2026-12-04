@@ -172,7 +172,15 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   // mandar un pedido; como dueña, las ventas de otros que salen de sus bodegas.
   const convenios = await listarConvenios(empresa.id);
   const conveniosActivos = convenios.comoVendedora.filter((c) => c.estado === "activo");
-  const esDuenaDeConvenios = convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
+  // Tiendas con convenio vigente (una por vendedora) para los chips, aunque tengan 0 ventas.
+  const tiendasConvenio = [
+    ...new Map(
+      convenios.comoDuena
+        .filter((c) => c.estado === "activo" || c.estado === "pausado")
+        .map((c) => [c.empresaVendedoraId, { id: c.empresaVendedoraId, nombre: c.vendedoraNombre }] as const),
+    ).values(),
+  ];
+  const esDuenaDeConvenios =convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
   const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
   const convenioPorPedido =
     conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
@@ -222,10 +230,11 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
       />
 
       {pestañaFiltro === "convenios" ? (
-        despachosConvenioDuena.length === 0 ? (
+        despachosConvenioDuena.length === 0 && tiendasConvenio.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
         ) : (
           <FiltrosVentasOtrosVendedores
+            tiendas={tiendasConvenio}
             items={despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
               // Logística: la del envío vivo de la vendedora; si no hay, la
               // que se copió al enviar el pedido (despachos_convenio.tipo_envio).

@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.23 — 2026-12-04
+
+Release del arreglo de chips de Ventas de otros vendedores (#923). Sin migraciones.
+
+### feat-convenio-chips-todas-tiendas
+
+- **Despachos → «Ventas de otros vendedores»:** los chips ahora muestran todas las tiendas con convenio activo o pausado, aunque tengan 0 ventas (p. ej. «M&T TIENDA (0)»). Solo pantalla, con datos que la dueña ya veía; sin punto de auditoría. Refs #905.
+
 ## v0.5.22 — 2026-12-04
 
 Release solo de Mateo: Convenios (#915) — las ventas Full ya no se envían a la bodega de un convenio ni reservan su stock; Flex y transportadora siguen entrando. Los despachos Full que ya existían no se cambian: solo se ocultan en «Ventas de otros vendedores». Sin migraciones.
