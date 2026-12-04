@@ -7,7 +7,8 @@ import { requierePermiso } from "@/lib/permisos";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { leerPromocionesItemMl } from "@/lib/ml/cliente";
 import { puedeSalirPorApi } from "@/lib/ml/promociones";
-import { ofertaParaSalir, salirDePromocionConReintento } from "@/lib/ml/promocionesSalir";
+import { ofertaParaSalir, salirDePromocionConReintento, tiposQueSiguenActivos } from "@/lib/ml/promocionesSalir";
+import { avisoReinscritaEnLinea } from "@/lib/promociones/aviso-reinscripcion";
 import { urlPublicaBase } from "@/lib/url-publica";
 import { PATRON_UUID, respuestaSiOrigenInvalido, respuestaSiSinPermiso, resolverSesionYEmpresa } from "../../_ayudantes";
 
@@ -171,6 +172,12 @@ export async function POST(request: Request) {
 
   if (!respuestaMl.ok) {
     return NextResponse.json({ error: fila.error ?? "No se pudo salir de la promoción." }, { status: respuestaMl.status === 423 ? 423 : 502 });
+  }
+  // ML puede volver a inscribir el producto solo (participación
+  // automática): se relee y, si sigue, se le dice al vendedor qué hacer.
+  const siguen = await tiposQueSiguenActivos(itemId, token, [tipoPromocion]);
+  if (siguen?.has(tipoPromocion)) {
+    return NextResponse.json({ ok: true, reinscrita: true, aviso: avisoReinscritaEnLinea(), accion: fila });
   }
   return NextResponse.json({ ok: true, accion: fila });
 }
