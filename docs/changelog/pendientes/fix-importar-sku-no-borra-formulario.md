@@ -1,0 +1,1 @@
+- Publicar → «Importar publicación por SKU»: ya no tira la página con error del servidor ni borra el formulario. Si el SKU no existe o Mercado Libre falla (403/401/429/5xx, cuenta desconectada), se muestra un mensaje en español dentro de la sección y se conserva lo escrito; si una cuenta falla se prueba la siguiente.
