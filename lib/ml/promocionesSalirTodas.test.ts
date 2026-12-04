@@ -43,6 +43,9 @@ vi.mock("@/lib/ml/cliente", async (importOriginal) => {
 
 import { cuentasMl } from "@/db/schema";
 import { salirDeTodasLasPromociones, vistaPreviaSalirTodas } from "./promocionesSalirTodas";
+import { fijarEsperaReleerParaPruebas } from "./promocionesSalir";
+
+fijarEsperaReleerParaPruebas(0);
 
 const CUENTA = { id: "cuenta-1", cuentaIdExterna: "123", nickname: "Mi Tienda", siteId: "MLM" };
 
@@ -52,7 +55,17 @@ function prepararCatalogo(promocionesPorItem: Record<string, unknown[]>) {
   filasPorTabla.set(cuentasMl, [CUENTA]);
   const ids = Object.keys(promocionesPorItem);
   seleccion = ids.map((itemId) => ({ cuentaId: CUENTA.id, itemId }));
-  leerPromocionesItemMlMock.mockImplementation(async (itemId: string) => ({ estado: "ok", promociones: promocionesPorItem[itemId] ?? [] }));
+  // Como ML real: una promoción de la que se salió con éxito ya no
+  // aparece al releer (salvo que la prueba simule la reinscripción).
+  leerPromocionesItemMlMock.mockImplementation(async (itemId: string) => {
+    const borradas = new Set(
+      salirDePromocionMlMock.mock.calls
+        .map((c, i) => ({ c, r: salirDePromocionMlMock.mock.settledResults[i] }))
+        .filter(({ c, r }) => c[0] === itemId && r?.type === "fulfilled" && (r.value as { ok?: boolean })?.ok)
+        .map(({ c }) => c[2] as string)
+    );
+    return { estado: "ok", promociones: (promocionesPorItem[itemId] ?? []).filter((p) => !borradas.has((p as { id?: string }).id ?? "")) };
+  });
   leerItemParaPromocionMlMock.mockImplementation(async (itemId: string) => ({ title: `Título ${itemId}` }));
 }
 
@@ -170,5 +183,33 @@ describe("salirDeTodasLasPromociones", () => {
     const resumen = await salirDeTodasLasPromociones("empresa-1", "usuario-1", seleccion);
     expect(resumen.filas).toHaveLength(0);
     expect(salirDePromocionMlMock).not.toHaveBeenCalled();
+  });
+
+  // Caso real (4-dic, Frank ML BGT): ML acepta la salida pero vuelve a
+  // inscribir el producto solo (participación automática).
+  it("si al releer la promoción sigue activa, la fila queda «reinscrita» (no «Salió»)", async () => {
+    prepararCatalogo({ A1: [{ type: "SMART", status: "started", id: "P-1", ref_id: "OFFER-1" }], A2: [{ type: "DEAL", status: "started", id: "p2" }] });
+    salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "" });
+    // A1 sigue inscrita (ahora «pending»), A2 se va como siempre.
+    leerPromocionesItemMlMock.mockImplementation(async (itemId: string) =>
+      itemId === "A1"
+        ? { estado: "ok", promociones: [{ type: "SMART", status: salirDePromocionMlMock.mock.calls.length > 0 ? "pending" : "started", id: "P-1", ref_id: "OFFER-1" }] }
+        : { estado: "ok", promociones: salirDePromocionMlMock.mock.calls.some((c) => c[0] === "A2") ? [] : [{ type: "DEAL", status: "started", id: "p2" }] }
+    );
+
+    const resumen = await salirDeTodasLasPromociones("empresa-1", "usuario-1", seleccion);
+
+    expect(resumen).toMatchObject({ salieron: 1, reinscritas: 1, errores: 0 });
+    expect(resumen.filas.find((f) => f.itemId === "A1")?.estado).toBe("reinscrita");
+    expect(resumen.filas.find((f) => f.itemId === "A2")?.estado).toBe("salio");
+  });
+
+  it("si no se puede releer, no afirma nada: queda «Salió»", async () => {
+    prepararCatalogo({ A1: [{ type: "DEAL", status: "started", id: "p1" }] });
+    salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "" });
+    let lecturas = 0;
+    leerPromocionesItemMlMock.mockImplementation(async () => (++lecturas === 1 ? { estado: "ok", promociones: [{ type: "DEAL", status: "started", id: "p1" }] } : { estado: "otro_error", status: 500 }));
+    const resumen = await salirDeTodasLasPromociones("empresa-1", "usuario-1", seleccion);
+    expect(resumen).toMatchObject({ salieron: 1, reinscritas: 0 });
   });
 });

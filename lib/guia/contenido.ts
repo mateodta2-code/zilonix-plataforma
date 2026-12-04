@@ -287,7 +287,10 @@ export const GUIA: GrupoGuia[] = [
           "Revisa el estado real de cada publicación en cada promoción.",
           "Participa o sal de una promoción. El precio mínimo de Finanzas siempre es el límite.",
         ],
-        consejos: ["Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen."],
+        consejos: [
+          "Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen.",
+          "Si al dejar de participar ves «Mercado Libre volvió a inscribir el producto», tu cuenta tiene activada la participación automática en las campañas con aporte de Mercado Libre (como «Precio inteligente»): Mercado Libre acepta la salida pero mete el producto otra vez. Para que quede firme: en Mercado Libre abre Promociones, toca el engranaje ⚙️ (a la derecha de «Promociones según tu rentabilidad»), apaga la participación automática y vuelve a pulsar «Dejar de participar» en Zilonix.",
+        ],
       },
       {
         id: "publicidad",
