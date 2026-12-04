@@ -1,1 +1,0 @@
-- «Ventas de otros vendedores» (Despachos): buscador (orden, guía, tienda, cuenta, producto, SKU), filtro No despachados / Despachados / Todos y chips por tienda con su conteo. Solo filtra en pantalla datos ya cargados; sin punto de auditoría.

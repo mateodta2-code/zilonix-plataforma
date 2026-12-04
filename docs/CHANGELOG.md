@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.20 — 2026-12-04
+
+Release del filtro de Ventas de otros vendedores (#905). Sin migraciones.
+
+### feat-convenio-filtros-tiendas
+
+- «Ventas de otros vendedores» (Despachos): buscador (orden, guía, tienda, cuenta, producto, SKU), filtro No despachados / Despachados / Todos y chips por tienda con su conteo. Solo filtra en pantalla datos ya cargados; sin punto de auditoría.
+
 ## v0.5.18 — 2026-12-04
 
 Release solo de Franky: SKU e Inventario (#887) — selección para archivar, foto grande, filtros sin salto y disponible en el kardex. Sin migraciones.
