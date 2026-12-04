@@ -170,11 +170,11 @@ function retryAfterDe(res: Response): number | null {
 // son endpoints PÚBLICOS de Mercado Libre (sin Authorization) — antes
 // de esta tarea vivían como fetch sueltos en lib/ml/publicar.ts; ahora
 // pasan por acá también, sin forzar un token que no existe para ellos.
-async function pedir<T>(url: string, token?: string, timeoutMs: number = TIMEOUT_MS): Promise<{ ok: true; data: T } | { ok: false; status: number }> {
+async function pedir<T>(url: string, token?: string): Promise<{ ok: true; data: T } | { ok: false; status: number }> {
   const endpoint = endpointSinQuery(url);
   let res: Response;
   try {
-    res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(timeoutMs) });
+    res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch {
     // Tiempo agotado (AbortError) o falla de red.
     console.warn(`[lib/ml/cliente] ${endpoint} — tiempo agotado o falla de red`);
@@ -993,8 +993,18 @@ export type CategoriaArbolCompletoMl = { id: string; name: string; pathFromRoot:
 export async function leerArbolCompletoSitioMl(siteId: string, token?: string): Promise<CategoriaArbolCompletoMl[]> {
   exigirId(siteId, /^[A-Z]{3}$/, "siteId");
   const url = `${BASE_URL}/sites/${encodeURIComponent(siteId)}/categories/all`;
-  const resp = await pedir<unknown>(url, token, TIMEOUT_ARBOL_COMPLETO_MS);
-  if (!resp.ok) throw new Error(`No se pudo leer el árbol de categorías de ${siteId} (HTTP ${resp.status}).`);
+  // fetch propio (no `pedir`) para no tocar ese helper: solo cambia el timeout.
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(TIMEOUT_ARBOL_COMPLETO_MS) });
+  } catch {
+    console.warn("[lib/ml/cliente] /sites/{siteId}/categories/all — tiempo agotado o falla de red");
+    throw new MlNoDisponibleError();
+  }
+  if (res.status === 429) throw new LimiteMercadoLibreError(retryAfterDe(res));
+  if (res.status >= 500) throw new MlNoDisponibleError();
+  if (!res.ok) throw new Error(`No se pudo leer el árbol de categorías de ${siteId} (HTTP ${res.status}).`);
+  const resp = { data: (await res.json()) as unknown };
   // El dump a veces viene como arreglo y a veces como objeto id → categoría.
   const lista = Array.isArray(resp.data) ? resp.data : resp.data && typeof resp.data === "object" ? Object.values(resp.data as Record<string, unknown>) : [];
   const salida: CategoriaArbolCompletoMl[] = [];
