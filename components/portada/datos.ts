@@ -166,3 +166,40 @@ export const preguntasFaq = [
     respuesta: "Sí, puedes cancelar cuando quieras, sin contratos de permanencia.",
   },
 ];
+
+// Dic-2026 (portada tecnológica): lo que hay por debajo del panel. Cada
+// punto es un hecho verificable del código (RLS en db/rls-setup.sql,
+// OAuth de ML, lib/cifrado.ts, webhooks de ML, IA con llave propia,
+// 2FA de Clerk) — nunca una promesa de marketing que no esté construida.
+export const pilaresTecnologia = [
+  {
+    etiqueta: "aislamiento",
+    titulo: "Tus datos, separados por la base de datos",
+    texto: "Cada empresa queda aislada a nivel de base de datos, no solo en el código: ninguna otra empresa puede ver tu información.",
+  },
+  {
+    etiqueta: "oauth",
+    titulo: "Conexión oficial con Mercado Libre",
+    texto: "Autorizas tus cuentas desde Mercado Libre mismo. Nunca pedimos ni guardamos tu usuario y contraseña.",
+  },
+  {
+    etiqueta: "aes-256",
+    titulo: "Credenciales cifradas",
+    texto: "Los permisos de tus cuentas de Mercado Libre y Falabella se guardan cifrados, nunca en texto plano.",
+  },
+  {
+    etiqueta: "tiempo-real",
+    titulo: "Sincronización en vivo",
+    texto: "Escuchamos los avisos de Mercado Libre al instante: una venta nueva aparece en tu panel sin recargar nada.",
+  },
+  {
+    etiqueta: "ia",
+    titulo: "La IA que tú elijas",
+    texto: "ChatGPT, Claude, Gemini o Grok, con tu propia llave. Tú decides qué IA usa cada módulo y cuánto gastas.",
+  },
+  {
+    etiqueta: "2fa",
+    titulo: "Acceso con doble verificación",
+    texto: "Inicio de sesión con verificación en dos pasos y permisos por persona: cada quien ve solo lo que le toca.",
+  },
+];

@@ -149,8 +149,10 @@ export function RankingDepartamentos({
 
 const ETIQUETA_CATEGORIA = new Map<string, string>(CATEGORIAS_PRODUCTO.map((c) => [c.valor, c.etiqueta]));
 
-// Ranking por categoría (3-dic): la categoría propia de cada SKU (Crear
-// producto). Va al lado de «Por departamento», mismo estilo.
+// Ranking por categoría (3-dic; 4-dic: ML con la categoría principal de la
+// publicación en Mercado Libre, Falabella con la del SKU). Va al lado de
+// «Por departamento», mismo estilo. Las categorías del SKU llegan como
+// clave («hogar») y se traducen; las de ML llegan ya con su nombre.
 export function RankingCategorias({
   porCategoria,
   sinCategoria,
@@ -168,7 +170,7 @@ export function RankingCategorias({
       {porCategoria.length === 0 ? (
         <p className={styles.vacio}>
           {sinCategoria > 0
-            ? "Las ventas de hoy son de productos sin categoría. Asígnala en Productos → Crear producto (SKU)."
+            ? `Todavía no se sabe la categoría de las ventas de ${deAyer ? "ayer" : "hoy"}. Las de Mercado Libre se leen de la publicación en unos segundos; las de Falabella salen del SKU (Productos → Crear producto).`
             : deAyer
               ? "Ayer no hubo ventas."
               : "Todavía no hay ventas hoy."}

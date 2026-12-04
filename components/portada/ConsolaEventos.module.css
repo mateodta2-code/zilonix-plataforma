@@ -1,0 +1,147 @@
+/* Mismo fondo «zona oscura» que el mapa de VentasEnVivo: la consola se ve
+   igual en tema claro y oscuro (es una pantalla, no una hoja). */
+.consola {
+  background: var(--superficie-2-zona-oscura);
+  color: var(--texto-zona-oscura);
+  font-family: var(--fuente-mono);
+  font-size: 12.5px;
+  text-align: left;
+  box-shadow: 0 0 0 1px var(--acento-resplandor-zona-oscura), 0 24px 60px -20px var(--acento-resplandor-zona-oscura);
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--borde-zona-oscura);
+}
+
+.luces {
+  display: inline-flex;
+  gap: 6px;
+}
+.luces i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--borde-zona-oscura);
+}
+.luces i:last-child {
+  background: var(--kpi-exito-texto);
+}
+
+.ruta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.ejemplo {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--borde-zona-oscura);
+  font-family: var(--fuente-texto);
+  font-size: 11px;
+  color: var(--texto-suave-zona-oscura);
+}
+
+.lineas {
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Alto fijo: que las líneas nuevas no empujen la página. */
+  min-height: calc(6 * 1.5em + 5 * 8px);
+}
+
+.linea {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+  animation: entrar 0.35s ease-out;
+}
+
+@keyframes entrar {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hora {
+  color: var(--texto-suave-zona-oscura);
+  font-variant-numeric: tabular-nums;
+}
+
+.canal {
+  flex-shrink: 0;
+  min-width: 46px;
+  padding: 0 6px;
+  border-radius: 4px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--acento-suave-zona-oscura);
+  color: var(--acento-fuerte-zona-oscura);
+}
+.canalIA {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--acento-resplandor-zona-oscura);
+}
+.canalSTOCK {
+  background: transparent;
+  color: var(--texto-suave-zona-oscura);
+  box-shadow: inset 0 0 0 1px var(--borde-zona-oscura);
+}
+
+.texto {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monto {
+  color: var(--kpi-exito-texto);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pie {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--borde-zona-oscura);
+  color: var(--texto-suave-zona-oscura);
+}
+
+.cursor {
+  margin-right: 6px;
+  color: var(--acento-fuerte-zona-oscura);
+  animation: parpadeo 1s steps(1) infinite;
+}
+
+@keyframes parpadeo {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linea,
+  .cursor {
+    animation: none;
+  }
+}
