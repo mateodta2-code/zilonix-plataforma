@@ -19,6 +19,7 @@ import type { ProductoHistorial } from "./HistorialPublicaciones";
 import { importarItemCompleto } from "./importadores/importar-item";
 import type { ItemImportado } from "./formulario-logica";
 import { cloudinaryConfigurado } from "@/lib/cloudinary";
+import { esStaging } from "@/lib/entorno";
 
 // Parte 2 (página única, estructura de Zilonix OS) — reemplaza las 4
 // pantallas sueltas de la Parte 1 (/panel/publicar historial,
@@ -154,6 +155,7 @@ export default async function PublicarPage({
         cloudinaryConfigurado={cloudinaryConfigurado()}
         canva={searchParams.canva ?? ""}
         canvaCodigo={searchParams.codigo ?? ""}
+        modoPruebaPorDefecto={esStaging()}
       />
     </>
   );
