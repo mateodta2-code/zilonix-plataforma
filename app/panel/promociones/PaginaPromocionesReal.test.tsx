@@ -516,3 +516,85 @@ describe("PaginaPromocionesReal — «Seleccionar todas» visible", () => {
     expect(css).toContain("accent-color: var(--azul-metal-3)");
   });
 });
+
+// 4-dic-2026 — caso SOZSTORE: la pantalla no decía si las reglas adicionales
+// estaban activas, y el resultado contaba promociones como si fueran
+// publicaciones, con las omitidas en rojo de error.
+describe("PaginaPromocionesReal — estado de reglas adicionales y resultado del lote", () => {
+  const TEXTO = "Compartidas: hasta $5.000 bajo el piso";
+  function montarConReglas(estado: unknown) {
+    return render(
+      <PaginaPromocionesReal
+        cuentas={CUENTAS}
+        puedeEjecutar
+        puedeAprobar
+        resumenMaestraSku={CON_MAESTRA}
+        reglasAdicionalesIniciales={[{ cuentaId: CUENTAS[0].id, texto: TEXTO, estado: estado as never }]}
+      />
+    );
+  }
+
+  it("reglas activas: «Activa» con la lista legible, también en el modal «Aplicar regla»", async () => {
+    montarConReglas({ estado: "activa", lineas: ["participar aunque el máximo quede hasta $ 5.000 por debajo del piso"] });
+    fireEvent.click(screen.getByLabelText("Respetar siempre la tabla maestra de SKU con precios mínimos"));
+    // Bajo el campo y dentro del modal (que siempre está en el DOM).
+    expect(screen.getAllByText("Activa")).toHaveLength(2);
+    expect(screen.getAllByText(/hasta \$ 5\.000 por debajo del piso/)).toHaveLength(2);
+    await marcarTodas();
+    fireEvent.click(botonAplicar());
+    expect(screen.getByText("Se aplicarán también tus reglas adicionales:")).toBeTruthy();
+  });
+
+  it("texto guardado sin JSON válido: «Guardada pero NO activa — pulsa Interpretar» y el modal dice que NO se aplicarán", async () => {
+    montarConReglas({ estado: "no_activa", motivo: "Guardada pero NO activa — pulsa Interpretar y confirma." });
+    fireEvent.click(screen.getByLabelText("Respetar siempre la tabla maestra de SKU con precios mínimos"));
+    expect(screen.getAllByText(/Guardada pero NO activa — pulsa Interpretar/)).toHaveLength(2);
+    expect(screen.queryByText("Activa")).toBeNull();
+    await marcarTodas();
+    fireEvent.click(botonAplicar());
+    expect(screen.getByText("Tus reglas adicionales NO se aplicarán:")).toBeTruthy();
+  });
+
+  it("tras «Confirmar y guardar» queda «Activa» con lo entendido (no desaparece)", async () => {
+    montarConReglas(null);
+    fireEvent.click(screen.getByLabelText("Respetar siempre la tabla maestra de SKU con precios mínimos"));
+    fireEvent.click(screen.getByRole("button", { name: "Interpretar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar y guardar" }));
+    await waitFor(() => expect(screen.getAllByText("Activa")).toHaveLength(2));
+    expect(screen.getAllByText(/«black friday»/).length).toBeGreaterThan(0);
+  });
+
+  it("resultado: cuenta promociones de N publicaciones y las omitidas no salen en rojo", async () => {
+    const fetchBase = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        if (url === "/api/ml/promociones/publicaciones/reglas-aplicar") {
+          return {
+            ok: true,
+            json: async () => ({
+              revisadas: 4,
+              participadas: 2,
+              fallidas: 0,
+              omitidas: 2,
+              publicaciones: 1,
+              avisos: [],
+              filas: [
+                { itemId: "MLM1", tituloProducto: "Mar", tipoPromocion: "DEAL", estado: "ejecutada", error: null },
+                { itemId: "MLM1", tituloProducto: "Mar", tipoPromocion: "DEAL", estado: "omitida", error: "Ya participa en esta promoción a $ 89.900; nada que modificar." },
+              ],
+            }),
+          };
+        }
+        return (fetchBase as unknown as (u: string, i?: unknown) => Promise<unknown>)(url, init);
+      })
+    );
+    montar();
+    await marcarTodas();
+    fireEvent.click(botonAplicar());
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(await screen.findByText("4 promociones revisadas de 1 publicación · Participaron: 2 · Fallaron: 0 · Omitidas: 2")).toBeTruthy();
+    const omitida = screen.getByText(/nada que modificar/);
+    expect(omitida.getAttribute("style")).toContain("var(--texto-suave)");
+  });
+});

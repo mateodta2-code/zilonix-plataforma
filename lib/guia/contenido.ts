@@ -286,8 +286,13 @@ export const GUIA: GrupoGuia[] = [
         pasos: [
           "Revisa el estado real de cada publicación en cada promoción.",
           "Participa o sal de una promoción. El precio mínimo de Finanzas siempre es el límite.",
+          "Con «Respetar siempre la tabla maestra» puedes escribir reglas adicionales, pulsar «Interpretar» y confirmar. Bajo el texto ves «Activa» con la lista de lo que se aplica; si dice «Guardada pero NO activa», vuelve a pulsar «Interpretar» y confirma: hasta entonces no se aplica.",
+          "Al aplicar una regla, el resultado cuenta promociones (una publicación puede tener varias): cada una sale como participó, falló u omitida, con el motivo. Una omitida no es un error: por ejemplo, «Ya participa en esta promoción a $ 89.900; nada que modificar».",
         ],
-        consejos: ["Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen."],
+        consejos: [
+          "Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen.",
+          "Promociones compartidas con Mercado Libre: si guardas una regla de tolerancia (por ejemplo, «hasta $5.000 por debajo del piso»), se entra en las compartidas cuando lo que recibes —el precio más lo que aporta Mercado Libre— queda dentro de esa tolerancia o por encima del piso. Las de tipo «Precio inteligente» solo se aceptan desde la Central de Promociones de Mercado Libre.",
+        ],
       },
       {
         id: "publicidad",

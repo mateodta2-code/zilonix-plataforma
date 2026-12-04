@@ -3,7 +3,7 @@ import { codigosParaMaestra, parsearComboSku, resolverCostoSku, type MaestraSku 
 import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, promocionesReglas } from "@/db/schema";
-import { aplicaToleranciaCompartida } from "@/lib/ml/promocionesReglasTexto";
+import { aplicaToleranciaCompartida, netoVendedorCompartida } from "@/lib/ml/promocionesReglasTexto";
 import { leerItemParaPromocionMl, leerPromocionesItemMl, listarItemsActivosMl, type PromocionCrudaMl } from "@/lib/ml/cliente";
 
 // Rama feat-promociones — motor de reglas puro, portado de
@@ -115,6 +115,10 @@ export function puedeSalirPorApi(tipoPromocion: string): boolean {
   return TIPOS_SALIR_API[tipoPromocion] === true;
 }
 
+// Motivo de una promoción de un tipo sin escritura por API: una sola frase
+// para la fila, el resumen del lote y la bitácora.
+export const MOTIVO_SOLO_EN_ML = "Solo se puede aceptar desde la Central de Promociones de Mercado Libre.";
+
 export type ReglasCuentaPromocion = {
   descuentoMaximoPct: number;
   participarCompartidas: boolean;
@@ -129,6 +133,30 @@ export type ReglasCuentaPromocion = {
 // lib/ml/promocionesEjecucion.ts (HIGH 2 — releer reglas/piso FRESCOS
 // justo antes de escribir en Mercado Libre, nunca confiar en lo que
 // mandó el cliente ni en el snapshot viejo).
+// ¿La cuenta entra en promociones compartidas con Mercado Libre? Sí con el
+// interruptor viejo (participar_compartidas, que solo existe en la pantalla
+// vieja) o con la regla adicional de tolerancia guardada y válida: quien
+// escribió «se puede participar en compartidas respetando piso» ya lo
+// habilitó (4-dic-2026, caso SOZSTORE; decisión A CONFIRMAR con Mateo).
+// El piso no cambia: la tolerancia sigue acotada por aplicaToleranciaCompartida.
+export function participaEnCompartidas(reglas: ReglasCuentaPromocion, toleranciaCompartidaBajoPiso: number | null | undefined): boolean {
+  return reglas.participarCompartidas || (toleranciaCompartidaBajoPiso != null && toleranciaCompartidaBajoPiso > 0);
+}
+
+// Aporte de Mercado Libre en pesos en una promoción compartida. La doc
+// oficial («smart-campaigns», ejemplos de SMART_LIGHTNING y
+// PRICE_MATCHING_MELI_ALL) muestra que meli_percentage y seller_percentage
+// son % sobre original_price: 12.000 con 5,2 % + 1,7 % → 11.167,2. Solo se
+// calcula si vienen LOS DOS porcentajes y el precio original; si falta
+// alguno, null (se cuenta 0, nunca se inventa un aporte).
+export function aporteMeliDePromocion(promo: PromocionCrudaMl, precioOriginal: number | null): number | null {
+  const meli = typeof promo.meli_percentage === "number" ? promo.meli_percentage : Number.NaN;
+  const vendedor = typeof promo.seller_percentage === "number" ? promo.seller_percentage : Number.NaN;
+  if (!Number.isFinite(meli) || !Number.isFinite(vendedor) || meli <= 0 || vendedor < 0) return null;
+  if (precioOriginal == null || precioOriginal <= 0) return null;
+  return Math.round((precioOriginal * meli) / 100);
+}
+
 export const REGLAS_POR_DEFECTO: ReglasCuentaPromocion = { descuentoMaximoPct: 20, participarCompartidas: false, igualarAlPiso: true };
 
 export async function leerReglasFrescasCuenta(empresaId: string, cuentaMlId: string): Promise<ReglasCuentaPromocion> {
@@ -233,6 +261,9 @@ export type CandidatoCalculado = {
   precioMinimo: number | null;
   precioSugerido: number | null;
   maxDiscountedPrice: number | null;
+  // Aporte de Mercado Libre en pesos (solo compartidas con los dos % de ML);
+  // null = no se sabe y se cuenta 0.
+  aporteMeli?: number | null;
   gananciaEstimada: number | null;
   cumpleReglas: boolean;
   // Una de "participar" | "modificar" | null (nada que hacer, o
@@ -429,6 +460,7 @@ export function calcularCandidatosItem(
       precioMinimo,
       precioSugerido: null,
       maxDiscountedPrice,
+      aporteMeli: esCompartida ? aporteMeliDePromocion(promo, original) : null,
       gananciaEstimada: null,
       cumpleReglas: false,
       accionSugerida: null,
@@ -459,7 +491,7 @@ export function calcularCandidatosItem(
 
     // 2) Tipos que Mercado Libre no deja escribir por esta API.
     if (soloEnMl) {
-      return { ...base, motivoRevisarManual: `El tipo "${tipoPromocion}" no se puede ajustar por la API de Mercado Libre — solo se puede desde la Central de Promociones ("Solo en ML").` };
+      return { ...base, motivoRevisarManual: `${MOTIVO_SOLO_EN_ML} (tipo "${tipoPromocion}")` };
     }
 
     if (!aplicarPiso) return calcularSinPiso(base, promo, estadoMl, esCompartida, reglas, costo);
@@ -472,7 +504,8 @@ export function calcularCandidatosItem(
       return { ...base, motivoRevisarManual: "Falta precio mínimo para este SKU en Finanzas — no se puede participar ni ajustar hasta que se cargue." };
     }
 
-    const entraBajoPiso = reglas.participarCompartidas && aplicaToleranciaCompartida({ esCompartida, precioMinimo, maxDiscountedPrice }, toleranciaCompartidaBajoPiso);
+    const conCompartidas = participaEnCompartidas(reglas, toleranciaCompartidaBajoPiso);
+    const entraBajoPiso = conCompartidas && aplicaToleranciaCompartida({ esCompartida, precioMinimo, maxDiscountedPrice, aporteMeli: base.aporteMeli }, toleranciaCompartidaBajoPiso);
     // Precio con el que se entra: el piso, salvo la excepción de arriba.
     const precioDeEntrada = entraBajoPiso && maxDiscountedPrice != null ? maxDiscountedPrice : precioMinimo;
     const gananciaEstimada = costo != null ? precioDeEntrada - costo : null;
@@ -503,7 +536,7 @@ export function calcularCandidatosItem(
 
     // 5) Candidata nueva (todavía no se unió) — "participar".
     if (estadoMl === "candidate") {
-      if (esCompartida && !reglas.participarCompartidas) {
+      if (esCompartida && !conCompartidas) {
         return { ...base, motivoRevisarManual: "Promoción compartida con Mercado Libre (+Meli) — esta cuenta no tiene habilitado participar en estas. Se revisa a mano." };
       }
       if (maxDiscountedPrice != null && precioMinimo > maxDiscountedPrice && !entraBajoPiso) {
@@ -515,7 +548,10 @@ export function calcularCandidatosItem(
         };
       }
       if (original != null && original > 0) {
-        const descuentoPct = ((original - precioDeEntrada) / original) * 100;
+        // El tope de la cuenta mide el descuento que pone el VENDEDOR: en una
+        // compartida, lo que recibe es el precio + el aporte de ML (caso
+        // FULMar5893: 87.203 + 2.616 → 18,3 %, no 20,65 %).
+        const descuentoPct = ((original - netoVendedorCompartida(precioDeEntrada, base.aporteMeli)) / original) * 100;
         if (descuentoPct > reglas.descuentoMaximoPct) {
           return {
             ...base,

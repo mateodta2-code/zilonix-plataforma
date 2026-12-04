@@ -17,10 +17,11 @@ import {
 } from "@/lib/ml/promociones";
 import { agruparPorCuenta, type ItemSeleccionado } from "@/lib/ml/promocionesSeleccion";
 import { type AccionEscribible, escribirPromocionMl, validarCalculado } from "@/lib/ml/promocionesEjecucion";
-import { evaluarCandidatoConReglas, leerReglasAdicionalesCuentas, nombreDePromocion, toleranciaDeReglas, type CacheNombresPromocion } from "@/lib/ml/promocionesReglasAdicionales";
+import { evaluarCandidatoConReglas, leerReglasAdicionalesConEstado, leerReglasAdicionalesCuentas, nombreDePromocion, toleranciaDeReglas, type CacheNombresPromocion } from "@/lib/ml/promocionesReglasAdicionales";
 import type { ReglasAdicionales } from "@/lib/ml/promocionesReglasTexto";
 import type { EvaluacionReglasAdicionales } from "@/lib/ml/promocionesReglasAplicar";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
+import { formatearMoneda } from "@/lib/ml/sitios";
 
 // Tarea "Promociones real" (Refs #295) — a diferencia del flujo viejo
 // (lib/ml/promociones.ts + buscarPromocionesMultiCuenta.ts), que solo
@@ -537,7 +538,11 @@ export type ReglaAplicable = { tipo: "todas" } | { tipo: "maximo"; maximoPct: nu
 
 export type FilaResumenAplicarRegla = { itemId: string; tituloProducto: string | null; tipoPromocion: string; estado: "ejecutada" | "fallida" | "omitida"; error: string | null };
 
-export type ResumenAplicarRegla = { revisadas: number; participadas: number; fallidas: number; omitidas: number; filas: FilaResumenAplicarRegla[] };
+// `revisadas` cuenta PROMOCIONES (una publicación puede tener varias) y
+// siempre vale participadas + fallidas + omitidas; `publicaciones` es
+// cuántas publicaciones distintas se eligieron. `avisos`: reglas
+// adicionales guardadas que NO se aplicaron (JSON ausente o inválido).
+export type ResumenAplicarRegla = { revisadas: number; participadas: number; fallidas: number; omitidas: number; publicaciones: number; avisos: string[]; filas: FilaResumenAplicarRegla[] };
 
 export const TOPE_CONCURRENCIA_APLICAR_REGLA = 4;
 
@@ -568,7 +573,7 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
   const cuentasEmpresa = await listarCuentasParaPublicaciones(empresaId, "todas");
   const gruposPorCuenta = agruparPorCuenta(seleccion);
   const cuentas = cuentasEmpresa.filter((c) => gruposPorCuenta.has(c.id));
-  const resumen: ResumenAplicarRegla = { revisadas: 0, participadas: 0, fallidas: 0, omitidas: 0, filas: [] };
+  const resumen: ResumenAplicarRegla = { revisadas: 0, participadas: 0, fallidas: 0, omitidas: 0, publicaciones: new Set(seleccion.map((s) => `${s.cuentaId}:${s.itemId}`)).size, avisos: [], filas: [] };
   for (const [cuentaIdSel, ids] of gruposPorCuenta) {
     if (cuentasEmpresa.some((c) => c.id === cuentaIdSel)) continue;
     for (const itemId of ids) {
@@ -635,7 +640,12 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
       continue;
     }
     const reglasCuenta = await leerReglasFrescasCuenta(empresaId, cuenta.id);
-    const reglasAdicionales = usaReglasAdicionales ? (await leerReglasAdicionalesCuentas(empresaId, [cuenta.id])).get(cuenta.id) ?? null : null;
+    let reglasAdicionales: ReglasAdicionales | null = null;
+    if (usaReglasAdicionales) {
+      const leidas = await leerReglasAdicionalesConEstado(empresaId, cuenta.id);
+      reglasAdicionales = leidas.reglas;
+      if (leidas.motivoNoActiva) resumen.avisos.push(`Reglas adicionales de ${cuenta.nickname}: ${leidas.motivoNoActiva} No se aplicaron en este lote.`);
+    }
     const cacheNombres: CacheNombresPromocion = new Map();
 
     const idsCuenta = gruposPorCuenta.get(cuenta.id) ?? [];
@@ -681,15 +691,23 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
         return resultado;
       });
 
+      // Toda promoción revisada termina en participadas, fallidas u omitidas
+      // — con fila en el resumen y UNA fila en la bitácora (4-dic-2026, caso
+      // SOZSTORE: «Revisadas 4 · 0 · 0 · 0» porque varias salidas solo iban
+      // a la bitácora o hacían return sin contar).
+      const omitirCandidato = async (c: CandidatoCalculado, motivo: string) => {
+        resumen.omitidas += 1;
+        resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: motivo });
+        await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+      };
+      const motivoYaParticipa = (precio: number | null) =>
+        precio != null ? `Ya participa en esta promoción a ${formatearMoneda(precio, cuenta.siteId)}; nada que modificar.` : "Ya participa en esta promoción; nada que modificar.";
+
       const porAplicar: typeof candidatosPorItem[number] = [];
       for (const entrada of candidatosPorItem.flat()) {
         const { c, evaluacion } = entrada;
         resumen.revisadas += 1;
-        const omitir = async (motivo: string) => {
-          resumen.omitidas += 1;
-          resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: motivo });
-          await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
-        };
+        const omitir = (motivo: string) => omitirCandidato(c, motivo);
         if (evaluacion?.excluida) {
           await omitir(evaluacion.motivoVisible ?? "Excluida por una regla adicional.");
           continue;
@@ -705,10 +723,10 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
           porAplicar.push(entrada);
           continue;
         }
-        // Promo-E: lo que la regla descarta también queda en la bitácora (100 = 100),
-        // sin tocar el resumen que ya ve la persona (omitir() sí lo suma).
-        const motivoRegla = c.motivoRevisarManual ?? "No cumple las reglas para participar automáticamente.";
-        await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo: motivoRegla, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+        // Lo que la regla descarta queda en el resumen Y en la bitácora (Promo-E,
+        // 100 = 100). Ya activa sin nada que cambiar: omitida con su precio.
+        const yaParticipaSinCambios = (c.estadoMl === "started" || c.estadoMl === "pending") && c.cumpleReglas && !c.accionSugerida;
+        await omitir(yaParticipaSinCambios ? motivoYaParticipa(c.precioActual) : c.motivoRevisarManual ?? "No cumple las reglas para participar automáticamente.");
       }
 
       await conConcurrenciaLimitada(porAplicar, TOPE_CONCURRENCIA_APLICAR_REGLA, async ({ c: cMotor, precioMinimo, evaluacion, promo }) => {
@@ -720,21 +738,19 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
         if (c !== cMotor) {
           const fueraDeRango = descuentoFueraDeRangoPriceDiscount(c.tipoPromocion, c.precioOriginal, precioConRegla as number);
           if (fueraDeRango) {
-            const motivo = `${evaluacion?.motivoVisible ?? "Regla adicional"} — ${fueraDeRango}`;
-            resumen.omitidas += 1;
-            resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: motivo });
-            await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+            await omitirCandidato(c, `${evaluacion?.motivoVisible ?? "Regla adicional"} — ${fueraDeRango}`);
             return;
           }
           // Ya participa a un precio igual o más alto que el que dejaría la regla: nada que modificar.
-          if (cMotor.accionSugerida === "modificar" && c.precioActual != null && (precioConRegla as number) >= c.precioActual) return;
+          if (cMotor.accionSugerida === "modificar" && c.precioActual != null && (precioConRegla as number) >= c.precioActual) {
+            await omitirCandidato(c, motivoYaParticipa(c.precioActual));
+            return;
+          }
         }
         const accionSolicitada: AccionEscribible = c.accionSugerida === "modificar" ? "modificar" : "participar";
         const validacion = validarCalculado(c, precioMinimo, reglasCuenta, accionSolicitada, undefined, aplicarPiso, toleranciaDeReglas(reglasAdicionales));
         if (!validacion.ok) {
-          resumen.omitidas += 1;
-          resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: validacion.motivo });
-          await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo: validacion.motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+          await omitirCandidato(c, validacion.motivo);
           return;
         }
         const resultado = await escribirPromocionMl(c.itemId, token, accionSolicitada, c.promotionIdMl, c.tipoPromocion, validacion.deal);

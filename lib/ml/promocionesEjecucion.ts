@@ -15,6 +15,7 @@ import {
   fechasParaParticipar,
   leerPisoYCostoFresco,
   leerReglasFrescasCuenta,
+  participaEnCompartidas,
   type CandidatoCalculado,
   type ItemConPromociones,
   type ReglasCuentaPromocion,
@@ -111,10 +112,10 @@ export function validarCalculado(
   // max_discounted_price. Cualquier otro precio bajo el piso se rechaza.
   const esExcepcionBajoPiso = (precio: number): boolean =>
     aplicarPiso &&
-    reglas.participarCompartidas &&
+    participaEnCompartidas(reglas, toleranciaCompartidaBajoPiso) &&
     recalculado.maxDiscountedPrice != null &&
     precio === recalculado.maxDiscountedPrice &&
-    aplicaToleranciaCompartida({ esCompartida: recalculado.esCompartida, precioMinimo: piso, maxDiscountedPrice: recalculado.maxDiscountedPrice }, toleranciaCompartidaBajoPiso);
+    aplicaToleranciaCompartida({ esCompartida: recalculado.esCompartida, precioMinimo: piso, maxDiscountedPrice: recalculado.maxDiscountedPrice, aporteMeli: recalculado.aporteMeli }, toleranciaCompartidaBajoPiso);
 
   if (recalculado.tieneVariantes) {
     return { ok: false, motivo: "Este producto tiene variantes — se revisa a mano, nunca por esta vía." };
@@ -137,7 +138,7 @@ export function validarCalculado(
     if (aplicarPiso && piso == null) {
       return { ok: false, motivo: recalculado.motivoRevisarManual ?? "Falta precio mínimo para este SKU en Finanzas — no se puede participar ni ajustar hasta que se cargue." };
     }
-    if (recalculado.esCompartida && !reglas.participarCompartidas) {
+    if (recalculado.esCompartida && !participaEnCompartidas(reglas, toleranciaCompartidaBajoPiso)) {
       return { ok: false, motivo: "Promoción compartida con Mercado Libre (+Meli) — esta cuenta no tiene habilitado participar en estas." };
     }
     const accionEsperada: AccionEscribible = recalculado.estadoMl === "candidate" ? "participar" : "modificar";

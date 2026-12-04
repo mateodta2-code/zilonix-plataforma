@@ -627,9 +627,15 @@ describe("tolerancia en compartidas bajo el piso (Promo-Tolerancia) — única e
     expect(c.motivoRevisarManual).toContain("no hay forma de participar sin quedar por debajo del piso");
   });
 
-  it("con participarCompartidas apagado la tolerancia no hace nada", () => {
+  // 4-dic-2026 (caso SOZSTORE, A CONFIRMAR con Mateo): la regla de
+  // tolerancia guardada ya habilita las compartidas — el interruptor viejo
+  // solo existe en la pantalla vieja. Sin tolerancia, sigue mandando el
+  // interruptor.
+  it("con participarCompartidas apagado, la tolerancia guardada habilita la compartida (acotada)", () => {
     const apagadas = { ...reglas, participarCompartidas: false };
-    expect(calcular(5000, {}, apagadas).cumpleReglas).toBe(false);
+    expect(calcular(5000, {}, apagadas).cumpleReglas).toBe(true);
+    expect(calcular(3000, {}, apagadas).cumpleReglas).toBe(false);
+    expect(calcular(null, {}, apagadas).cumpleReglas).toBe(false);
   });
 
   it("(e) validarCalculado rechaza un precio bajo el piso que no cumple todas las condiciones", () => {
@@ -644,8 +650,8 @@ describe("tolerancia en compartidas bajo el piso (Promo-Tolerancia) — única e
     expect(validarCalculado(c, 87000, reglas, "participar", undefined, true, 3000).ok).toBe(false);
     // No compartida.
     expect(validarCalculado({ ...c, esCompartida: false }, 87000, reglas, "participar", undefined, true, 5000).ok).toBe(false);
-    // Cuenta sin participarCompartidas.
-    expect(validarCalculado(c, 87000, { ...reglas, participarCompartidas: false }, "participar", undefined, true, 5000).ok).toBe(false);
+    // Cuenta sin participarCompartidas y sin tolerancia guardada.
+    expect(validarCalculado(c, 87000, { ...reglas, participarCompartidas: false }, "participar", undefined, true, null).ok).toBe(false);
   });
 
   it("validarCandidatoParaEscritura lee la tolerancia FRESCA de la cuenta (nunca del navegador) y la acepta", async () => {
@@ -662,5 +668,51 @@ describe("tolerancia en compartidas bajo el piso (Promo-Tolerancia) — única e
     filasPorTabla.set(costosSku, costoFila({ precioMinimoUnidad: "87000" }));
     const r = await validarCandidatoParaEscritura("empresa-1", candidato({ cuentaMlId: "cuenta-1", esCompartida: true, precioOriginal: "120000", precioActual: "120000", maxDiscountedPrice: "83932", estadoMl: "candidate" } as never), "participar");
     expect(r).toEqual({ ok: true, deal: 83932 });
+  });
+});
+
+// 4-dic-2026 — caso FULMar5893: la tolerancia y el tope de % se miden con lo
+// que RECIBE el vendedor (precio + aporte de ML), no con el precio final.
+describe("compartidas: neto del vendedor (caso FULMar5893)", () => {
+  const ORIGINAL = 109900;
+  const pct = (pesos: number) => (pesos / ORIGINAL) * 100;
+  const reglas: ReglasCuentaPromocion = { descuentoMaximoPct: 20, participarCompartidas: false, igualarAlPiso: true };
+  const calcular = (tolerancia: number | null, promo: Record<string, unknown>) =>
+    calcularCandidatosItem(
+      { itemId: "MCO1", cuentaMlId: "c1", nickname: "", tituloProducto: "P", thumbnail: null, skuCodigo: "FULMar5893", tieneVariantes: false, skuVariantesDistintas: false, promociones: [{ type: "DEAL", status: "candidate", id: "p1", original_price: ORIGINAL, max_discounted_price: 87203, ...promo }] },
+      reglas,
+      89900,
+      50000,
+      true,
+      tolerancia
+    )[0];
+  const propuesta1 = { meli_percentage: pct(2616), seller_percentage: pct(20081) };
+
+  it("aporte ML 2.616: recibe 89.819 (81 bajo el piso), 18,3 % a cargo del vendedor → participa a 87.203", () => {
+    const c = calcular(5000, propuesta1);
+    expect(c.aporteMeli).toBe(2616);
+    expect(c).toMatchObject({ cumpleReglas: true, accionSugerida: "participar", precioSugerido: 87203 });
+    expect(validarCalculado(c, 89900, reglas, "participar", undefined, true, 5000)).toEqual({ ok: true, deal: 87203 });
+  });
+
+  it("tolerancia de 50 (menor que los 81 que faltan): no entra; validarCalculado tampoco deja escribir 87.203", () => {
+    const c = calcular(50, propuesta1);
+    expect(c.cumpleReglas).toBe(false);
+    expect(validarCalculado({ ...calcular(5000, propuesta1) }, 89900, reglas, "participar", undefined, true, 50).ok).toBe(false);
+  });
+
+  it("aporte ML 3.924: recibe 91.127 (cubre el piso) → participa", () => {
+    expect(calcular(5000, { meli_percentage: pct(3924), seller_percentage: pct(18773) })).toMatchObject({ cumpleReglas: true, precioSugerido: 87203 });
+  });
+
+  it("sin seller_percentage el aporte no se supone: 20,65 % supera el tope de 20 % → se revisa a mano", () => {
+    const c = calcular(5000, { meli_percentage: pct(2616) });
+    expect(c.aporteMeli).toBeNull();
+    expect(c.cumpleReglas).toBe(false);
+    expect(c.motivoRevisarManual).toContain("20%");
+  });
+
+  it("sin tolerancia guardada y sin el interruptor viejo: la compartida no entra", () => {
+    expect(calcular(null, propuesta1).cumpleReglas).toBe(false);
   });
 });

@@ -1561,6 +1561,10 @@ export type PromocionCrudaMl = {
   original_price?: unknown;
   suggested_discounted_price?: unknown;
   meli_percentage?: unknown;
+  // % del precio original que pone el vendedor (doc oficial «smart-campaigns»:
+  // viene junto a meli_percentage). Solo se lee para calcular lo que recibe
+  // el vendedor en una compartida (lib/ml/promociones.ts, aporteMeliDePromocion).
+  seller_percentage?: unknown;
   max_discounted_price?: unknown;
   start_date?: unknown;
   finish_date?: unknown;

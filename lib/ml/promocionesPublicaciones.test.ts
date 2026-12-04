@@ -593,3 +593,96 @@ describe("aplicarReglaALote — «Reglas adicionales» (PR 2): solo con tabla-ma
     expect(lista.filas[0].promociones[0].reglaAdicionalMotivo).toBe("Limitada a 20% por: máximo 20% de descuento en el SKU SKU-1");
   });
 });
+
+// 4-dic-2026 — caso real SOZSTORE (FULMar5893): «Revisadas: 4 · Participaron: 0
+// · Fallaron: 0 · Omitidas: 0». Cada promoción revisada tiene que caer en
+// participaron, fallaron u omitidas, con motivo visible.
+describe("aplicarReglaALote — caso FULMar5893: contadores y compartidas con aporte de ML", () => {
+  const ORIGINAL = 109900;
+  // % sobre el precio original (doc oficial «smart-campaigns»).
+  const pct = (pesos: number) => (pesos / ORIGINAL) * 100;
+  const TOLERANCIA = { version: 1, exclusiones: [], maximoDescuentoPct: null, maximoPorSku: [], ventanasFecha: [], toleranciaCompartidaBajoPiso: { monto: 5000 }, noEntendido: [] };
+  const PROMOS = [
+    { type: "PRICE_DISCOUNT", status: "started", id: "pd-1", price: 89900, original_price: ORIGINAL },
+    { type: "DEAL", status: "pending", id: "navidad-1212", name: "12.12 Navidad", price: 89900, original_price: ORIGINAL },
+    { type: "DEAL", status: "candidate", id: "propuesta-1", original_price: ORIGINAL, max_discounted_price: 87203, meli_percentage: pct(2616), seller_percentage: pct(20081) },
+    { type: "DEAL", status: "candidate", id: "propuesta-2", original_price: ORIGINAL, max_discounted_price: 87203, meli_percentage: pct(3924), seller_percentage: pct(18773) },
+  ];
+
+  function preparar({ json = TOLERANCIA as unknown, texto = "Promociones compartidas…" as string | null, piso = "89900" as string | null, promos = PROMOS as Record<string, unknown>[] } = {}) {
+    filasPorTabla.set(cuentasMl, [{ id: "cuenta-1", cuentaIdExterna: "123", nickname: "SOZSTORE", siteId: "MCO" }]);
+    filasPorTabla.set(costosSku, piso == null ? [] : [{ skuCodigo: "FULMAR5893", precioMinimoUnidad: piso, costo: "50000" }]);
+    filasPorTabla.set(promocionesReglas, [{ cuentaMlId: "cuenta-1", descuentoMaximoPct: 20, participarCompartidas: false, igualarAlPiso: true, reglasAdicionalesTexto: texto, reglasAdicionalesJson: json }]);
+    leerItemParaPromocionMlMock.mockResolvedValue(itemBasico({ skuCodigo: "FULMar5893", precio: ORIGINAL }));
+    leerPromocionesItemMlMock.mockResolvedValue({ estado: "ok", promociones: promos });
+  }
+  const aplicar = () => aplicarReglaALote("empresa-1", "usuario-1", [{ cuentaId: "cuenta-1", itemId: "MCO1" }], { tipo: "tabla-maestra" });
+  const cuadra = (r: Awaited<ReturnType<typeof aplicar>>) => expect(r.revisadas).toBe(r.participadas + r.fallidas + r.omitidas);
+
+  it("las 4 promociones quedan contadas; las dos propuestas compartidas participan a 87.203", async () => {
+    preparar();
+    const r = await aplicar();
+    cuadra(r);
+    expect(r).toMatchObject({ revisadas: 4, publicaciones: 1, participadas: 2, fallidas: 0, omitidas: 2, avisos: [] });
+    expect(participarPromocionMlMock).toHaveBeenCalledTimes(2);
+    expect(participarPromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", expect.objectContaining({ deal_price: 87203, promotion_id: "propuesta-1" }));
+    expect(participarPromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", expect.objectContaining({ deal_price: 87203, promotion_id: "propuesta-2" }));
+    const omitidas = r.filas.filter((f) => f.estado === "omitida");
+    expect(omitidas).toHaveLength(2);
+    for (const f of omitidas) expect(f.error).toMatch(/^Ya participa en esta promoción a .*89\.900.*; nada que modificar\.$/);
+    // Una fila de bitácora por promoción (sin duplicar).
+    expect(insertsRegistrados).toHaveLength(4);
+  });
+
+  it("diferencia mayor que la tolerancia: la propuesta queda omitida con motivo (nunca bajo el piso)", async () => {
+    preparar({ promos: [{ type: "DEAL", status: "candidate", id: "p", original_price: ORIGINAL, max_discounted_price: 80000, meli_percentage: pct(1000), seller_percentage: pct(28900) }] });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r).toMatchObject({ revisadas: 1, participadas: 0, omitidas: 1 });
+    expect(r.filas[0].error).toContain("por encima del máximo");
+    expect(participarPromocionMlMock).not.toHaveBeenCalled();
+  });
+
+  it("sin piso en Finanzas: todas omitidas con su motivo", async () => {
+    preparar({ piso: null });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r).toMatchObject({ revisadas: 4, participadas: 0, omitidas: 4 });
+    expect(r.filas.every((f) => f.error?.includes("Falta precio mínimo"))).toBe(true);
+    expect(participarPromocionMlMock).not.toHaveBeenCalled();
+  });
+
+  it("JSON de reglas inválido: no se aplica la tolerancia, se avisa y las compartidas quedan omitidas", async () => {
+    preparar({ json: { version: 99 } });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r.avisos[0]).toContain("NO activa");
+    expect(r.participadas).toBe(0);
+    expect(r.omitidas).toBe(4);
+    expect(participarPromocionMlMock).not.toHaveBeenCalled();
+  });
+
+  it("texto guardado sin JSON: aviso «Guardada pero NO activa»", async () => {
+    preparar({ json: null });
+    const r = await aplicar();
+    expect(r.avisos[0]).toContain("Guardada pero NO activa");
+  });
+
+  it("tipo SMART: omitida con «Solo se puede aceptar desde la Central de Promociones»", async () => {
+    preparar({ promos: [{ ...PROMOS[2], type: "SMART" }] });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r.omitidas).toBe(1);
+    expect(r.filas[0].error).toContain("Solo se puede aceptar desde la Central de Promociones");
+  });
+
+  it("reglas «todas» y «maximo» siguen sin piso y sus contadores cuadran", async () => {
+    preparar();
+    const todas = await aplicarReglaALote("empresa-1", "usuario-1", [{ cuentaId: "cuenta-1", itemId: "MCO1" }], { tipo: "todas" });
+    cuadra(todas);
+    expect(todas.revisadas).toBe(4);
+    const maximo = await aplicarReglaALote("empresa-1", "usuario-1", [{ cuentaId: "cuenta-1", itemId: "MCO1" }], { tipo: "maximo", maximoPct: 5 });
+    cuadra(maximo);
+    expect(maximo.revisadas).toBe(4);
+  });
+});
