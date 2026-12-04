@@ -1530,7 +1530,33 @@ export type PromocionCrudaMl = {
   // Nombre de la promoción — NO confirmado que /seller-promotions/items
   // lo mande (verificar en staging); si no viene, leerNombrePromocionMl.
   name?: unknown;
+  // Id de la OFERTA del ítem dentro de la promoción. Bug real (4-dic,
+  // cuenta Frank ML BGT): «Dejar de participar» en «Precio inteligente»
+  // (SMART) respondía HTTP 400 «Offer id is required» porque el DELETE
+  // no lo mandaba. La doc de ML (bloqueada a lectura automática, sin
+  // copia verbatim acá) lo llama `offer_id` en el DELETE y lo devuelve
+  // como `ref_id` en este GET para los tipos con oferta por ítem; se
+  // aceptan los dos nombres. CONFIRMAR en staging con una salida real.
+  offer_id?: unknown;
+  ref_id?: unknown;
 };
+
+// Tipos cuyo DELETE a nivel de ítem exige offer_id (doc de ML:
+// «smart-campaigns» y «pre-negotiated-discount-per-item»; ver también
+// lib/ml/promociones.ts → TIPOS_SALIR_API).
+export const TIPOS_SALIR_CON_OFERTA: readonly string[] = ["SMART", "PRICE_MATCHING", "UNHEALTHY_STOCK", "PRE_NEGOTIATED"];
+
+const PATRON_ID_OFERTA = /^[A-Za-z0-9_-]{1,80}$/;
+
+// El id de la oferta de una promoción leída con leerPromocionesItemMl,
+// o null si ML no lo mandó (o no tiene forma de id).
+export function idOfertaPromocionMl(promo: PromocionCrudaMl): string | null {
+  for (const v of [promo.offer_id, promo.ref_id]) {
+    if (typeof v === "string" && PATRON_ID_OFERTA.test(v)) return v;
+    if (typeof v === "number" && Number.isSafeInteger(v) && v > 0) return String(v);
+  }
+  return null;
+}
 
 // Bug real en vivo (rama fix-promociones-buscar, Refs #44): en staging,
 // una empresa dio "Buscar" y la búsqueda terminó "Listo (0/N)" sin
@@ -1700,9 +1726,18 @@ export async function modificarPromocionMl(
 // se adivina otra forma por detrás). Antes de ir a producción con
 // esta acción habilitada, confirmar en vivo contra una cuenta de
 // prueba.
-export async function salirDePromocionMl(itemId: string, token: string, promotionId: string, promotionType: string): Promise<RespuestaPromocionMl> {
+// offerId: obligatorio para TIPOS_SALIR_CON_OFERTA (SMART y compañía);
+// sin él ML responde 400 «Offer id is required». Los demás tipos no lo usan.
+export async function salirDePromocionMl(
+  itemId: string,
+  token: string,
+  promotionId: string,
+  promotionType: string,
+  offerId?: string | null
+): Promise<RespuestaPromocionMl> {
   exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
-  const url = `${BASE_URL}/seller-promotions/items/${encodeURIComponent(itemId)}?app_version=v2&promotion_id=${encodeURIComponent(promotionId)}&promotion_type=${encodeURIComponent(promotionType)}`;
+  const conOferta = offerId && PATRON_ID_OFERTA.test(offerId) ? `&offer_id=${encodeURIComponent(offerId)}` : "";
+  const url = `${BASE_URL}/seller-promotions/items/${encodeURIComponent(itemId)}?app_version=v2&promotion_id=${encodeURIComponent(promotionId)}&promotion_type=${encodeURIComponent(promotionType)}${conOferta}`;
   let res: Response;
   try {
     res = await fetch(url, { method: "DELETE", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_ESCRITURA_MS) });

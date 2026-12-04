@@ -6,7 +6,7 @@ import { leerItemParaPromocionMl, leerPromocionesItemMl, motivoErrorEscrituraMl,
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { puedeSalirPorApi } from "@/lib/ml/promociones";
 import { conReintento429Lectura, listarCuentasParaPublicaciones, TAMANO_LOTE_ML, TOPE_CONCURRENCIA_APLICAR_REGLA } from "@/lib/ml/promocionesPublicaciones";
-import { salirDePromocionConReintento } from "@/lib/ml/promocionesSalir";
+import { ofertaParaSalir, salirDePromocionConReintento } from "@/lib/ml/promocionesSalir";
 import { agruparPorCuenta, type ItemSeleccionado } from "@/lib/ml/promocionesSeleccion";
 
 // Regla «Dejar de participar en todas las promociones» (Mateo) — sin
@@ -182,7 +182,7 @@ export async function salirDeTodasLasPromociones(empresaId: string, usuarioId: s
         const promotionId = typeof promo.id === "string" ? promo.id : "";
         let respuesta;
         try {
-          respuesta = await salirDePromocionConReintento(itemId, token, promotionId, tipo);
+          respuesta = await salirDePromocionConReintento(itemId, token, promotionId, tipo, ofertaParaSalir(promo, tipo));
         } catch (error) {
           resumen.errores += 1;
           resumen.filas.push({ ...base, estado: "error", error: error instanceof Error ? error.message.slice(0, 400) : "No se pudo salir de la promoción." });

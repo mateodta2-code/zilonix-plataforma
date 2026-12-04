@@ -1298,6 +1298,16 @@ describe("salirDePromocionMl — rama feat-promociones (SIN CONFIRMAR contra Mer
     expect(init?.method).toBe("DELETE");
   });
 
+  // Bug real (4-dic): SMART exige offer_id («Offer id is required»).
+  it("con offerId lo agrega a la query; sin él no aparece", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({}, 200));
+    vi.stubGlobal("fetch", fetchMock);
+    await salirDePromocionMl("MCO111", "token", "P-MCO1", "SMART", "OFFER-MCO111-55");
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("offer_id=OFFER-MCO111-55");
+    await salirDePromocionMl("MCO111", "token", "p1", "DEAL");
+    expect(String(fetchMock.mock.calls[1]![0])).not.toContain("offer_id");
+  });
+
   it("itemId inválido nunca llama a fetch", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

@@ -7,7 +7,7 @@ import { requierePermiso } from "@/lib/permisos";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { leerPromocionesItemMl } from "@/lib/ml/cliente";
 import { puedeSalirPorApi } from "@/lib/ml/promociones";
-import { salirDePromocionConReintento } from "@/lib/ml/promocionesSalir";
+import { ofertaParaSalir, salirDePromocionConReintento } from "@/lib/ml/promocionesSalir";
 import { urlPublicaBase } from "@/lib/url-publica";
 import { PATRON_UUID, respuestaSiOrigenInvalido, respuestaSiSinPermiso, resolverSesionYEmpresa } from "../../_ayudantes";
 
@@ -126,7 +126,7 @@ export async function POST(request: Request) {
   }
 
   const precioAntes = typeof promoReal.price === "number" ? promoReal.price : null;
-  const resultado = await salirDePromocionConReintento(itemId, token, promotionIdMl ?? String(promoReal.id ?? ""), tipoPromocion);
+  const resultado = await salirDePromocionConReintento(itemId, token, promotionIdMl ?? String(promoReal.id ?? ""), tipoPromocion, ofertaParaSalir(promoReal, tipoPromocion));
 
   if ("bloqueadoPorLimite" in resultado) {
     // Mercado Libre nos frenó incluso después del reintento — nunca se
