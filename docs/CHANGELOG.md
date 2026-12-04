@@ -10,6 +10,14 @@ Release del filtro de Ventas de otros vendedores (#905). Sin migraciones.
 
 - «Ventas de otros vendedores» (Despachos): buscador (orden, guía, tienda, cuenta, producto, SKU), filtro No despachados / Despachados / Todos y chips por tienda con su conteo. Solo filtra en pantalla datos ya cargados; sin punto de auditoría.
 
+## v0.5.19 — 2026-12-04
+
+Release solo de Mateo: Publicar (#911) — la casilla «Modo prueba — publicar pausado» llega desmarcada en producción y marcada solo en staging. Sin migraciones.
+
+### fix-modo-prueba-desmarcado
+
+- Publicar: la casilla «Modo prueba — publicar pausado» ahora llega desmarcada en producción; solo en staging (`RAILWAY_ENVIRONMENT_NAME=staging`) llega marcada. Reintentar/Duplicar conservan el valor guardado. Refs #911.
+
 ## v0.5.18 — 2026-12-04
 
 Release solo de Franky: SKU e Inventario (#887) — selección para archivar, foto grande, filtros sin salto y disponible en el kardex. Sin migraciones.
