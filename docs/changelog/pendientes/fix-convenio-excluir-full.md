@@ -1,2 +1,0 @@
-- Las ventas Full (`fulfillment` / `full_ml`) ya no se envían a la bodega de un convenio ni apartan su stock: ni en el despacho automático ni con el botón manual (que avisa con un mensaje claro). Flex y transportadora siguen entrando como antes.
-- «Ventas de otros vendedores» oculta las ventas Full, también las que ya existían (solo se filtra al leer; no se cambia ni se libera ningún inventario).

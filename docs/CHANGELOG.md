@@ -2,6 +2,10 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.22 — 2026-12-04
+
+Release solo de Mateo: Convenios (#915) — las ventas Full ya no se envían a la bodega de un convenio ni reservan su stock; Flex y transportadora siguen entrando. Los despachos Full que ya existían no se cambian: solo se ocultan en «Ventas de otros vendedores». Sin migraciones.
+
 ## v0.5.20 — 2026-12-04
 
 Release del filtro de Ventas de otros vendedores (#905). Sin migraciones.
