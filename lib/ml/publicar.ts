@@ -151,6 +151,10 @@ export type EntradaArbolCategorias = {
   pathFromRoot: NodoCategoriaMl[];
 };
 
+// Entrada interna del caché: lleva el nombre ya normalizado para no
+// normalizar ~12 k nombres en cada búsqueda.
+type EntradaArbolInterna = EntradaArbolCategorias & { nombreNormalizado: string };
+
 // Quita tildes/mayúsculas para comparar nombres de categoría sin
 // depender de cómo el usuario los escriba ("bell", "Belleza", "BELLEZA"
 // deben encontrar lo mismo).
@@ -164,18 +168,19 @@ function normalizarNombreCategoria(texto: string): string {
 
 const TTL_ARBOL_CATEGORIAS_MS = 24 * 60 * 60 * 1000;
 
-const cacheArbolCategoriasPorSitio = new Map<string, { entradas: EntradaArbolCategorias[]; expiraTs: number }>();
-const construccionArbolEnProgresoPorSitio = new Map<string, Promise<EntradaArbolCategorias[]>>();
+const cacheArbolCategoriasPorSitio = new Map<string, { entradas: EntradaArbolInterna[]; expiraTs: number }>();
+const construccionArbolEnProgresoPorSitio = new Map<string, Promise<EntradaArbolInterna[]>>();
 
 // Una sola llamada (GET /sites/{siteId}/categories/all, leerArbolCompletoSitioMl)
 // en vez de recorrer el árbol con un GET por categoría (~25-30 min en MCO).
 // Si Mercado Libre falla, esto rechaza tal cual (LimiteMercadoLibreError/
 // MlNoDisponibleError) — la ruta ya lo traduce a un mensaje en español.
-async function construirArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolCategorias[]> {
+async function construirArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolInterna[]> {
   const todas = await leerArbolCompletoSitioMl(siteId, token);
   return todas.map((c) => ({
     categoryId: c.id,
     categoryName: c.name,
+    nombreNormalizado: normalizarNombreCategoria(c.name),
     esHoja: c.childrenCategories.length === 0,
     pathFromRoot: c.pathFromRoot.length > 0 ? c.pathFromRoot : [{ id: c.id, name: c.name }],
   }));
@@ -186,7 +191,7 @@ async function construirArbolPlanoDelSitio(siteId: string, token: string): Promi
 // recorrerlo entero en cada tecla. Si dos pedidos llegan mientras se está
 // construyendo (típico del buscador con debounce), comparten la MISMA
 // promesa en vez de recorrer el árbol dos veces en paralelo.
-async function obtenerArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolCategorias[]> {
+async function obtenerArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolInterna[]> {
   const cacheado = cacheArbolCategoriasPorSitio.get(siteId);
   if (cacheado && Date.now() < cacheado.expiraTs) return cacheado.entradas;
   const enProgreso = construccionArbolEnProgresoPorSitio.get(siteId);
@@ -201,6 +206,15 @@ async function obtenerArbolPlanoDelSitio(siteId: string, token: string): Promise
   return promesa;
 }
 
+// Dispara la descarga del árbol sin esperarla, para que la primera
+// búsqueda de la persona ya lo encuentre en memoria. Comparte la promesa
+// en progreso (no duplica descargas) y nunca lanza.
+export function calentarArbolCategorias(siteId: string, token: string): void {
+  obtenerArbolPlanoDelSitio(siteId, token).catch(() => {
+    console.warn(`[publicar] No se pudo calentar el árbol de categorías de ${siteId}.`);
+  });
+}
+
 // §4, función hermana — búsqueda manual para cuando la detección
 // automática por título (resolverCategoria, domain_discovery) se
 // equivoca. Busca por NOMBRE real de categoría dentro del árbol del
@@ -211,16 +225,14 @@ export async function buscarCategoriasPorNombre(siteId: string, texto: string, t
   const consulta = normalizarNombreCategoria(texto);
   if (!consulta) return [];
   const entradas = await obtenerArbolPlanoDelSitio(siteId, token);
-  const coincidencias = entradas.filter((e) => normalizarNombreCategoria(e.categoryName).includes(consulta));
+  const coincidencias = entradas.filter((e) => e.nombreNormalizado.includes(consulta));
   coincidencias.sort((a, b) => {
-    const nombreA = normalizarNombreCategoria(a.categoryName);
-    const nombreB = normalizarNombreCategoria(b.categoryName);
-    const prefijoA = nombreA.startsWith(consulta) ? 0 : 1;
-    const prefijoB = nombreB.startsWith(consulta) ? 0 : 1;
+    const prefijoA = a.nombreNormalizado.startsWith(consulta) ? 0 : 1;
+    const prefijoB = b.nombreNormalizado.startsWith(consulta) ? 0 : 1;
     if (prefijoA !== prefijoB) return prefijoA - prefijoB;
-    return nombreA.length - nombreB.length;
+    return a.nombreNormalizado.length - b.nombreNormalizado.length;
   });
-  return coincidencias.slice(0, limite);
+  return coincidencias.slice(0, limite).map(({ nombreNormalizado: _omitido, ...e }) => e);
 }
 
 // §6 — GET /categories/{id}, max_pictures_per_item. Error real evitado:

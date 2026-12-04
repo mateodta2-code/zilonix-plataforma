@@ -431,7 +431,7 @@ export function FormularioPublicar({
           </p>
         )}
         <p style={{ fontSize: 12, color: "var(--texto-suave)" }}>
-          La primera es la portada si ninguna cuenta tiene una propia. Puedes pegar una URL externa, subir un archivo de tu PC, o traer una exportación de Canva.
+          La primera foto es la principal de la galería; cada cuenta puede tener además su propia portada abajo. Puedes pegar una URL externa, subir un archivo de tu PC, o traer una exportación de Canva.
         </p>
         <textarea name="imagenes" value={fotosDentroDelLimite(imagenes.filter(Boolean), maxFotos).join("\n")} readOnly hidden />
       </Tarjeta>
@@ -456,7 +456,7 @@ export function FormularioPublicar({
           cuentas={cuentasMarcadas}
           fotos={fotosParaIA}
           referencias={
-            <GaleriaFotos urls={referenciasIA} onChange={setReferenciasIA} cloudinaryConfigurado={cloudinaryConfigurado} limiteFotos={2} conCanva={false} etiquetaPortada={false} />
+            <GaleriaFotos urls={referenciasIA} onChange={setReferenciasIA} cloudinaryConfigurado={cloudinaryConfigurado} limiteFotos={2} conCanva={false} etiquetaPrincipal={false} />
           }
           onUsarTitulo={(id, titulo) => actualizarCuenta(id, "titulo", titulo)}
           onUsarDescripcion={(id, descripcion) => actualizarCuenta(id, "descripcion", descripcion)}

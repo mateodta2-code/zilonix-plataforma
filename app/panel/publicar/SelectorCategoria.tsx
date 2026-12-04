@@ -63,6 +63,15 @@ export function SelectorCategoria({ cuentaId, onElegir }: { cuentaId: string | n
   const idBusqueda = useRef(0);
   const idArbol = useRef(0);
 
+  // Calienta el árbol de categorías en el servidor apenas hay cuenta, para
+  // que la primera búsqueda no pague la descarga. Una vez por cuenta.
+  const cuentaCalentada = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cuentaId || cuentaCalentada.current === cuentaId) return;
+    cuentaCalentada.current = cuentaId;
+    fetch(`/api/ml/publicar/categorias/calentar?cuentaId=${encodeURIComponent(cuentaId)}`).catch(() => {});
+  }, [cuentaId]);
+
   async function buscar(textoBuscado: string) {
     if (!cuentaId || !textoBuscado.trim()) {
       setResultados(null);
@@ -176,6 +185,7 @@ export function SelectorCategoria({ cuentaId, onElegir }: { cuentaId: string | n
               </Boton>
             </div>
           </Campo>
+          {cargando && <p style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Estamos cargando las categorías de Mercado Libre; la primera búsqueda puede tardar unos segundos.</p>}
           {resultados && (
             <ul style={{ listStyle: "none", padding: 0, marginTop: 8 }}>
               {resultados.length === 0 && <li style={{ fontSize: 13, opacity: 0.7 }}>No se encontraron categorías con ese nombre.</li>}
