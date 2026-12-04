@@ -117,6 +117,29 @@ describe("POST /api/ml/promociones/participando/salir — rama fix-promociones-a
     expect(salirDePromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", "PROMO-1", "DEAL");
   });
 
+  // Bug real (4-dic, cuenta Frank ML BGT): salir de «Precio inteligente»
+  // (SMART) daba HTTP 400 «Offer id is required» — el DELETE no mandaba
+  // el id de la oferta que ML devuelve en el GET (ref_id u offer_id).
+  it("SMART: manda el offer_id que vino en la lectura fresca (ref_id)", async () => {
+    leerPromocionesItemMlMock.mockResolvedValue({
+      estado: "ok",
+      promociones: [{ id: "P-MCO123", type: "SMART", status: "started", price: 71880, ref_id: "OFFER-MCO1935738775-9876" }],
+    });
+    salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "{}" });
+
+    const res = await POST(peticion(cuerpoBase({ tipoPromocion: "SMART", promotionIdMl: "P-MCO123" })));
+    expect(res.status).toBe(200);
+    expect(salirDePromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", "P-MCO123", "SMART", "OFFER-MCO1935738775-9876");
+  });
+
+  it("SMART con offer_id (en vez de ref_id) también lo manda", async () => {
+    leerPromocionesItemMlMock.mockResolvedValue({ estado: "ok", promociones: [{ id: "P-MCO123", type: "SMART", status: "started", offer_id: "OFFER-1" }] });
+    salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "{}" });
+
+    await POST(peticion(cuerpoBase({ tipoPromocion: "SMART", promotionIdMl: "P-MCO123" })));
+    expect(salirDePromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", "P-MCO123", "SMART", "OFFER-1");
+  });
+
   it("caso feliz: revalida fresco, llama a salirDePromocionMl (MOCKEADO) y guarda quién y cuándo", async () => {
     leerPromocionesItemMlMock.mockResolvedValue({ estado: "ok", promociones: [{ id: "PROMO-1", type: "PRICE_DISCOUNT", status: "started", price: 90000 }] });
     salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "{}" });

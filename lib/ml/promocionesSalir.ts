@@ -1,4 +1,4 @@
-import { LimiteMercadoLibreError, salirDePromocionMl, type RespuestaPromocionMl } from "@/lib/ml/cliente";
+import { idOfertaPromocionMl, LimiteMercadoLibreError, salirDePromocionMl, TIPOS_SALIR_CON_OFERTA, type PromocionCrudaMl, type RespuestaPromocionMl } from "@/lib/ml/cliente";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
 
 // Extraído de app/api/ml/promociones/participando/salir/route.ts para
@@ -21,10 +21,33 @@ function esperar(ms: number): Promise<void> {
 
 export type ResultadoSalirConReintento = RespuestaPromocionMl | { bloqueadoPorLimite: true; mensaje: string };
 
-export async function salirDePromocionConReintento(itemId: string, token: string, promotionId: string, promotionType: string): Promise<ResultadoSalirConReintento> {
+// Offer id de la promoción recién leída (SMART y compañía lo exigen).
+// Si un tipo que lo necesita llega sin él, se avisa en el log SOLO con
+// los nombres de los campos que mandó ML (nunca valores) para poder
+// ajustar el nombre del campo, y se intenta igual: el error real de ML
+// queda visible tal cual, nunca se adivina.
+const tiposAvisados = new Set<string>();
+export function ofertaParaSalir(promo: PromocionCrudaMl, promotionType: string): string | null {
+  const offerId = idOfertaPromocionMl(promo);
+  if (!offerId && TIPOS_SALIR_CON_OFERTA.includes(promotionType) && !tiposAvisados.has(promotionType)) {
+    tiposAvisados.add(promotionType);
+    console.warn(`[promociones] ${promotionType} sin offer_id/ref_id en GET /seller-promotions/items; campos recibidos: ${Object.keys(promo).sort().join(",")}`);
+  }
+  return offerId;
+}
+
+export async function salirDePromocionConReintento(
+  itemId: string,
+  token: string,
+  promotionId: string,
+  promotionType: string,
+  offerId: string | null = null
+): Promise<ResultadoSalirConReintento> {
   for (let intento = 0; ; intento++) {
     try {
-      const respuesta = await salirDePromocionMl(itemId, token, promotionId, promotionType);
+      const respuesta = offerId
+        ? await salirDePromocionMl(itemId, token, promotionId, promotionType, offerId)
+        : await salirDePromocionMl(itemId, token, promotionId, promotionType);
       if (respuesta.status === 423 && intento < REINTENTOS_DELETE_ML) {
         await esperar(ESPERA_423_MS);
         continue;
