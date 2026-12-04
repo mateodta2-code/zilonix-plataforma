@@ -789,6 +789,11 @@ describe("construirEstadoInicialDesdeImportacion — Parte 3, punto A (precargar
   it("sin ninguna cuenta: datosPorCuenta vacío, nunca lanza", () => {
     expect(construirEstadoInicialDesdeImportacion([], item).datosPorCuenta).toEqual({});
   });
+
+  it("modo prueba: desmarcado por defecto (producción); marcado si se pide (staging)", () => {
+    expect(construirEstadoInicialDesdeImportacion(["c1"], item).modoPrueba).toBe(false);
+    expect(construirEstadoInicialDesdeImportacion(["c1"], item, true).modoPrueba).toBe(true);
+  });
 });
 
 describe("tituloInicialPublicacion", () => {
@@ -842,6 +847,10 @@ describe("construirEstadoInicialFalabella", () => {
     expect(e.sku).toBe("FUL1234");
     expect(e.datosPorCuenta.cf1).toEqual({ titulo: "Bomba", descripcion: "desc", portadaUrl: "https://a/1.jpg" });
     expect(e.falabella?.categoriaId).toBe(3073);
+  });
+  it("modo prueba: desmarcado por defecto; marcado si se pide (staging)", () => {
+    expect(construirEstadoInicialFalabella(fila, "duplicar").modoPrueba).toBe(false);
+    expect(construirEstadoInicialFalabella(fila, "duplicar", true).modoPrueba).toBe(true);
   });
 });
 
