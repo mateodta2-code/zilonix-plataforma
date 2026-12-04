@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.19 — 2026-12-04
+
+Release solo de Mateo: Publicar (#911) — la casilla «Modo prueba — publicar pausado» llega desmarcada en producción y marcada solo en staging. Sin migraciones.
+
+### fix-modo-prueba-desmarcado
+
+- Publicar: la casilla «Modo prueba — publicar pausado» ahora llega desmarcada en producción; solo en staging (`RAILWAY_ENVIRONMENT_NAME=staging`) llega marcada. Reintentar/Duplicar conservan el valor guardado. Refs #911.
+
 ## v0.5.18 — 2026-12-04
 
 Release solo de Franky: SKU e Inventario (#887) — selección para archivar, foto grande, filtros sin salto y disponible en el kardex. Sin migraciones.
