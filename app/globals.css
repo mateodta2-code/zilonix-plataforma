@@ -336,6 +336,9 @@
 
   --fuente-titulos: var(--fuente-montserrat), "Segoe UI", sans-serif;
   --fuente-texto: var(--fuente-montserrat), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Dic-2026 (portada tecnológica): consola, etiquetas y cifras «de máquina».
+     Solo fuentes del sistema, ninguna descarga nueva. */
+  --fuente-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
 
   --transicion-color: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   --transicion-transform: transform 0.1s ease;
