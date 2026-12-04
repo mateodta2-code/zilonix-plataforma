@@ -2,6 +2,26 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.17 — 2026-12-04
+
+Release solo de Santiago: iniciales si la foto falla (#900), portada más tecnológica (#901), categoría de Mercado Libre en el ranking «Por categoría» (#902) y textos de la consola de la portada (#903). Sin migraciones.
+
+### fix-foto-iniciales-hidratacion
+
+- **2026-12-04** — Refs #805 (fotos rotas): en Pedidos (y en todo lugar que usa `FotoConZoom`), una foto cuya URL fallaba antes de que React hidratara la página dejaba el ícono roto del navegador en vez de las iniciales del producto, porque el evento `error` ya había pasado y `onError` nunca se enteraba. Ahora, al montar, se revisa el estado real de la imagen (`complete` con `naturalWidth === 0`) y se muestra `SinFotoProducto`. Una foto que todavía está cargando no se toca. 2 pruebas nuevas en `FotoConZoom.test.tsx`. Sin migración, sin tocar `extension/` ni `db/schema.ts`.
+
+### feat-portada-tecnologica
+
+- **2026-12-04** — Portada (`/` sin sesión) más tecnológica: el encabezado pasa a dos columnas con una rejilla técnica de fondo, una etiqueta de estado «en línea» y una **consola de sincronización** (`components/portada/ConsolaEventos.tsx`) donde entran eventos de EJEMPLO cada 2 s (ventas de ML y Falabella, stock, IA), marcada «Datos de ejemplo» y quieta con «reducir movimiento». Debajo, una franja de cifras que son hechos del producto (módulos, marketplaces, IAs), nunca métricas inventadas. Sección nueva **Tecnología** (`Tecnologia.tsx`, textos en `datos.ts → pilaresTecnologia`) con aislamiento por base de datos, OAuth oficial de ML, credenciales cifradas (AES-256), sincronización en vivo, IA con llave propia y 2FA, todo verificado contra el código. Las demás secciones llevan una etiqueta en fuente de máquina y tarjetas con resplandor al pasar el mouse. Token nuevo `--fuente-mono` en `globals.css` (solo fuentes del sistema, sin descarga). Sin colores nuevos: todo con los tokens existentes, en tema claro y oscuro. Sin migración.
+
+### feat-en-vivo-categoria-ml
+
+- **2026-12-04** — En vivo · ranking «Por categoría»: las ventas de **Mercado Libre** ahora toman la categoría principal de la publicación en ML (p. ej. «Hogar, Muebles y Jardín»), sin que el vendedor llene nada — antes salía de la categoría del SKU y casi todo quedaba «sin categoría». `lib/ml/categoria-raiz.ts`: multiget `/items` (attributes=id,category_id, el mismo de Optimización · Rendimiento) con el token de cada cuenta → `/categories/{id}` (público) → primer nodo de `path_from_root`. Caché en memoria del proceso (En vivo refresca cada 20 s), tope de 3 s por refresco (lo que falte se completa en segundo plano y aparece en el siguiente) y espera de 10 min tras una falla; una cuenta por reconectar o ML caído nunca tumba En vivo, solo deja esas ventas «sin categoría». **Falabella** no manda categoría en el pedido: sigue usando la del SKU. Agrupación pura nueva `agruparLineasCategoria` en `lib/en-vivo/calculo.ts`. Texto del ranking vacío y guía (`lib/guia/contenido.ts`) actualizados. Sin migración.
+
+### fix-portada-consola-textos
+
+- **2026-12-04** — Portada, consola de ejemplo: dos líneas exageraban lo que hace el panel y se cambiaron por hechos reales. «stock bajo, avisar compra» → «stock bajo en publicación» (Optimización avisa stock bajo, no hay aviso de compra) y «pregunta nueva · respondida en 2 min» → «respuesta sugerida · lista para enviar» (la IA solo sugiere; una persona envía). Sin migración.
+
 ## v0.5.16 — 2026-12-03
 
 Solo lo de Mateo (extensión e Investigación): la extensión se detecta al navegar por el panel y avisa si Mercado Libre pide verificación (#882), e Investigación con 5 búsquedas, sin el falso «tardó demasiado», con Alibaba y Falabella (#885). Sin migraciones. La extensión sube a 0.3.52 y pide el permiso de `www.falabella.com.co`: hay que publicar el ZIP nuevo y reinstalar la extensión completa.
