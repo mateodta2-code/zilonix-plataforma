@@ -38,6 +38,18 @@ export function FotoConZoom({ src, alt, claseMiniatura, srcAmpliada, claseSinFot
   // Issue #805: una URL que falla no debe dejar el ícono roto del navegador.
   const [fallo, setFallo] = useState(false);
   const cerrarRef = useRef<HTMLButtonElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  // Bug real (Pedidos en producción, fotos de Falabella): si la URL falla
+  // ANTES de que React hidrate la página, el evento `error` ya pasó y
+  // `onError` nunca se entera — quedaba el ícono roto del navegador en vez
+  // de las iniciales. Al montar (y al cambiar de URL) se revisa el estado
+  // real de la imagen: `complete` con `naturalWidth === 0` = ya falló.
+  // Si todavía está cargando, `complete` es false y `onError` la atrapa.
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth === 0) setFallo(true);
+  }, [src]);
 
   useEffect(() => {
     if (!abierta) return;
@@ -64,7 +76,7 @@ export function FotoConZoom({ src, alt, claseMiniatura, srcAmpliada, claseSinFot
       {/* Punto 4 de la tarea: sin hover — solo clic/tap abre el modal. */}
       <button type="button" className={styles.disparador} onClick={() => setAbierta(true)} aria-label={`Ver foto ampliada: ${alt}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- miniatura externa de Mercado Libre, no un asset propio del proyecto. */}
-        <img src={src} alt={alt} className={claseMiniatura} onError={() => setFallo(true)} />
+        <img ref={imgRef} src={src} alt={alt} className={claseMiniatura} onError={() => setFallo(true)} />
       </button>
 
       {abierta &&
