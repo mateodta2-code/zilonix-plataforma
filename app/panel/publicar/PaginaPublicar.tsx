@@ -166,14 +166,6 @@ export function PaginaPublicar({
         ]}
       />
       <div hidden={pestana !== "publicar"}>
-      {/* --- Punto 1: aviso fijo --- */}
-      <Tarjeta className={styles.seccion}>
-        <p style={{ fontSize: 14, margin: 0 }}>
-          Elige las cuentas destino — cada una tiene su propio título, descripción y foto de portada. Precio, stock, SKU y el resto de fotos
-          son iguales para todas. Publicación tipo Premium con garantía del vendedor de 30 días, siempre.
-        </p>
-      </Tarjeta>
-
       {/* --- Punto 2: importadores (Parte 3) --- */}
       <Tarjeta className={styles.seccion}>
         <p className="zx-etiqueta">Importar desde otra publicación</p>
