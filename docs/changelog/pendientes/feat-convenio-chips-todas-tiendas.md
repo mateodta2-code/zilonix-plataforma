@@ -1,0 +1,1 @@
+- **Despachos → «Ventas de otros vendedores»:** los chips ahora muestran todas las tiendas con convenio activo o pausado, aunque tengan 0 ventas (p. ej. «M&T TIENDA (0)»). Solo pantalla, con datos que la dueña ya veía; sin punto de auditoría. Refs #905.
