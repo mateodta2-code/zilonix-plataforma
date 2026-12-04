@@ -403,3 +403,17 @@ a.tituloItem:hover {
     margin-left: 0;
   }
 }
+
+/* Chips de tiendas en «Ventas de otros vendedores»: hacen wrap en celular. */
+.chipsTiendas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.contadorFiltro {
+  margin: 0 0 12px;
+  font-size: 13px;
+  opacity: 0.8;
+}
