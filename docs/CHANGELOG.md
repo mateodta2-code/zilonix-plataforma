@@ -10,6 +10,20 @@ Release del arreglo de chips de Ventas de otros vendedores (#923). Sin migracion
 
 - **Despachos → «Ventas de otros vendedores»:** los chips ahora muestran todas las tiendas con convenio activo o pausado, aunque tengan 0 ventas (p. ej. «M&T TIENDA (0)»). Solo pantalla, con datos que la dueña ya veía; sin punto de auditoría. Refs #905.
 
+## v0.5.22 — 2026-12-04
+
+Release solo de Mateo: Convenios (#915) — las ventas Full ya no se envían a la bodega de un convenio ni reservan su stock; Flex y transportadora siguen entrando. Los despachos Full que ya existían no se cambian: solo se ocultan en «Ventas de otros vendedores». Sin migraciones.
+
+## v0.5.21 — 2026-12-04
+
+Release solo de Mateo: Publicar (#913) — la búsqueda manual de categoría ya no se queda en «Buscando…», cada cuenta puede tener su propia categoría, la portada de cada cuenta se ve en miniatura y se quitó el aviso repetido. Sin migraciones.
+
+### fix-publicar-categoria-por-cuenta
+
+- **Publicar:** «Buscar categoría a mano» ya no se queda en «Buscando…»: el árbol de categorías del sitio se lee en una sola llamada (`categories/all`) en vez de recorrerlo categoría por categoría, y el selector corta a los 25 s con un mensaje en español.
+- **Publicar:** cada cuenta tiene su propia categoría (detectar, buscar a mano o navegar el árbol); los productos guardados con una sola categoría se siguen publicando igual. Las características comunes solo se mandan a la cuenta cuya categoría las define.
+- **Publicar:** miniatura de la portada de cada cuenta en «Cuentas destino» (32 px) y en su tarjeta (96 px, con el nombre de la cuenta arriba). Se quitó el aviso repetido «Elige las cuentas destino…».
+
 ## v0.5.20 — 2026-12-04
 
 Release del filtro de Ventas de otros vendedores (#905). Sin migraciones.
