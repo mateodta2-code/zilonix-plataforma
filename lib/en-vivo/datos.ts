@@ -2,7 +2,8 @@ import { sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { requierePermiso } from "@/lib/permisos";
 import { rangoDiaBogota } from "@/lib/filtros-listado";
-import { elegirMoneda, MAX_ULTIMAS_VENTAS, rankingCategorias, serieHoras, type FilaCategoria, type TotalMoneda, type VentasCategoria } from "./calculo";
+import { agruparLineasCategoria, elegirMoneda, MAX_ULTIMAS_VENTAS, rankingCategorias, serieHoras, type TotalMoneda, type VentasCategoria } from "./calculo";
+import { categoriasRaizDeItems } from "@/lib/ml/categoria-raiz";
 import { leerMetaVentasDia } from "./meta-dia";
 import { codigoDepartamento } from "./mapa-colombia";
 import { aCentavos, desdeCentavos } from "@/lib/finanzas/utilidad-venta";
@@ -51,8 +52,8 @@ export type DatosEnVivo = {
   sinUbicar: number;
   // Hoy, en la moneda elegida, de mayor a menor.
   porCategoria: VentasCategoria[];
-  // Pedidos de hoy con al menos una línea cuyo SKU no tiene categoría
-  // (sin SKU, SKU que no está en la maestra o sin categoría asignada).
+  // Pedidos de hoy con al menos una línea sin categoría (ML: no se pudo
+  // leer la de la publicación; Falabella: SKU sin categoría asignada).
   sinCategoria: number;
 };
 
@@ -74,6 +75,15 @@ type FilaUltima = {
   fecha: Date | string;
   departamento: string | null;
 };
+type FilaLineaVendida = {
+  marketplace: "ml" | "falabella";
+  pedido: string;
+  moneda: string;
+  cuenta_id: string | null;
+  item_id: string | null;
+  categoria_sku: string | null;
+  monto: string;
+};
 type FilaDepartamento = { departamento: string | null; moneda: string; total: string; pedidos: number };
 
 export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Date = new Date()): Promise<DatosEnVivo> {
@@ -84,7 +94,7 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
   const ayerCorte = new Date(ahora.getTime() - DIA_MS).toISOString();
   const dia = new Date(inicio.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-  const { hoyV, ayerV, ayerCorteV, ultimas, departamentos, categorias } = await dbComoEmpresa(empresaId, async (tx) => {
+  const { hoyV, ayerV, ayerCorteV, ultimas, departamentos, lineas } = await dbComoEmpresa(empresaId, async (tx) => {
     const hoyV = await ventasDelTramoEnTx(tx, empresaId, { inicio, finExclusivo });
     const ayerV = await ventasDelTramoEnTx(tx, empresaId, { inicio: new Date(ayerDesde), finExclusivo: inicio });
     const ayerCorteV = await ventasDelTramoEnTx(tx, empresaId, { inicio: new Date(ayerDesde), finExclusivo: new Date(ayerCorte) });
@@ -112,25 +122,24 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
       ) d
       group by 1, 2`)) as unknown as FilaDepartamento[];
 
-    // Ranking por categoría: cada línea vendida (ML: pedido_items; Falabella:
-    // un item del JSON = una unidad, con ItemPrice o PaidPrice, el mismo
-    // criterio de utilidad-falabella-consulta.ts) se cruza con la maestra
-    // por código normalizado (upper + trim, como skus.codigo). Los montos de
-    // Falabella ya se guardan normalizados (parsearMontoFalabella).
-    const categorias = (await tx.execute(sql`
-      select s.categoria, l.moneda, round(coalesce(sum(l.monto), 0), 2)::text as total, count(distinct l.pedido)::int as pedidos from (
-        select 'ml-' || a.id as pedido, a.moneda, upper(btrim(pi.sku_codigo)) as sku, pi.valor_linea as monto
-          from (${mlHoy}) a
-          join pedido_items pi on pi.empresa_id = ${empresaId}::uuid and pi.pedido_id = a.id::uuid
-        union all
-        select 'falabella-' || b.id, b.moneda, upper(btrim(e->>'Sku')),
-               coalesce(nullif(e->>'ItemPrice', '')::numeric, nullif(e->>'PaidPrice', '')::numeric, 0)
-          from (${falaHoy}) b
-          cross join lateral jsonb_array_elements(case when jsonb_typeof(b.items) = 'array' then b.items else '[]'::jsonb end) e
-      ) l
-      left join skus s on s.empresa_id = ${empresaId}::uuid and s.codigo = l.sku
-      group by 1, 2`)) as unknown as FilaCategoria[];
-    return { hoyV, ayerV, ayerCorteV, ultimas, departamentos, categorias };
+    // Ranking por categoría (4-dic): cada línea vendida hoy. ML trae la
+    // publicación (item_id_externo) para buscar su categoría principal en
+    // Mercado Libre (abajo, fuera de la transacción); Falabella no manda
+    // categoría en el pedido, así que usa la del SKU (maestra, código
+    // normalizado upper + trim como skus.codigo; un item del JSON = una
+    // unidad, con ItemPrice o PaidPrice, como utilidad-falabella-consulta.ts).
+    const lineas = (await tx.execute(sql`
+      select 'ml'::text as marketplace, 'ml-' || a.id as pedido, a.moneda, a.cuenta_id, pi.item_id_externo as item_id,
+             null::text as categoria_sku, pi.valor_linea::text as monto
+        from (${mlHoy}) a
+        join pedido_items pi on pi.empresa_id = ${empresaId}::uuid and pi.pedido_id = a.id::uuid
+      union all
+      select 'falabella'::text, 'falabella-' || b.id, b.moneda, null, null, s.categoria,
+             round(coalesce(nullif(e->>'ItemPrice', '')::numeric, nullif(e->>'PaidPrice', '')::numeric, 0), 2)::text
+        from (${falaHoy}) b
+        cross join lateral jsonb_array_elements(case when jsonb_typeof(b.items) = 'array' then b.items else '[]'::jsonb end) e
+        left join skus s on s.empresa_id = ${empresaId}::uuid and s.codigo = upper(btrim(e->>'Sku'))`)) as unknown as FilaLineaVendida[];
+    return { hoyV, ayerV, ayerCorteV, ultimas, departamentos, lineas };
   });
 
   const deMoneda = (m: { moneda: string; total: string; cantidad: number }[]) => new Map(m.map((x) => [x.moneda, x]));
@@ -180,7 +189,27 @@ export async function leerEnVivo(empresaId: string, usuarioId: string, ahora: Da
     .sort((a, b) => (b.c > a.c ? 1 : b.c < a.c ? -1 : a.codigo.localeCompare(b.codigo)))
     .map(({ codigo, total, pedidos }) => ({ codigo, total, pedidos }));
   const pedidosHoy = Number(deLaMoneda?.pedidos_hoy ?? 0);
-  const { porCategoria, sinCategoria } = rankingCategorias(categorias, moneda);
+  // Categoría principal de ML de cada publicación vendida hoy, por cuenta
+  // (cada una con su token). Con caché y tope de tiempo: ver categoria-raiz.ts.
+  const itemsPorCuenta = new Map<string, string[]>();
+  for (const l of lineas) {
+    if (l.marketplace !== "ml" || l.moneda !== moneda || !l.cuenta_id || !l.item_id) continue;
+    const items = itemsPorCuenta.get(l.cuenta_id) ?? [];
+    if (!items.includes(l.item_id)) items.push(l.item_id);
+    itemsPorCuenta.set(l.cuenta_id, items);
+  }
+  const raices = itemsPorCuenta.size > 0 ? await categoriasRaizDeItems(empresaId, itemsPorCuenta) : new Map<string, string>();
+  const { porCategoria, sinCategoria } = rankingCategorias(
+    agruparLineasCategoria(
+      lineas.map((l) => ({
+        pedido: l.pedido,
+        moneda: l.moneda,
+        monto: l.monto,
+        categoria: l.marketplace === "ml" ? (l.item_id ? raices.get(l.item_id) ?? null : null) : l.categoria_sku,
+      }))
+    ),
+    moneda
+  );
 
   return {
     generadoTs: ahora.toISOString(),
