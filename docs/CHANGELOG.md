@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.18 — 2026-12-04
+
+Release solo de Franky: SKU e Inventario (#887) — selección para archivar, foto grande, filtros sin salto y disponible en el kardex. Sin migraciones.
+
+### franky-fix-sku-archivar-seleccion-kardex-disponible
+
+- **2026-12-02** — En `/panel/sku` la ventana Archivar se cierra al confirmar (ya no queda abierta sobre el siguiente producto de la lista). Se pueden filtrar, marcar (casilla por fila y «seleccionar todos» de las filas visibles de la página) y archivar o desarchivar varios juntos, con ventana de confirmación, permiso `inventario.modificar`, tope de 25 y una auditoría por SKU; un componente de un kit vigente se avisa y no se archiva, y al volver se conservan la pestaña y los filtros. Filtrar, Limpiar y Anterior/Siguiente ya no suben la página. Al pasar el mouse (o el foco) por la foto se ve grande. La descarga del kardex (CSV y Excel, mismos filtros) agrega «Disponible antes» y «Disponible después» justo después de «Saldo después»; Responsable sigue al final y los números salen como número. La pantalla de Trazabilidad no cambia. Sin migración. Refs #280
+
 ## v0.5.17 — 2026-12-04
 
 Release solo de Santiago: iniciales si la foto falla (#900), portada más tecnológica (#901), categoría de Mercado Libre en el ranking «Por categoría» (#902) y textos de la consola de la portada (#903). Sin migraciones.
