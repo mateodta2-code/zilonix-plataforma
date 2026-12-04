@@ -46,6 +46,7 @@ import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
+import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
 import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
 import { TarjetaDespachoCliente } from "./TarjetaDespachoCliente";
@@ -224,14 +225,13 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
         despachosConvenioDuena.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
         ) : (
-          <div className={styles.listaAncha}>
-            {despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
+          <FiltrosVentasOtrosVendedores
+            items={despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
               // Logística: la del envío vivo de la vendedora; si no hay, la
               // que se copió al enviar el pedido (despachos_convenio.tipo_envio).
               const logistica = c?.logisticType ?? d.tipoEnvio;
-              return (
+              const nodo = (
                 <DespachoConvenioFila
-                  key={d.id}
                   puedeModificar={puedeModificar}
                   d={{
                     id: d.id,
@@ -259,8 +259,16 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                   }}
                 />
               );
+              // Texto de búsqueda sin datos del comprador (la dueña nunca los ve).
+              const textoBusqueda = [d.numeroPedido, d.guia, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
+                .filter(Boolean)
+                .join(" ")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase();
+              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, textoBusqueda, nodo };
             })}
-          </div>
+          />
         )
       ) : pestañaFiltro === "impresion" ? (
         <ImpresionMasiva empresaId={empresa.id} />
