@@ -20,9 +20,15 @@ export function CuentasDestino({
   grupos,
   incluidas,
   onCambiar,
+  portadas,
+  galeriaPrimera,
 }: {
   grupos: GrupoCuentas[];
   incluidas: Record<string, boolean>;
+  // Portada real de cada cuenta; si no tiene, la primera foto de la galería
+  // (atenuada); si tampoco, un círculo con la inicial del nickname.
+  portadas?: Record<string, string>;
+  galeriaPrimera?: string | null;
   onCambiar: (incluidas: Record<string, boolean>) => void;
 }) {
   const todasLasCuentas = grupos.flatMap((g) => g.cuentas);
@@ -62,6 +68,7 @@ export function CuentasDestino({
                     checked={Boolean(incluidas[c.id])}
                     onChange={(e) => onCambiar({ ...incluidas, [c.id]: e.target.checked })}
                   />
+                  <MiniaturaCuenta nickname={c.nickname} portadaUrl={portadas?.[c.id]} galeriaPrimera={galeriaPrimera ?? null} />
                   {c.nickname}
                 </label>
               ))}
@@ -73,5 +80,19 @@ export function CuentasDestino({
 
       <p style={{ fontSize: 12, color: "var(--texto-suave)", marginTop: 10 }}>{totalElegidas} cuenta(s) elegida(s) en total.</p>
     </div>
+  );
+}
+
+// Miniatura 32×32 de la portada de la cuenta, junto a su checkbox.
+function MiniaturaCuenta({ nickname, portadaUrl, galeriaPrimera }: { nickname: string; portadaUrl?: string; galeriaPrimera: string | null }) {
+  const url = portadaUrl || galeriaPrimera;
+  if (url) {
+    // eslint-disable-next-line @next/next/no-img-element -- URL externa/Cloudinary, sin optimizar con next/image
+    return <img src={url} alt="" className={styles.miniaturaCuenta} style={portadaUrl ? undefined : { opacity: 0.45 }} />;
+  }
+  return (
+    <span className={`${styles.miniaturaCuenta} ${styles.miniaturaCuentaInicial}`} aria-hidden="true">
+      {nickname.trim().charAt(0).toUpperCase() || "?"}
+    </span>
   );
 }

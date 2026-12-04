@@ -23,7 +23,9 @@ import {
   esRellenoFalsoDimensiones,
   fotosDentroDelLimite,
   reemplazarOAgregarFoto,
+  categoriasPorCuentaDesdeOverride,
   serializarCategoriaOverride,
+  serializarCategoriasPorCuenta,
   serializarClaveValor,
   type EstadoInicialFormulario,
 } from "./formulario-logica";
@@ -108,7 +110,14 @@ export function FormularioPublicar({
   const [dimensiones, setDimensiones] = useState(inicial.dimensiones);
   const [imagenes, setImagenes] = useState<string[]>(inicial.imagenes);
   const [atributosExtra, setAtributosExtra] = useState<Record<string, string>>(inicial.atributosExtra);
-  const [categoriaElegida, setCategoriaElegida] = useState<CategoriaElegida | null>(null);
+  // Categoría POR CUENTA (issue #913): cuentaId -> categoría elegida/detectada.
+  // Al cargar un producto guardado solo se conoce el categoryId (el nombre
+  // se completa al detectar/elegir de nuevo).
+  const [categoriaPorCuenta, setCategoriaPorCuenta] = useState<Record<string, CategoriaElegida>>(() =>
+    Object.fromEntries(Object.entries(categoriasPorCuentaDesdeOverride(inicial.categoriasOverride)).map(([cuentaId, categoryId]) => [cuentaId, { categoryId, categoryName: categoryId }]))
+  );
+  // Cuenta cuya categoría muestra la sección «Características» (por defecto la de referencia).
+  const [cuentaCaracteristicasId, setCuentaCaracteristicasId] = useState<string | null>(null);
   const [caracteristicas, setCaracteristicas] = useState<{ principales: CaracteristicaCategoria[]; secundarias: CaracteristicaCategoria[] } | null>(null);
   const [maxFotos, setMaxFotos] = useState<number | null>(null);
   // Zona de fotos: «Subir mis fotos» (lo de siempre) o «Generar con IA» (PR2).
@@ -183,27 +192,36 @@ export function FormularioPublicar({
   // la cuenta de referencia (la primera marcada), nunca "MCO" fijo.
   const siteIdReferencia = cuentasMarcadas[0]?.siteId ?? SITE_ID_DEFECTO;
   const tituloReferencia = (cuentaReferencia ? datosPorCuenta[cuentaReferencia]?.titulo : "") || "";
+  const cuentaVista = cuentaCaracteristicasId && cuentasMarcadas.some((c) => c.id === cuentaCaracteristicasId) ? cuentaCaracteristicasId : cuentaReferencia;
+  const categoriaVista = cuentaVista ? (categoriaPorCuenta[cuentaVista] ?? null) : null;
+  const categoriasDistintas = new Set(cuentasMarcadas.map((c) => categoriaPorCuenta[c.id]?.categoryId).filter(Boolean)).size > 1;
 
   function actualizarCuenta(id: string, campo: keyof DatosCuenta, valor: string) {
     setDatosPorCuenta((actual) => ({ ...actual, [id]: { ...(actual[id] ?? { titulo: "", descripcion: "", portadaUrl: "" }), [campo]: valor } }));
   }
 
-  async function cargarCaracteristicas(categoriaIdManual?: string) {
-    if (!cuentaReferencia || !tituloReferencia.trim()) {
+  // Detecta (o fija, con categoriaIdManual) la categoría de UNA cuenta usando
+  // el título de ESA cuenta. Las características de abajo se refrescan solo
+  // si esa cuenta es la que se está viendo.
+  async function cargarCaracteristicas(categoriaIdManual?: string, cuentaId: string | null = cuentaVista) {
+    const tituloCuenta = (cuentaId ? datosPorCuenta[cuentaId]?.titulo : "") || "";
+    if (!cuentaId || !tituloCuenta.trim()) {
       setErrorCategoria("Elige al menos una cuenta y escribe un título para esa cuenta antes de detectar la categoría.");
       return;
     }
     setCargando(true);
     setErrorCategoria(null);
     try {
-      const params = new URLSearchParams({ cuentaId: cuentaReferencia, titulo: tituloReferencia });
+      const params = new URLSearchParams({ cuentaId, titulo: tituloCuenta });
       if (categoriaIdManual) params.set("categoriaId", categoriaIdManual);
       const resp = await fetch(`/api/ml/publicar/caracteristicas?${params.toString()}`);
       const data = (await resp.json()) as RespuestaCaracteristicas & { error?: string };
       if (!resp.ok) throw new Error(data.error ?? "No se pudo detectar la categoría.");
-      setCategoriaElegida({ categoryId: data.categoryId, categoryName: data.categoryName });
-      setCaracteristicas({ principales: data.principales, secundarias: data.secundarias });
-      setMaxFotos(data.maxPicturesPerItem);
+      setCategoriaPorCuenta((actual) => ({ ...actual, [cuentaId]: { categoryId: data.categoryId, categoryName: data.categoryName } }));
+      if (cuentaId === cuentaVista) {
+        setCaracteristicas({ principales: data.principales, secundarias: data.secundarias });
+        setMaxFotos(data.maxPicturesPerItem);
+      }
     } catch (e) {
       setErrorCategoria(e instanceof Error ? e.message : "No se pudo detectar la categoría.");
     } finally {
@@ -221,18 +239,47 @@ export function FormularioPublicar({
   // siempre "se cargó un producto distinto", nunca un re-render común.
   useEffect(() => {
     const clave = cuentaReferencia ? `${siteIdReferencia}::${tituloReferencia}` : "";
-    const categoriaYaConocida = clave ? inicial.categoriasOverride[clave] : undefined;
+    const categoriaYaConocida = (cuentaReferencia ? inicial.categoriasOverride[`cuenta::${cuentaReferencia}`] : undefined) || (clave ? inicial.categoriasOverride[clave] : undefined);
     if (categoriaYaConocida) void cargarCaracteristicas(categoriaYaConocida);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar, a propósito (ver comentario arriba)
   }, []);
 
-  function onElegirCategoria(cat: CategoriaElegida) {
-    void cargarCaracteristicas(cat.categoryId);
+  function onElegirCategoria(cuentaId: string, cat: CategoriaElegida) {
+    void cargarCaracteristicas(cat.categoryId, cuentaId);
+  }
+
+  // Al cambiar la cuenta cuyas características se ven: si ya tiene categoría,
+  // se cargan las de ESA categoría (atributos de una categoría a la vez).
+  function cambiarCuentaCaracteristicas(cuentaId: string) {
+    setCuentaCaracteristicasId(cuentaId);
+    setCaracteristicas(null);
+    const cat = categoriaPorCuenta[cuentaId];
+    if (!cat) return;
+    const titulo = datosPorCuenta[cuentaId]?.titulo ?? "";
+    if (!titulo.trim()) return;
+    setCargando(true);
+    setErrorCategoria(null);
+    fetch(`/api/ml/publicar/caracteristicas?${new URLSearchParams({ cuentaId, titulo, categoriaId: cat.categoryId }).toString()}`)
+      .then(async (resp) => {
+        const data = (await resp.json()) as RespuestaCaracteristicas & { error?: string };
+        if (!resp.ok) throw new Error(data.error ?? "No se pudieron leer las características.");
+        setCaracteristicas({ principales: data.principales, secundarias: data.secundarias });
+        setMaxFotos(data.maxPicturesPerItem);
+      })
+      .catch((e) => setErrorCategoria(e instanceof Error ? e.message : "No se pudieron leer las características."))
+      .finally(() => setCargando(false));
   }
 
   const candidatosVariante = caracteristicas ? [...caracteristicas.principales, ...caracteristicas.secundarias].filter((c) => c.permiteVariante) : [];
 
-  const categoriaOverrideTexto = categoriaElegida ? serializarCategoriaOverride(siteIdReferencia, tituloReferencia, categoriaElegida.categoryId) : "";
+  // Una línea `cuenta::<id>=<categoryId>` por cuenta marcada, más (compatibilidad)
+  // la línea `siteId::título` de la cuenta de referencia, como siempre.
+  const categoriaReferencia = cuentaReferencia ? categoriaPorCuenta[cuentaReferencia] : undefined;
+  const categoriaOverrideTexto = serializarCategoriasPorCuenta(
+    Object.fromEntries(Object.entries(categoriaPorCuenta).map(([id, c]) => [id, c.categoryId])),
+    cuentasMarcadas.map((c) => c.id),
+    categoriaReferencia ? serializarCategoriaOverride(siteIdReferencia, tituloReferencia, categoriaReferencia.categoryId) : ""
+  );
   const atributosExtraTexto = serializarClaveValor(atributosExtra);
   const variantesTexto =
     variantes && variantes.combinaciones.length > 0
@@ -302,6 +349,8 @@ export function FormularioPublicar({
         <p className="zx-etiqueta">Cuentas destino</p>
         <CuentasDestino
           grupos={[{ titulo: "Mercado Libre", cuentas }, ...(cuentasFalabella.length > 0 ? [{ titulo: "Falabella", cuentas: cuentasFalabella }] : [])]} incluidas={incluidas}
+          portadas={Object.fromEntries([...cuentas, ...cuentasFalabella].map((c) => [c.id, datosPorCuenta[c.id]?.portadaUrl ?? ""]))}
+          galeriaPrimera={imagenes[0] ?? null}
           onCambiar={setIncluidas}
         />
       </Tarjeta>
@@ -417,7 +466,7 @@ export function FormularioPublicar({
             <GenerarConIA
               cuentas={cuentasMarcadas}
               ficha={fichaIA?.ficha ?? null}
-              categoriaId={categoriaElegida?.categoryId ?? fichaIA?.categoriaId ?? null}
+              categoriaId={categoriaVista?.categoryId ?? fichaIA?.categoriaId ?? null}
               fotos={fotosParaIA}
               espacioLibre={maxFotos == null ? null : Math.max(0, maxFotos - imagenes.filter(Boolean).length)}
               galeria={imagenes}
@@ -449,6 +498,7 @@ export function FormularioPublicar({
             {cuentasMarcadas.map((c) => (
               <div key={c.id} className={`${styles.recuadroMarca} ${styles.filaCuentaDetalle}`}>
                 <PortadaCuenta
+                  nombre={c.nickname}
                   portadaUrl={datosPorCuenta[c.id]?.portadaUrl ?? ""}
                   onChange={(url) => actualizarCuenta(c.id, "portadaUrl", url)}
                   cloudinaryConfigurado={cloudinaryConfigurado}
@@ -473,6 +523,19 @@ export function FormularioPublicar({
                     />
                   </Campo>
                   <input type="hidden" name={`portada_${c.id}`} value={datosPorCuenta[c.id]?.portadaUrl ?? ""} />
+                  <div style={{ marginTop: 8, fontSize: 13 }}>
+                    {categoriaPorCuenta[c.id] ? (
+                      <>
+                        Categoría: <strong>{categoriaPorCuenta[c.id].categoryName}</strong> <span style={{ color: "var(--texto-suave)" }}>({categoriaPorCuenta[c.id].categoryId})</span>
+                      </>
+                    ) : (
+                      <span style={{ color: "var(--texto-suave)" }}>Categoría todavía sin detectar.</span>
+                    )}
+                  </div>
+                  <Boton type="button" variante="primario" onClick={() => void cargarCaracteristicas(undefined, c.id)} disabled={cargando || !(datosPorCuenta[c.id]?.titulo ?? "").trim()}>
+                    {cargando ? "Detectando…" : "Detectar según el título de esta cuenta"}
+                  </Boton>
+                  <SelectorCategoria cuentaId={c.id} onElegir={(cat) => onElegirCategoria(c.id, cat)} />
                 </div>
               </div>
             ))}
@@ -481,6 +544,7 @@ export function FormularioPublicar({
               return (
                 <div key={c.id} className={`${styles.recuadroMarca} ${styles.filaCuentaDetalle}`}>
                   <PortadaCuenta
+                    nombre={c.nickname}
                     portadaUrl={datosPorCuenta[c.id]?.portadaUrl ?? ""}
                     onChange={(url) => actualizarCuenta(c.id, "portadaUrl", url)}
                     cloudinaryConfigurado={cloudinaryConfigurado}
@@ -538,23 +602,33 @@ export function FormularioPublicar({
       <Tarjeta className={styles.seccion}>
         <p className="zx-etiqueta">Características de la categoría — Mercado Libre</p>
         <p style={{ fontSize: 13, color: "var(--texto-suave)", marginTop: 8 }}>
-          Mercado Libre exige elegir una categoría real y completar sus atributos antes de poder publicar — detectamos la categoría según el
-          título de la primera cuenta elegida; si se equivoca, puedes buscarla a mano o navegar el árbol real.
+          Mercado Libre exige elegir una categoría real y completar sus atributos antes de poder publicar — cada cuenta tiene su propia categoría (arriba); aquí se completan las características de una categoría a la vez. Si la detección se equivoca, puedes buscar la categoría a mano o navegar el árbol real en la tarjeta de cada cuenta.
         </p>
+        {cuentasMarcadas.length > 1 && (
+          <Campo etiqueta="Características de la categoría de:">
+            <select className="zx-control" value={cuentaVista ?? ""} onChange={(e) => cambiarCuentaCaracteristicas(e.target.value)}>
+              {cuentasMarcadas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nickname}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        )}
         <p style={{ fontSize: 13, marginTop: 8 }}>
-          {categoriaElegida ? (
+          {categoriaVista ? (
             <>
-              Categoría: <strong>{categoriaElegida.categoryName}</strong> <span style={{ color: "var(--texto-suave)" }}>({categoriaElegida.categoryId})</span>
+              Categoría: <strong>{categoriaVista.categoryName}</strong> <span style={{ color: "var(--texto-suave)" }}>({categoriaVista.categoryId})</span>
             </>
           ) : (
-            <span style={{ color: "var(--texto-suave)" }}>Todavía sin detectar.</span>
+            <span style={{ color: "var(--texto-suave)" }}>Todavía sin detectar. Detéctala o elígela en la tarjeta de cada cuenta, arriba.</span>
           )}
         </p>
-        <Boton type="button" variante="primario" onClick={() => cargarCaracteristicas()} disabled={cargando || !cuentaReferencia}>
+        {categoriasDistintas && <p style={{ fontSize: 12, color: "var(--texto-suave)", marginTop: 6 }}>Las características comunes se aplican a cada cuenta solo si su categoría las tiene.</p>}
+        <Boton type="button" variante="primario" onClick={() => cargarCaracteristicas()} disabled={cargando || !cuentaVista}>
           {cargando ? "Detectando…" : "Detectar según el título"}
         </Boton>
         {errorCategoria && <p style={{ fontSize: 13, color: "var(--kpi-peligro-texto)", marginTop: 8 }}>{errorCategoria}</p>}
-        <SelectorCategoria cuentaId={cuentaReferencia} onElegir={onElegirCategoria} />
         <textarea name="categoriasOverride" value={categoriaOverrideTexto} readOnly hidden />
 
         {caracteristicas && (
