@@ -7,6 +7,7 @@ export default function Capturas() {
   return (
     <section className={styles.seccion}>
       <div className={styles.contenedor}>
+        <p className={styles.eyebrow}>{"// el panel"}</p>
         <h2 className={styles.titulo}>El panel en acción</h2>
         <div className={styles.grid3}>
           {capturas.map((c) => (
