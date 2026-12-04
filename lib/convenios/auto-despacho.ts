@@ -55,6 +55,12 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
     .select({ pedidoId: despachosMl.pedidoId, tipo: despachosMl.logisticType, status: despachosMl.status, despachadoTs: despachosMl.despachadoTs })
     .from(despachosMl)
     .where(and(eq(despachosMl.empresaId, empresaId), inArray(despachosMl.pedidoId, ids)));
+  // forma_entrega se guarda ANTES del gancho (guardarVentaFinanzas), mientras que
+  // despachos_ml se escribe después: sin esto una venta Full nueva pasaba como no-Full.
+  const formas = await tx
+    .select({ pedidoId: pedidosFinanzas.pedidoId, forma: pedidosFinanzas.formaEntrega })
+    .from(pedidosFinanzas)
+    .where(and(eq(pedidosFinanzas.empresaId, empresaId), inArray(pedidosFinanzas.pedidoId, ids)));
   const existentes = await tx
     .select({ pedidoId: despachosConvenio.pedidoId })
     .from(despachosConvenio)
@@ -76,6 +82,7 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
 
   return filas.map((f) => {
     const envio = envios.find((e) => e.pedidoId === f.id);
+    const forma = formas.find((x) => x.pedidoId === f.id)?.forma;
     return {
       numero: f.numero,
       pedidoId: f.id,
@@ -84,7 +91,7 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
         pedido: {
           estado: f.estado,
           fecha: f.fecha,
-          esFull: envio?.tipo === "fulfillment",
+          esFull: envio?.tipo === "fulfillment" || forma === "full_ml",
           yaDespachado: !!envio && (envio.despachadoTs !== null || envio.status === "shipped" || envio.status === "delivered"),
         },
         lineas: items.filter((i) => i.pedidoId === f.id).map((i) => ({ sku: i.sku ?? "", cantidad: i.cantidad })),
@@ -104,6 +111,7 @@ export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: 
   if (!evaluado.decision.despachar) return { creado: false, motivo: evaluado.decision.motivo };
   const r = await enviarPedidoAConvenio(empresaId, null, evaluado.numero, evaluado.decision.convenioId, { automatico: true });
   // La reserva bloqueada decide: sin stock no se crea el despacho (la venta sí queda).
+  if (r.sinStock === "full") return { creado: false, motivo: "full" };
   if (r.sinStock) return { creado: false, motivo: "sin_stock" };
   return { creado: !r.yaExistia, motivo: r.yaExistia ? "ya_existia" : undefined };
 }
