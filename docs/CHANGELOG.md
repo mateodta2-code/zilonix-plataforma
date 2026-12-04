@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.20 — 2026-12-04
+
+Release del filtro de Ventas de otros vendedores (#905). Sin migraciones.
+
+### feat-convenio-filtros-tiendas
+
+- «Ventas de otros vendedores» (Despachos): buscador (orden, guía, tienda, cuenta, producto, SKU), filtro No despachados / Despachados / Todos y chips por tienda con su conteo. Solo filtra en pantalla datos ya cargados; sin punto de auditoría.
+
 ## v0.5.19 — 2026-12-04
 
 Release solo de Mateo: Publicar (#911) — la casilla «Modo prueba — publicar pausado» llega desmarcada en producción y marcada solo en staging. Sin migraciones.
