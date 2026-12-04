@@ -195,47 +195,29 @@ describe("buscarCategoriasPorNombre — fix Publicar/Buscar categoría a mano", 
   afterEach(() => vi.unstubAllGlobals());
 
   function mockArbolBelleza(siteId: string) {
+    const ruta = (...nodos: [string, string][]) => nodos.map(([id, name]) => ({ id: `${siteId}${id}`, name }));
     vi.stubGlobal(
       "fetch",
       enrutarFetch([
-        [new RegExp(`/sites/${siteId}/categories$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }, { id: `${siteId}2`, name: "Hogar" }])],
         [
-          new RegExp(`/categories/${siteId}1$`),
+          new RegExp(`/sites/${siteId}/categories/all$`),
           () =>
-            jsonRes(200, {
-              id: `${siteId}1`,
-              name: "Belleza y Cuidado Personal",
-              children_categories: [{ id: `${siteId}11`, name: "Manicure y Pedicure" }],
-              path_from_root: [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }],
-            }),
-        ],
-        [new RegExp(`/categories/${siteId}2$`), () => jsonRes(200, { id: `${siteId}2`, name: "Hogar", children_categories: [], path_from_root: [{ id: `${siteId}2`, name: "Hogar" }] })],
-        [
-          new RegExp(`/categories/${siteId}11$`),
-          () =>
-            jsonRes(200, {
-              id: `${siteId}11`,
-              name: "Manicure y Pedicure",
-              children_categories: [{ id: `${siteId}111`, name: "Nail Art" }],
-              path_from_root: [
-                { id: `${siteId}1`, name: "Belleza y Cuidado Personal" },
-                { id: `${siteId}11`, name: "Manicure y Pedicure" },
-              ],
-            }),
-        ],
-        [
-          new RegExp(`/categories/${siteId}111$`),
-          () =>
-            jsonRes(200, {
-              id: `${siteId}111`,
-              name: "Nail Art",
-              children_categories: [],
-              path_from_root: [
-                { id: `${siteId}1`, name: "Belleza y Cuidado Personal" },
-                { id: `${siteId}11`, name: "Manicure y Pedicure" },
-                { id: `${siteId}111`, name: "Nail Art" },
-              ],
-            }),
+            jsonRes(200, [
+              { id: `${siteId}1`, name: "Belleza y Cuidado Personal", path_from_root: ruta(["1", "Belleza y Cuidado Personal"]), children_categories: ruta(["11", "Manicure y Pedicure"]) },
+              { id: `${siteId}2`, name: "Hogar", path_from_root: ruta(["2", "Hogar"]), children_categories: [] },
+              {
+                id: `${siteId}11`,
+                name: "Manicure y Pedicure",
+                path_from_root: ruta(["1", "Belleza y Cuidado Personal"], ["11", "Manicure y Pedicure"]),
+                children_categories: ruta(["111", "Nail Art"]),
+              },
+              {
+                id: `${siteId}111`,
+                name: "Nail Art",
+                path_from_root: ruta(["1", "Belleza y Cuidado Personal"], ["11", "Manicure y Pedicure"], ["111", "Nail Art"]),
+                children_categories: [],
+              },
+            ]),
         ],
       ])
     );
@@ -257,33 +239,20 @@ describe("buscarCategoriasPorNombre — fix Publicar/Buscar categoría a mano", 
     const siteId = "MLB";
     vi.stubGlobal(
       "fetch",
-      enrutarFetch([
-        [new RegExp(`/sites/${siteId}/categories$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Decoración" }])],
-        [new RegExp(`/categories/${siteId}1$`), () => jsonRes(200, { id: `${siteId}1`, name: "Decoración", children_categories: [], path_from_root: [{ id: `${siteId}1`, name: "Decoración" }] })],
-      ])
+      enrutarFetch([[new RegExp(`/sites/${siteId}/categories/all$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Decoración", path_from_root: [{ id: `${siteId}1`, name: "Decoración" }], children_categories: [] }])]])
     );
     const resultados = await buscarCategoriasPorNombre(siteId, "DECORACION", "token-real");
     expect(resultados.map((r) => r.categoryName)).toContain("Decoración");
   });
 
-  it("usa el siteId recibido (el de la cuenta), no uno fijo", async () => {
+  it("usa el siteId recibido (el de la cuenta) y una sola llamada al árbol completo", async () => {
     const siteId = "MLA";
-    let urlLlamada = "";
-    vi.stubGlobal(
-      "fetch",
-      enrutarFetch([
-        [
-          new RegExp(`/sites/${siteId}/categories$`),
-          (u) => {
-            urlLlamada = u;
-            return jsonRes(200, [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }]);
-          },
-        ],
-        [new RegExp(`/categories/${siteId}1$`), () => jsonRes(200, { id: `${siteId}1`, name: "Belleza y Cuidado Personal", children_categories: [], path_from_root: [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }] })],
-      ])
-    );
+    const fetchMock = enrutarFetch([
+      [new RegExp(`/sites/${siteId}/categories/all$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal", path_from_root: [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }], children_categories: [] }])],
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
     await buscarCategoriasPorNombre(siteId, "belleza", "token-real");
-    expect(urlLlamada).toContain(`/sites/${siteId}/categories`);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining(`/sites/${siteId}/categories/all`)]);
   });
 
   it("una categoría que no es hoja (children reales) viene marcada esHoja=false; la hoja real, esHoja=true", async () => {

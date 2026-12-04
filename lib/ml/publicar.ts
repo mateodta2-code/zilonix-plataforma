@@ -2,7 +2,6 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasMl, productosMl, publicaciones } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { conConcurrenciaLimitada } from "@/lib/concurrencia";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import {
   actualizarItemMl,
@@ -12,6 +11,7 @@ import {
   domainDiscoveryMl,
   leerAtributosCategoriaMl,
   leerCategoriaMl,
+  leerArbolCompletoSitioMl,
   leerCategoriasRaizMl,
   leerCuentaMl,
   type NodoCategoriaMl,
@@ -164,45 +164,21 @@ function normalizarNombreCategoria(texto: string): string {
 
 const TTL_ARBOL_CATEGORIAS_MS = 24 * 60 * 60 * 1000;
 
-// Mismo tope ya usado para cualquier llamada concurrente a Mercado
-// Libre en el resto de lib/ml/ (ver lib/concurrencia.ts — clip.ts,
-// promocionesParticipando.ts, promocionesEjecucion.ts, despachos.ts,
-// todos entre 2 y 5). El árbol de un sitio real puede tener miles de
-// categorías: disparar 20 GET /categories/{id} a la vez (como antes)
-// es mucho más de lo que el resto del código considera seguro y puede
-// gatillar un 429 real de Mercado Libre, que corta TODA la búsqueda
-// (pedir(), lib/ml/cliente.ts). Un pool fijo de 4 "trabajadores" tarda
-// más en construir el árbol completo, pero eso solo pasa la PRIMERA
-// vez por sitio — después queda cacheado 24h (ver TTL arriba).
-const CONCURRENCIA_ARBOL_CATEGORIAS = 4;
-
 const cacheArbolCategoriasPorSitio = new Map<string, { entradas: EntradaArbolCategorias[]; expiraTs: number }>();
 const construccionArbolEnProgresoPorSitio = new Map<string, Promise<EntradaArbolCategorias[]>>();
 
-// Recorre TODO el árbol real del sitio (raíces → hojas) por niveles,
-// con concurrencia limitada dentro de cada nivel (conConcurrenciaLimitada,
-// lib/concurrencia.ts — nunca un Promise.all sin tope). `pathFromRoot` de
-// cada categoría sale directo de leerCategoriaMl (mismo GET
-// /categories/{id} de siempre) — nunca se arma a mano acumulando nombres
-// nivel por nivel. Si Mercado Libre falla a mitad de camino (429/timeout),
-// esto rechaza tal cual (LimiteMercadoLibreError/MlNoDisponibleError,
-// lib/ml/cliente.ts) — el llamador (la ruta) ya traduce esos tipos a un
-// mensaje claro en español, nunca se traga el error acá.
+// Una sola llamada (GET /sites/{siteId}/categories/all, leerArbolCompletoSitioMl)
+// en vez de recorrer el árbol con un GET por categoría (~25-30 min en MCO).
+// Si Mercado Libre falla, esto rechaza tal cual (LimiteMercadoLibreError/
+// MlNoDisponibleError) — la ruta ya lo traduce a un mensaje en español.
 async function construirArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolCategorias[]> {
-  const raices = await leerCategoriasRaizMl(siteId, token);
-  const entradas: EntradaArbolCategorias[] = [];
-  let nivelActual = raices.map((r) => r.id);
-  while (nivelActual.length > 0) {
-    const detalles = await conConcurrenciaLimitada(nivelActual, CONCURRENCIA_ARBOL_CATEGORIAS, (id) => leerCategoriaMl(id));
-    const siguienteNivel: string[] = [];
-    for (const cat of detalles) {
-      const esHoja = cat.childrenCategories.length === 0;
-      entradas.push({ categoryId: cat.categoryId, categoryName: cat.categoryName, esHoja, pathFromRoot: cat.pathFromRoot });
-      if (!esHoja) siguienteNivel.push(...cat.childrenCategories.map((c) => c.id));
-    }
-    nivelActual = siguienteNivel;
-  }
-  return entradas;
+  const todas = await leerArbolCompletoSitioMl(siteId, token);
+  return todas.map((c) => ({
+    categoryId: c.id,
+    categoryName: c.name,
+    esHoja: c.childrenCategories.length === 0,
+    pathFromRoot: c.pathFromRoot.length > 0 ? c.pathFromRoot : [{ id: c.id, name: c.name }],
+  }));
 }
 
 // Caché en memoria por sitio (MCO, MLA, MLB…) con expiración — el árbol
