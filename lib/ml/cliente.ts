@@ -979,6 +979,43 @@ export async function leerCategoriasRaizMl(siteId: string, token: string): Promi
   return nodosCategoriaDesde(resp.data);
 }
 
+// Fix Publicar/Buscar categoría a mano — GET /sites/{siteId}/categories/all
+// ("Descarga de categorías" / Category Dump de Mercado Libre): el árbol
+// COMPLETO del sitio en UNA sola llamada (MCO: ~12.190 categorías, ~0,7 s).
+// Antes el buscador recorría el árbol con un GET /categories/{id} por
+// categoría (~25-30 min la primera vez) y el botón quedaba en «Buscando…».
+// Timeout propio más holgado que el de 8 s del resto: el cuerpo pesa ~1,6 MB
+// gzip. Cada entrada trae id, name, path_from_root y children_categories
+// (hoja = children_categories vacío).
+const TIMEOUT_ARBOL_COMPLETO_MS = 20_000;
+export type CategoriaArbolCompletoMl = { id: string; name: string; pathFromRoot: NodoCategoriaMl[]; childrenCategories: NodoCategoriaMl[] };
+
+export async function leerArbolCompletoSitioMl(siteId: string, token?: string): Promise<CategoriaArbolCompletoMl[]> {
+  exigirId(siteId, /^[A-Z]{3}$/, "siteId");
+  const url = `${BASE_URL}/sites/${encodeURIComponent(siteId)}/categories/all`;
+  // fetch propio (no `pedir`) para no tocar ese helper: solo cambia el timeout.
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(TIMEOUT_ARBOL_COMPLETO_MS) });
+  } catch {
+    console.warn("[lib/ml/cliente] /sites/{siteId}/categories/all — tiempo agotado o falla de red");
+    throw new MlNoDisponibleError();
+  }
+  if (res.status === 429) throw new LimiteMercadoLibreError(retryAfterDe(res));
+  if (res.status >= 500) throw new MlNoDisponibleError();
+  if (!res.ok) throw new Error(`No se pudo leer el árbol de categorías de ${siteId} (HTTP ${res.status}).`);
+  const resp = { data: (await res.json()) as unknown };
+  // El dump a veces viene como arreglo y a veces como objeto id → categoría.
+  const lista = Array.isArray(resp.data) ? resp.data : resp.data && typeof resp.data === "object" ? Object.values(resp.data as Record<string, unknown>) : [];
+  const salida: CategoriaArbolCompletoMl[] = [];
+  for (const crudo of lista) {
+    const c = crudo as { id?: unknown; name?: unknown; path_from_root?: unknown; children_categories?: unknown };
+    if (typeof c?.id !== "string" || typeof c.name !== "string") continue;
+    salida.push({ id: c.id, name: c.name, pathFromRoot: nodosCategoriaDesde(c.path_from_root), childrenCategories: nodosCategoriaDesde(c.children_categories) });
+  }
+  return salida;
+}
+
 // GET /categories/{id}/attributes — público (sin token). Devuelve la
 // lista cruda (publicar.ts la castea a su propio DefinicionAtributoMl
 // — ese tipo vive en lib/ml/publicar-tipos.ts, cliente.ts no depende

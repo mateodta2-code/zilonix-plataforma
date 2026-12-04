@@ -1,0 +1,3 @@
+- **Publicar:** «Buscar categoría a mano» ya no se queda en «Buscando…»: el árbol de categorías del sitio se lee en una sola llamada (`categories/all`) en vez de recorrerlo categoría por categoría, y el selector corta a los 25 s con un mensaje en español.
+- **Publicar:** cada cuenta tiene su propia categoría (detectar, buscar a mano o navegar el árbol); los productos guardados con una sola categoría se siguen publicando igual. Las características comunes solo se mandan a la cuenta cuya categoría las define.
+- **Publicar:** miniatura de la portada de cada cuenta en «Cuentas destino» (32 px) y en su tarjeta (96 px, con el nombre de la cuenta arriba). Se quitó el aviso repetido «Elige las cuentas destino…».
