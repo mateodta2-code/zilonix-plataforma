@@ -116,8 +116,8 @@
 }
 
 .portadaChica {
-  width: 64px;
-  height: 64px;
+  width: 96px;
+  height: 96px;
   flex-shrink: 0;
   overflow: hidden;
   border-radius: var(--radio-boton);
@@ -358,4 +358,32 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.miniaturaCuenta {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--borde);
+}
+
+.miniaturaCuentaInicial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.nombrePortadaCuenta {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texto-suave);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
