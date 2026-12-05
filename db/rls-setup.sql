@@ -2782,3 +2782,33 @@ DROP POLICY IF EXISTS agentes_herramientas_log_superadmin ON agentes_herramienta
 CREATE POLICY agentes_herramientas_log_superadmin ON agentes_herramientas_log FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS agentes_memoria_superadmin ON agentes_memoria;
 CREATE POLICY agentes_memoria_superadmin ON agentes_memoria FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+
+-- ---------------------------------------------------------------------
+-- Claves de IA, precios y consumo (5-dic, migración 0082). Mismo molde que
+-- las tablas del consejo: solo superadmin_user, app_user sin ningún permiso.
+-- · claves_ia: nunca DELETE; solo se puede cambiar `activa` y `ultimo_uso`
+--   (la clave cifrada y su dueño no se editan: se crea otra).
+-- · ia_precios: editable (precio por millón de tokens), nunca DELETE.
+-- · ia_consumo: solo de agregar.
+-- ---------------------------------------------------------------------
+ALTER TABLE claves_ia ENABLE ROW LEVEL SECURITY;
+ALTER TABLE claves_ia FORCE ROW LEVEL SECURITY;
+ALTER TABLE ia_precios ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ia_precios FORCE ROW LEVEL SECURITY;
+ALTER TABLE ia_consumo ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ia_consumo FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON claves_ia, ia_precios, ia_consumo FROM PUBLIC;
+REVOKE ALL ON claves_ia, ia_precios, ia_consumo FROM app_user;
+
+GRANT SELECT, INSERT ON claves_ia TO superadmin_user;
+GRANT UPDATE (activa, ultimo_uso) ON claves_ia TO superadmin_user;
+GRANT SELECT, INSERT, UPDATE ON ia_precios TO superadmin_user;
+GRANT SELECT, INSERT ON ia_consumo TO superadmin_user;
+
+DROP POLICY IF EXISTS claves_ia_superadmin ON claves_ia;
+CREATE POLICY claves_ia_superadmin ON claves_ia FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS ia_precios_superadmin ON ia_precios;
+CREATE POLICY ia_precios_superadmin ON ia_precios FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS ia_consumo_superadmin ON ia_consumo;
+CREATE POLICY ia_consumo_superadmin ON ia_consumo FOR ALL TO superadmin_user USING (true) WITH CHECK (true);

@@ -179,6 +179,66 @@ export const GUIA_SUPERADMIN: GrupoGuia[] = [
     ],
   },
   {
+    titulo: "Agentes de IA",
+    secciones: [
+      {
+        id: "agentes",
+        titulo: "Agentes",
+        ruta: "/superadmin/agentes",
+        paraQue: "Crear, editar y apagar los agentes de IA de Zilonix (nombre, qué IA usan, prompt, herramientas y permisos) sin tocar código.",
+        pasos: [
+          "Primera vez: pulsa «Crear agentes semilla» para crear a Stivenson, David y Vilma (el Consejo), los tres guardianes de seguridad y Pablo. Si ya existen, no se tocan.",
+          "Pulsa el nombre de un agente para editarlo: IA, modelo, prompt, herramientas, permisos y de dónde sale su clave.",
+          "«Probar agente» le manda un mensaje de prueba y muestra su respuesta sin guardarla en el Consejo.",
+          "Cada cambio del prompt guarda una versión: en «Versiones del prompt» puedes restaurar una anterior.",
+          "Los agentes no se borran: se apagan con «Activo». Todos empiezan en solo lectura.",
+          "Claves de IA: en «Mis claves de IA» conectas tu propia clave de Claude, Grok o ChatGPT y la asignas a un agente tuyo. Nunca se vuelve a mostrar completa.",
+        ],
+        consejos: ["El modelo es un texto editable: si un proveedor cambia el nombre de un modelo, se corrige aquí sin tocar código.", "Las herramientas marcadas «pendiente» todavía no están construidas."],
+      },
+      {
+        id: "consejo",
+        titulo: "Consejo",
+        ruta: "/superadmin/consejo",
+        paraQue: "Debatir un tema con los tres gerentes de IA (Stivenson, David y Vilma) y recibir un acuerdo, los desacuerdos y una ruta recomendada.",
+        pasos: [
+          "Escribe el tema o la pregunta y pulsa «Abrir sesión».",
+          "Ronda 1: cada gerente responde por separado, sin ver a los otros. Ronda 2: cada uno lee a los otros, los cuestiona y ajusta su postura.",
+          "Cierre: queda arriba el Acuerdo, los Desacuerdos, la Ruta recomendada y una tabla de tareas. «Copiar tareas» copia la tabla.",
+          "Si una IA falla, la sesión sigue con las otras y se marca cuál falló. Puedes escribir otro mensaje en la misma sesión cuando cierre.",
+          "Opcional: invita a Pablo (u otro agente) a una sesión; sus propuestas las revisa David.",
+        ],
+        consejos: ["Los socios tienen la última palabra: el Consejo propone, no decide.", "Si se llega al tope de gasto mensual de IA, el Consejo se pausa y avisa."],
+      },
+      {
+        id: "oficina",
+        titulo: "Oficina",
+        ruta: "/superadmin/oficina",
+        paraQue: "Ver la oficina de Zilonix en vivo: cada agente en su área, su estado y lo que está haciendo.",
+        pasos: [
+          "Arrastra para girar la oficina, usa la rueda para acercar y alejar, y los botones para centrar un área.",
+          "El punto de color de cada muñequito es su estado: trabajando, esperando respuesta, en sala de juntas, terminado o error.",
+          "Cuando se abre una sesión del Consejo, los gerentes caminan a la sala de juntas.",
+          "Toca un agente para ver qué hace, lo último que entregó, sus llamadas a herramientas y qué clave usa.",
+          "En celular, o si tu equipo no soporta 3D, se ve como tarjetas.",
+        ],
+        consejos: ["La pantalla se actualiza sola cada pocos segundos."],
+      },
+      {
+        id: "ia-consumo",
+        titulo: "Consumo de IA",
+        ruta: "/superadmin/ia-consumo",
+        paraQue: "Ver cuánto se gasta en IA este mes por agente, proveedor y clave, y mantener la tabla de precios.",
+        pasos: [
+          "Revisa el gasto del mes contra el tope (variable IA_PRESUPUESTO_MENSUAL_USD en Railway).",
+          "Mira el gasto por agente, por proveedor y por clave.",
+          "En «Precios por modelo» carga el precio por millón de tokens de cada modelo: sin precio, el costo aparece en 0.",
+        ],
+        consejos: ["El tope solo cuenta las claves de la empresa; cada persona paga la suya."],
+      },
+    ],
+  },
+  {
     titulo: "Administración",
     secciones: [
       {
