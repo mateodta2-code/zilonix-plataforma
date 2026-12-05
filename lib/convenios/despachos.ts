@@ -6,6 +6,7 @@ import { requierePermiso } from "@/lib/permisos";
 import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
 import { esUuid } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx } from "@/lib/inventario/movimientos";
+import type { DespachoParaGuia } from "@/lib/ml/despachos";
 import { ConvenioError } from "./bodegas";
 import { agruparLineasConvenio, validarDevolucion, type MotivoDevolucionConvenio } from "./reglas";
 
@@ -301,6 +302,54 @@ async function cargarContextos(empresaId: string, despachos: DespachoConvenio[],
       }
     });
   }
+}
+
+// DUEÑA: lo mínimo para imprimir la guía de Mercado Libre de UN despacho de
+// su convenio (Refs #879). Excepción acotada de aislamiento: (a) el despacho
+// se lee bajo la RLS de la dueña y solo si empresa_duena_id = la dueña (otra
+// empresa, incluida la vendedora, recibe null igual que si no existiera);
+// (b) solo con ese despacho ya autorizado se entra como la vendedora, y solo a
+// SU envío de ESE pedido. El cliente nunca manda shipmentId ni cuenta. No
+// devuelve tokens: quien llama los pide por obtenerEtiquetasPdf(vendedora).
+export type DespachoConvenioParaGuia = DespachoParaGuia & { empresaVendedoraId: string; status: string | null; estadoConvenio: string };
+
+export async function obtenerDespachoConvenioParaGuia(empresaDuenaId: string, despachoConvenioId: string): Promise<DespachoConvenioParaGuia | null> {
+  if (!esUuid(despachoConvenioId)) return null;
+  const cabecera = await dbComoEmpresa(empresaDuenaId, async (tx) => {
+    const [fila] = await tx
+      .select({ empresaVendedoraId: despachosConvenio.empresaVendedoraId, pedidoId: despachosConvenio.pedidoId, estado: despachosConvenio.estado })
+      .from(despachosConvenio)
+      .where(and(eq(despachosConvenio.id, despachoConvenioId), eq(despachosConvenio.empresaDuenaId, empresaDuenaId)));
+    if (!fila) return null;
+    const lineas = await tx.select({ sku: despachoConvenioItems.sku }).from(despachoConvenioItems).where(and(eq(despachoConvenioItems.despachoId, despachoConvenioId), eq(despachoConvenioItems.empresaDuenaId, empresaDuenaId)));
+    return { ...fila, skus: new Set(lineas.map((l) => l.sku.trim().toUpperCase())) };
+  });
+  if (!cabecera) return null;
+
+  const { empresaVendedoraId, pedidoId } = cabecera;
+  return dbComoEmpresa(empresaVendedoraId, async (tx) => {
+    const [envio] = await tx
+      .select({ cuentaMlId: despachosMl.cuentaMlId, shipmentIdExterno: despachosMl.shipmentIdExterno, logisticType: despachosMl.logisticType, status: despachosMl.status })
+      .from(despachosMl)
+      .where(and(eq(despachosMl.empresaId, empresaVendedoraId), eq(despachosMl.pedidoId, pedidoId)))
+      .limit(1);
+    if (!envio) return null;
+    const items = await tx
+      .select({ titulo: pedidoItems.titulo, cantidad: pedidoItems.cantidad, skuCodigo: pedidoItems.skuCodigo })
+      .from(pedidoItems)
+      .where(and(eq(pedidoItems.empresaId, empresaVendedoraId), eq(pedidoItems.pedidoId, pedidoId)))
+      .orderBy(asc(pedidoItems.linea));
+    // Solo las líneas que van en el convenio (como el contexto de la tarjeta).
+    return {
+      empresaVendedoraId,
+      cuentaMlId: envio.cuentaMlId,
+      shipmentIdExterno: envio.shipmentIdExterno,
+      logisticType: envio.logisticType,
+      status: envio.status,
+      estadoConvenio: cabecera.estado,
+      items: items.filter((i) => cabecera.skus.has((i.skuCodigo ?? "").trim().toUpperCase())),
+    };
+  });
 }
 
 // VENDEDORA: el estado de sus pedidos enviados a un convenio (por número de pedido).
