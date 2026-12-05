@@ -3662,7 +3662,8 @@ export const suscripcionesPush = pgTable(
 // Un agente de IA = una fila (no una API nueva). `modelo` es texto editable:
 // nunca se fijan nombres de modelo en el código. `claveIaId` queda nulo y
 // SIN llave foránea hasta el PR 7 (claves personales, tabla claves_ia);
-// mientras tanto todos los agentes usan la clave de la empresa.
+// mientras tanto todos los agentes usan la clave de la empresa. (Desde la
+// migración 0082 ya apunta a claves_ia.)
 export const agentes = pgTable(
   "agentes",
   {
@@ -3678,7 +3679,7 @@ export const agentes = pgTable(
     permisos: text("permisos").notNull().default("lectura"),
     activo: boolean("activo").notNull().default(true),
     origenClave: text("origen_clave").notNull().default("empresa"),
-    claveIaId: uuid("clave_ia_id"),
+    claveIaId: uuid("clave_ia_id").references(() => clavesIa.id),
     creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
     actualizadoTs: timestamp("actualizado_ts", { withTimezone: true }).notNull().defaultNow(),
@@ -3820,5 +3821,79 @@ export const agentesMemoria = pgTable(
   },
   (t) => ({
     porAgente: index("agentes_memoria_agente_idx").on(t.agenteId, t.creadoTs),
+  })
+);
+
+// Migración 0082 — claves de IA, precios y consumo.
+//
+// claves_ia: una clave de proveedor (Claude, Grok u OpenAI). usuario_id nulo =
+// clave de la empresa; con valor = clave personal de esa persona. Se guarda
+// SOLO cifrada (AES-256-GCM, CLAVES_IA_CIFRADO_Vn); nunca se vuelve a mostrar:
+// la pantalla solo ve alias y los últimos 4. Nunca se borra: se apaga.
+export const clavesIa = pgTable(
+  "claves_ia",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    usuarioId: uuid("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
+    proveedor: text("proveedor").notNull(),
+    alias: text("alias").notNull(),
+    claveCifrada: jsonb("clave_cifrada").$type<TokenCifrado>().notNull(),
+    ultimos4: text("ultimos_4").notNull(),
+    activa: boolean("activa").notNull().default(true),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+    ultimoUso: timestamp("ultimo_uso", { withTimezone: true }),
+  },
+  (t) => ({
+    proveedorValido: check("claves_ia_proveedor_valido", sql`${t.proveedor} in ('anthropic', 'xai', 'openai')`),
+    aliasValido: check("claves_ia_alias_valido", sql`length(trim(${t.alias})) between 1 and 60`),
+    ultimos4Valido: check("claves_ia_ultimos4_valido", sql`char_length(${t.ultimos4}) between 1 and 4`),
+    porUsuario: index("claves_ia_usuario_idx").on(t.usuarioId, t.proveedor),
+  })
+);
+
+// Precio por millón de tokens, editable desde la pantalla (nunca fijo en el
+// código). Sin precio para un modelo = el costo queda en 0 y se avisa.
+export const iaPrecios = pgTable(
+  "ia_precios",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    proveedor: text("proveedor").notNull(),
+    modelo: text("modelo").notNull(),
+    usdEntradaMillon: numeric("usd_entrada_millon", { precision: 12, scale: 4 }).notNull(),
+    usdSalidaMillon: numeric("usd_salida_millon", { precision: 12, scale: 4 }).notNull(),
+    actualizadoTs: timestamp("actualizado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    unico: uniqueIndex("ia_precios_proveedor_modelo_unico").on(t.proveedor, t.modelo),
+    proveedorValido: check("ia_precios_proveedor_valido", sql`${t.proveedor} in ('anthropic', 'xai', 'openai')`),
+    noNegativo: check("ia_precios_no_negativo", sql`${t.usdEntradaMillon} >= 0 and ${t.usdSalidaMillon} >= 0`),
+  })
+);
+
+// Una fila por cada llamada a un proveedor (consejo, prueba de agente o
+// herramienta). De acá salen el gasto del mes, el tope de
+// IA_PRESUPUESTO_MENSUAL_USD (solo origen = 'empresa') y la pantalla de consumo.
+export const iaConsumo = pgTable(
+  "ia_consumo",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agenteId: uuid("agente_id").references(() => agentes.id),
+    claveIaId: uuid("clave_ia_id").references(() => clavesIa.id),
+    origen: text("origen").notNull(),
+    proveedor: text("proveedor").notNull(),
+    modelo: text("modelo").notNull(),
+    contexto: text("contexto").notNull(),
+    sesionId: uuid("sesion_id").references(() => consejoSesiones.id),
+    tokensEntrada: integer("tokens_entrada").notNull().default(0),
+    tokensSalida: integer("tokens_salida").notNull().default(0),
+    costoUsd: numeric("costo_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    origenValido: check("ia_consumo_origen_valido", sql`${t.origen} in ('empresa', 'personal')`),
+    contextoValido: check("ia_consumo_contexto_valido", sql`${t.contexto} in ('consejo', 'prueba', 'herramienta')`),
+    costoNoNegativo: check("ia_consumo_costo_valido", sql`${t.costoUsd} >= 0`),
+    porFecha: index("ia_consumo_fecha_idx").on(t.creadoTs),
+    porAgente: index("ia_consumo_agente_idx").on(t.agenteId, t.creadoTs),
   })
 );

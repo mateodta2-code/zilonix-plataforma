@@ -25,7 +25,7 @@ export type TokenCifrado = {
 // (ML_TOKEN_KEY_Vn, FALABELLA_TOKEN_KEY_Vn): si una se filtra o hay que
 // rotarla, la otra no se ve afectada. Formato de cada clave: 32 bytes
 // aleatorios en base64 (ej. `openssl rand -base64 32`).
-type PrefijoClave = "ML_TOKEN_KEY" | "FALABELLA_TOKEN_KEY";
+type PrefijoClave = "ML_TOKEN_KEY" | "FALABELLA_TOKEN_KEY" | "CLAVES_IA_CIFRADO";
 
 // Falta o está mal la clave de cifrado en el servidor: es un problema de
 // configuración de Zilonix, no de los datos del comercio. Clase propia
@@ -88,4 +88,14 @@ export function descifrarTokenFalabella(token: TokenCifrado): string {
 // revisa ANTES de cualquier llamada externa. Lanza ClaveCifradoError.
 export function verificarClaveFalabella(): void {
   clavePorVersion("FALABELLA_TOKEN_KEY", CLAVE_ACTUAL);
+}
+
+// Claves de IA del consejo y los agentes (migración 0082): clave propia
+// CLAVES_IA_CIFRADO_Vn, distinta de la de Mercado Libre y Falabella.
+export function cifrarClaveIa(textoPlano: string): TokenCifrado {
+  return cifrarCon("CLAVES_IA_CIFRADO", textoPlano);
+}
+
+export function descifrarClaveIa(token: TokenCifrado): string {
+  return descifrarCon("CLAVES_IA_CIFRADO", token);
 }
