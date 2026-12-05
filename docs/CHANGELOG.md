@@ -2,6 +2,12 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.26 — 2026-12-04
+
+Release solo de Sharel: convenios (#943, Refs #855) — el despacho automático encuentra el SKU en la bodega de la dueña aunque la vendedora no lo tenga en su tabla maestra, y la tarjeta lo avisa. Sin migración. La función nueva de `db/rls-setup.sql` (`stock_convenio_para_lineas`) ya se aplicó en producción antes del deploy.
+
+- **2026-12-04** — Refs #855 (orden 2000019998006962 de Mango, SKU FULFAR6020): un pedido de convenio de bodega con un SKU que la dueña sí tiene pero que no está en la maestra de la vendedora ya no queda como «el SKU no está en el convenio» ni como «SKU no existe en la bodega». Función nueva `stock_convenio_para_lineas(convenio, skus[])` en `db/rls-setup.sql` (SECURITY DEFINER, acotada: solo un convenio activo en modo bodega de la empresa de la sesión, solo los SKU pedidos; devuelve bodega, SKU y disponible, nada más). La usan el despacho automático y el aviso de stock de la vendedora; `stock_bodega_convenio()` no cambia. La tarjeta de la vendedora dice «Agrega este SKU a tu tabla maestra» con el código, y en Configuración → Bodegas hay una lista de SKU pendientes por organizar (código, nombre y pedido), que se calcula al mostrar y no necesita columna nueva. El cambio de `rls-setup.sql` lo aplica Mateo en producción.
+
 ## v0.5.25 — 2026-12-04
 
 Release solo de Sharel: convenios (#928, Refs #855) — con un convenio de bodega activo el pedido llega siempre a la dueña aunque no haya stock: el disponible queda en negativo y Despachos avisa «Sin stock, escalar a la tienda»; un SKU que no existe en la bodega entra sin reserva. ML y Falabella nunca reciben cantidades negativas. **Con migración 0078 y cambio en `db/rls-setup.sql`: los aplica Mateo a mano en producción, por túnel, después del deploy.**
