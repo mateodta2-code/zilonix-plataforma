@@ -17,6 +17,8 @@ export type DespachoConvenioVista = {
   vendedora: string;
   // true si el sistema lo creó solo al confirmarse la venta (Refs #849).
   automatico?: boolean;
+  // Refs #855: de qué marketplace es la venta (ML si falta).
+  marketplace?: "ml" | "falabella";
   cuentaNickname: string | null;
   numeroPedido: string;
   comprador: string | null;
@@ -42,10 +44,10 @@ const ESTADO: Record<EstadoDespachoConvenioVista, { texto: string; chip: EstadoC
 // Despachos → «Ventas de otros vendedores» (Refs #830): la venta de otra
 // empresa que sale de una bodega mía, con la MISMA tarjeta que los pedidos
 // propios (piezas de PiezasTarjetaDespacho + clases de page.module.css).
-// Muestra el precio de venta en los dos modos (bodega y proveedor). Sin
-// botones de guía de Mercado Libre: la dueña solo anota guía o referencia
-// a mano y marca despachado.
-export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConvenioVista; puedeModificar: boolean }) {
+// Muestra el precio de venta en los dos modos (bodega y proveedor). Con el
+// envío listo (y no Full) ofrece «Ver guía» (Refs #879, endpoint
+// etiqueta-convenio); además anota guía o referencia a mano y marca despachado.
+export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = false }: { d: DespachoConvenioVista; puedeModificar: boolean; puedeImprimirGuia?: boolean }) {
   const router = useRouter();
   const [guia, setGuia] = useState("");
   const [enCurso, setEnCurso] = useState(false);
@@ -58,6 +60,26 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
     setEnCurso(false);
     if (!r.ok) return setError(r.error);
     router.refresh();
+  }
+
+  // Mismo patrón que abrirGuia de TarjetaDespachoCliente: fetch primero y
+  // solo con un PDF real se abre el blob: (nunca una pestaña con JSON).
+  async function abrirGuia(formato: "normal" | "sticker") {
+    setEnCurso(true);
+    setError(null);
+    try {
+      const resp = await fetch(`/api/ml/despachos/etiqueta-convenio?despachoId=${d.id}&formato=${formato}`);
+      if (!resp.ok) {
+        const datos: unknown = await resp.json().catch(() => null);
+        setError(datos && typeof datos === "object" && "error" in datos && typeof datos.error === "string" ? datos.error : "No se pudo obtener la guía de Mercado Libre.");
+        return;
+      }
+      window.open(URL.createObjectURL(await resp.blob()), "_blank");
+    } catch {
+      setError("No se pudo obtener la guía de Mercado Libre.");
+    } finally {
+      setEnCurso(false);
+    }
   }
 
   const estado = ESTADO[d.estado];
@@ -75,6 +97,7 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
           {d.esFlex && <p className={styles.etiquetaFlex}>⚡ FLEX — entregar a domiciliario</p>}
 
           <div className={styles.encabezadoTarjeta}>
+            {d.marketplace === "falabella" && <Chip estado="neutro">Falabella</Chip>}
             {d.etiquetaTipo && <Chip estado="neutro">{d.etiquetaTipo}</Chip>}
             <Chip estado={estado.chip}>{estado.texto}</Chip>
             {d.chipPlazo && d.estado !== "despachado" && (
@@ -97,8 +120,21 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
         </div>
 
         <div className={styles.columnaAcciones}>
+          {puedeImprimirGuia && (
+            <>
+              <Boton variante="primario" type="button" onClick={() => abrirGuia("normal")} disabled={enCurso}>
+                Ver guía (PDF)
+              </Boton>
+              <Boton variante="primario" type="button" onClick={() => abrirGuia("sticker")} disabled={enCurso}>
+                Ver guía (sticker)
+              </Boton>
+            </>
+          )}
           {d.estado === "despachado" ? (
-            <p className={styles.notaDespachado}>Despachado{d.guia ? ` — guía: ${d.guia}` : "."}</p>
+            <p className={styles.notaDespachado}>
+              {/* Falabella: la guía la genera Seller Center (este PR no escribe en Falabella). */}
+              Despachado{d.guia ? ` — guía: ${d.guia}` : d.marketplace === "falabella" ? ". Guía de Falabella: descárgala en Seller Center." : "."}
+            </p>
           ) : (
             puedeModificar && (
               <>

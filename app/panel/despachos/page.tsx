@@ -44,11 +44,13 @@ import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
+import { listarOrdenesFalabellaParaConvenio } from "@/lib/convenios/auto-despacho-falabella";
+import { ConvenioFalabellaVendedora, type OrdenFalabellaConvenioVista } from "./ConvenioFalabellaVendedora";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
 import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestraPorDespacho } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
-import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
+import { ImpresionMasivaForm, type FilaImpresionMasiva } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
 import { TarjetaDespachoCliente } from "./TarjetaDespachoCliente";
 import styles from "./page.module.css";
@@ -199,6 +201,32 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
       : new Map<string, string>();
   const convenioNombrePorId = new Map(convenios.comoVendedora.map((c) => [c.id, c.bodegaNombre]));
+  // Refs #855: las órdenes de Falabella de esta vendedora en el convenio de bodega.
+  const ordenesFalabella: OrdenFalabellaConvenioVista[] = [];
+  if (pestañaFiltro === "pendientes" && convenios.comoVendedora.length > 0) {
+    const ordenes = await listarOrdenesFalabellaParaConvenio(empresa.id, ahora);
+    const despachosFalabella = await listarDespachosConvenioDePedidos(empresa.id, ordenes.map((o) => o.numero), "falabella");
+    const [alertas, sinMaestra] = await Promise.all([
+      alertasStockConvenioComoVendedora(empresa.id, [...despachosFalabella.values()]),
+      skusSinMaestraPorDespacho(empresa.id, [...despachosFalabella.values()]),
+    ]);
+    for (const o of ordenes) {
+      const d = despachosFalabella.get(o.numero);
+      ordenesFalabella.push({
+        ...o,
+        convenio: d
+          ? {
+              estado: d.estado,
+              bodega: convenioNombrePorId.get(d.convenioId) ?? "convenio",
+              guia: d.guia,
+              alertaStock: alertas.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertas.get(d.id)!] : null,
+              skusSinMaestra: sinMaestra.get(d.id) ?? [],
+            }
+          : null,
+        motivoSinDespacho: d ? null : o.motivoSinDespacho,
+      });
+    }
+  }
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
   const filtrosBase = { cuenta: cuentaFiltro, tipo: tipoFiltro };
@@ -253,10 +281,15 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               const nodo = (
                 <DespachoConvenioFila
                   puedeModificar={puedeModificar}
+                  // La guía NO depende del stock ni del SKU (la alerta se conserva en la
+                  // tarjeta, #928/#943) y Flex (self_service) tampoco se excluye: igual
+                  // que en Pendientes; si ML rechaza una guía, el error sale en la tarjeta.
+                  puedeImprimirGuia={d.marketplace === "ml" && c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
                     id: d.id,
                     vendedora: d.vendedoraNombre,
                     automatico: d.automatico,
+                    marketplace: d.marketplace,
                     cuentaNickname: c?.cuentaNickname ?? null,
                     numeroPedido: d.numeroPedido,
                     comprador: null,
@@ -281,7 +314,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                 />
               );
               // Texto de búsqueda sin datos del comprador (la dueña nunca los ve).
-              const textoBusqueda = [d.numeroPedido, d.guia, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
+              const textoBusqueda = [d.numeroPedido, d.guia, d.marketplace === "falabella" ? "falabella" : null, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
                 .filter(Boolean)
                 .join(" ")
                 .normalize("NFD")
@@ -294,7 +327,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
           />
         )
       ) : pestañaFiltro === "impresion" ? (
-        <ImpresionMasiva empresaId={empresa.id} />
+        <ImpresionMasiva empresaId={empresa.id} usuarioId={usuario.id} />
       ) : (
         <>
           <AutoRefrescoDespachos />
@@ -432,6 +465,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               </section>
             ))
           )}
+          <ConvenioFalabellaVendedora ordenes={ordenesFalabella} />
         </>
       )}
 
@@ -453,7 +487,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
 // recogida en el lote) abría una pestaña con el JSON crudo del error;
 // ahora pide con fetch y solo abre una pestaña (con un blob: URL
 // propio) si de verdad llegó un PDF.
-async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
+async function ImpresionMasiva({ empresaId, usuarioId }: { empresaId: string; usuarioId: string }) {
   const [resultado, saltadas, yaImpresas, cuentas] = await Promise.all([
     listarDespachosFiltrados(empresaId, {}),
     contarDespachosYaRecogidosSinImprimir(empresaId),
@@ -468,6 +502,26 @@ async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
     producto: itemsPorEnvio.get(d.shipmentIdExterno)?.map((i) => `${i.cantidad} x ${i.titulo}`).join(" · ") || null,
     estado: etiquetaEstadoEnvio(d.status, null),
   });
+  // #879: ventas de otros vendedores que salen de las bodegas de esta empresa
+  // (dueña). Solo pendientes, ready_to_ship y no Full; el POST lo revalida.
+  // Un bloque por vendedora + cuenta ML (el POST no mezcla).
+  const gruposConvenio = new Map<string, { titulo: string; filas: FilaImpresionMasiva[] }>();
+  for (const { despacho, contexto } of await listarDespachosConvenioComoDuenaConContexto(usuarioId, empresaId, { estado: "pendiente" })) {
+    if (!contexto || contexto.status !== "ready_to_ship" || contexto.logisticType === "fulfillment") continue;
+    const clave = `${despacho.empresaVendedoraId}:${contexto.cuentaNickname ?? ""}`;
+    const grupo = gruposConvenio.get(clave) ?? { titulo: `${despacho.vendedoraNombre} · cuenta ${contexto.cuentaNickname ?? "—"}`, filas: [] };
+    grupo.filas.push({
+      id: despacho.id,
+      shipmentIdExterno: "",
+      referencia: despacho.numeroPedido,
+      logisticType: contexto.logisticType,
+      status: contexto.status,
+      actualizadoTs: despacho.creadoTs,
+      producto: despacho.lineas.map((l) => `${l.cantidad} x ${l.titulo ?? l.sku}`).join(" · ") || null,
+      estado: etiquetaEstadoEnvio(contexto.status, null),
+    });
+    gruposConvenio.set(clave, grupo);
+  }
   const pendientesPorCuenta = agruparPorCuenta(resultado.despachos.map(aFila));
   const impresasPorCuenta = agruparPorCuenta(yaImpresas.map(aFila));
 
@@ -496,6 +550,19 @@ async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
             <ImpresionMasivaForm filas={filas} etiquetaTipo={ETIQUETA_TIPO_DESPACHO} />
           </section>
         ))
+      )}
+      {gruposConvenio.size > 0 && (
+        <>
+          <h2 className={styles.tituloGrupo}>Ventas de otros vendedores</h2>
+          {[...gruposConvenio.entries()].map(([clave, g]) => (
+            <section key={clave}>
+              <h3 className={styles.tituloCuenta}>
+                {g.titulo} ({g.filas.length})
+              </h3>
+              <ImpresionMasivaForm convenio filas={g.filas} etiquetaTipo={ETIQUETA_TIPO_DESPACHO} />
+            </section>
+          ))}
+        </>
       )}
       {impresasPorCuenta.length > 0 && (
         <>
