@@ -2,6 +2,14 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.27 — 2026-12-05
+
+Release solo de guías de convenios (#880, Refs #879): la dueña imprime la guía (PDF y sticker, individual y masiva) en «Ventas de otros vendedores», también con alerta de stock o SKU. **Sin migración y sin cambio en `db/rls-setup.sql`.**
+
+- **Convenios · imprimir guía (Refs #879):** en «Ventas de otros vendedores» la bodega dueña ya puede abrir «Ver guía (PDF)» y «Ver guía (sticker)» cuando el envío está listo para despachar (no Full). Endpoint nuevo `/api/ml/despachos/etiqueta-convenio`: valida que la empresa sea la dueña de ese despacho de convenio y trae la guía con el token de la vendedora solo en el servidor (GET, sin escrituras, sin tocar `guia_vista_ts`/`etiqueta_impresa_ts`). Sin migración. Puntos de auditoría: **2 (RLS / aislamiento entre empresas)** y **4 (APIs)**.
+- **Convenios · impresión masiva (Refs #879):** en «Impresión masiva de guías» la dueña ve el bloque «Ventas de otros vendedores» (un lote por vendedora y cuenta ML; solo `ready_to_ship` y no Full) y las imprime juntas en PDF o sticker. POST nuevo `/api/ml/despachos/etiquetas-convenio` con ids de `despachos_convenio`: cada id se revalida contra `empresa_duena_id`; si uno es ajeno se rechaza TODO el request (404) sin pedir token ni llamar a ML. Token de la vendedora solo en servidor (GET vía `lib/ml/cliente.ts`), sin escrituras en `despachos_ml`. El flujo de la vendedora no cambia. Sin migración. Puntos de auditoría: **2** y **4**.
+- La guía (unitaria y masiva) se imprime aunque la tarjeta tenga alerta de «Sin stock, escalar a la tienda» o «SKU no existe en la bodega»; la alerta se conserva.
+
 ## v0.5.26 — 2026-12-04
 
 Release solo de Sharel: convenios (#943, Refs #855) — el despacho automático encuentra el SKU en la bodega de la dueña aunque la vendedora no lo tenga en su tabla maestra, y la tarjeta lo avisa. Sin migración. La función nueva de `db/rls-setup.sql` (`stock_convenio_para_lineas`) ya se aplicó en producción antes del deploy.

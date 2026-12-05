@@ -20,6 +20,9 @@ export type FilaImpresionMasiva = {
   // Estado ya traducido (etiquetaEstadoEnvio) — el crudo
   // ("ready_to_ship") solo si no hay traducción.
   estado?: string | null;
+  // Solo convenio (#879): el número de pedido, que se muestra en vez del
+  // envío (la dueña no ve ni manda el shipmentId; el id es el del despacho).
+  referencia?: string | null;
 };
 
 // Un form por cuenta de Mercado Libre (la página agrupa así): una sola
@@ -34,6 +37,9 @@ export type ImpresionMasivaFormProps = {
   // impresión. El Route Handler valida contra
   // listarDespachosYaImpresos en vez de los pendientes.
   modo?: "pendientes" | "reimprimir";
+  // #879: «Ventas de otros vendedores» — postea los ids de despachos_convenio
+  // (campo despachoId) a /etiquetas-convenio; el servidor resuelve envío y token.
+  convenio?: boolean;
 };
 
 function colorEstadoDespacho(estado: string | null): EstadoChip {
@@ -56,7 +62,7 @@ function formatoFechaColombia(fecha: Date): string {
 // el error se muestra ACÁ (mismo párrafo que usa TarjetaDespachoCliente),
 // nunca en una pestaña; solo si de verdad llegó un PDF se abre una
 // pestaña (con un blob: URL propio).
-export function ImpresionMasivaForm({ filas, etiquetaTipo, modo = "pendientes" }: ImpresionMasivaFormProps) {
+export function ImpresionMasivaForm({ filas, etiquetaTipo, modo = "pendientes", convenio = false }: ImpresionMasivaFormProps) {
   const reimprimir = modo === "reimprimir";
   // Qué botón se usó: "Imprimir" (formato de Mercado Libre) o
   // "Imprimir en sticker 10x15" — se guarda al hacer clic porque el
@@ -72,7 +78,7 @@ export function ImpresionMasivaForm({ filas, etiquetaTipo, modo = "pendientes" }
     try {
       const datosForm = new FormData(evento.currentTarget);
       datosForm.set("formato", formato.current);
-      const resp = await fetch("/api/ml/despachos/etiquetas", { method: "POST", body: datosForm });
+      const resp = await fetch(convenio ? "/api/ml/despachos/etiquetas-convenio" : "/api/ml/despachos/etiquetas", { method: "POST", body: datosForm });
       if (!resp.ok) {
         const datos: unknown = await resp.json().catch(() => null);
         const mensaje = datos && typeof datos === "object" && "error" in datos && typeof datos.error === "string" ? datos.error : "No se pudieron imprimir las etiquetas.";
@@ -91,13 +97,13 @@ export function ImpresionMasivaForm({ filas, etiquetaTipo, modo = "pendientes" }
   return (
     <form onSubmit={enviar} className={styles.form}>
       {reimprimir && <input type="hidden" name="modo" value="reimprimir" />}
-      <Tabla encabezados={reimprimir ? ["", "Envío", "Producto", "Tipo", "Impresa"] : ["", "Envío", "Producto", "Tipo", "Estado", "Actualizado"]}>
+      <Tabla encabezados={reimprimir ? ["", "Envío", "Producto", "Tipo", "Impresa"] : [ "", convenio ? "Pedido" : "Envío", "Producto", "Tipo", "Estado", "Actualizado"]}>
         {filas.map((d) => (
           <FilaTabla key={d.id}>
             <CeldaTabla>
-              <input type="checkbox" name="shipmentId" value={d.shipmentIdExterno} defaultChecked={!reimprimir} aria-label={`Seleccionar envío ${d.shipmentIdExterno}`} />
+              <input type="checkbox" name={convenio ? "despachoId" : "shipmentId"} value={convenio ? d.id : d.shipmentIdExterno} defaultChecked={!reimprimir} aria-label={convenio ? `Seleccionar pedido ${d.referencia ?? d.id}` : `Seleccionar envío ${d.shipmentIdExterno}`} />
             </CeldaTabla>
-            <CeldaTabla>#{d.shipmentIdExterno}</CeldaTabla>
+            <CeldaTabla>#{convenio ? d.referencia ?? "—" : d.shipmentIdExterno}</CeldaTabla>
             <CeldaTabla>{d.producto ?? "—"}</CeldaTabla>
             <CeldaTabla>{etiquetaTipo[d.logisticType ?? "otro"] ?? d.logisticType}</CeldaTabla>
             {reimprimir ? (
