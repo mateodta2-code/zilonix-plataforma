@@ -25,7 +25,15 @@ function normalizar(t: string): string {
 
 // Filtra en el cliente lo que la dueña ya tiene cargado (sin consultas
 // nuevas). Nunca se busca por comprador: llega null a propósito.
-export function FiltrosVentasOtrosVendedores({ items }: { items: ItemVentaOtroVendedor[] }) {
+// `tiendas`: tiendas con convenio vigente; salen como chip aunque no tengan
+// ninguna venta cargada (sin esto, una tienda con 0 despachos no aparecía).
+export function FiltrosVentasOtrosVendedores({
+  items,
+  tiendas = [],
+}: {
+  items: ItemVentaOtroVendedor[];
+  tiendas?: { id: string; nombre: string }[];
+}) {
   const [busqueda, setBusqueda] = useState("");
   const [estado, setEstado] = useState<FiltroEstado>("pendiente");
   const [tiendaId, setTiendaId] = useState("");
@@ -34,6 +42,8 @@ export function FiltrosVentasOtrosVendedores({ items }: { items: ItemVentaOtroVe
 
   // Conteo por tienda respetando el estado (no el buscador).
   const conteos = new Map<string, { nombre: string; n: number }>();
+  // Una sola entrada por id: las tiendas con convenio arrancan en 0.
+  for (const t of tiendas) if (!conteos.has(t.id)) conteos.set(t.id, { nombre: t.nombre, n: 0 });
   for (const i of items) {
     const act = conteos.get(i.tiendaId) ?? { nombre: i.tienda, n: 0 };
     if (estado === "todos" || i.estado === estado) act.n += 1;

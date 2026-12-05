@@ -15,6 +15,7 @@ const CON_MAESTRA = { total: 12, actualizadoTs: null };
 
 type LlamadaRegla = Record<string, unknown>;
 let llamadasRegla: LlamadaRegla[];
+let conReinscrita = false;
 let llamadasTexto: { url: string; metodo: string; cuerpo: LlamadaRegla }[];
 function filaLista(itemId: string) {
   return {
@@ -29,6 +30,7 @@ let respuestaInterpretar: { status: number; body: unknown };
 beforeEach(() => {
   llamadasRegla = [];
   llamadasTexto = [];
+  conReinscrita = false;
   respuestaInterpretar = {
     status: 200,
     body: { entendido: ["no entrar en promociones cuyo nombre contenga «black friday»"], noEntendido: ["que sea bonito"], json: { version: 1 } },
@@ -61,7 +63,9 @@ beforeEach(() => {
               salieron: 1,
               errores: 1,
               noPermitidas: 1,
+              reinscritas: conReinscrita ? 1 : 0,
               filas: [
+                ...(conReinscrita ? [{ itemId: "MLM9", cuentaMlId: "c", tituloProducto: "Colágeno", tipoPromocion: "SMART", estado: "reinscrita", error: null }] : []),
                 { itemId: "MLM1", cuentaMlId: "c", tituloProducto: "Taza", tipoPromocion: "DEAL", estado: "salio", error: null },
                 { itemId: "MLM2", cuentaMlId: "c", tituloProducto: "Plato", tipoPromocion: "PRICE_DISCOUNT", estado: "error", error: "ML dijo que no" },
                 { itemId: "MLM3", cuentaMlId: "c", tituloProducto: "Vaso", tipoPromocion: "DOD", estado: "no_permitida", error: "No se puede salir por API" },
@@ -212,6 +216,21 @@ describe("PaginaPromocionesReal — «Dejar de participar en todas»", () => {
     expect(llamadasRegla[0]).toMatchObject({ regla: "salir-todas", vistaPrevia: true });
     expect(llamadasRegla[0].seleccion).toHaveLength(2); // solo las seleccionadas
     expect(llamadasRegla[0].confirmado).toBeUndefined();
+  });
+
+  // Caso real (4-dic, Frank ML BGT): ML vuelve a inscribir solo el producto.
+  it("si ML volvió a inscribir alguna, muestra el conteo y los pasos para apagar la participación automática", async () => {
+    conReinscrita = true;
+    montar();
+    await marcarTodas();
+    fireEvent.click(screen.getByLabelText("Dejar de participar en todas las promociones"));
+    fireEvent.click(botonAplicar("Revisar y dejar de participar…"));
+    await waitFor(() => screen.getByRole("button", { name: "Sí, dejar de participar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sí, dejar de participar" }));
+
+    await waitFor(() => expect(screen.getByText(/1 volvieron a entrar solas/)).toBeTruthy());
+    expect(screen.getByRole("alert").textContent).toContain("Apaga la participación automática");
+    expect(screen.getByText(/MLM9 · Colágeno · Precio inteligente — Mercado Libre lo volvió a inscribir solo/)).toBeTruthy();
   });
 
   it("al confirmar: manda confirmado:true y muestra el resumen y el resultado por publicación", async () => {

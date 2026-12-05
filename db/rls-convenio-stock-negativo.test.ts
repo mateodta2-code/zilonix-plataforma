@@ -1,7 +1,10 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+import postgres from "postgres";
 import { and, eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { costosSku, despachosConvenio, kardexMovimientos, pedidosFinanzas, pedidoItems, pedidos, skus, stockBodega } from "./schema";
+import { costosSku, despachoConvenioItems, despachosConvenio, despachosMl, kardexMovimientos, pedidosFinanzas, pedidoItems, pedidos, skus, stockBodega } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
 import { crearVentaDePrueba } from "./test-utils/venta";
 import { crearBodega } from "../lib/inventario/bodegas";
@@ -132,5 +135,103 @@ describe("convenio con stock en negativo", () => {
     expect(await dbComoEmpresa(C, (tx) => tx.select().from(despachosConvenio))).toHaveLength(0);
     expect(await dbComoEmpresa(C, (tx) => tx.select().from(kardexMovimientos).where(eq(kardexMovimientos.skuId, skuA)))).toHaveLength(0);
     expect((await listarConvenios(C)).comoVendedora).toHaveLength(0);
+  });
+});
+
+// Backfill del final de db/rls-setup.sql (acotado, 4-dic): solo reserva
+// despachos VIVOS. Se ejecuta el MISMO bloque DO del archivo con la conexión
+// de dueño de la base (DATABASE_URL de CI, como perfil-domiciliario.test.ts):
+// app_user no puede llamar _reservar_stock_convenio.
+describe("backfill de reservas del convenio (solo despachos vivos)", () => {
+  let A: string, B: string, bodegaA: string, skuA: string, convenioId: string;
+  const sufijo = Math.random().toString(36).slice(2, 8);
+  const codigo = `BF-${sufijo}`.toUpperCase();
+  const clienteDueno = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
+  afterAll(async () => {
+    await clienteDueno.end();
+  });
+
+  const bloqueBackfill = () => {
+    const rls = readFileSync(join(process.cwd(), "db/rls-setup.sql"), "utf8");
+    const inicio = rls.indexOf("-- Backfill (idempotente): despachos pendientes anteriores a la reserva.");
+    const fin = rls.indexOf("END $$;", inicio) + "END $$;".length;
+    expect(inicio).toBeGreaterThan(0);
+    return rls.slice(inicio, fin);
+  };
+  const saldo = async () => {
+    const [f] = await dbComoEmpresa(A, (tx) =>
+      tx
+        .select({ d: stockBodega.disponible, r: stockBodega.reservado })
+        .from(stockBodega)
+        .where(and(eq(stockBodega.empresaId, A), eq(stockBodega.bodegaId, bodegaA), eq(stockBodega.skuId, skuA)))
+    );
+    return f ?? { d: 0, r: 0 };
+  };
+
+  // Despacho 'sin_reserva' creado a mano por la vendedora (como uno anterior a la reserva).
+  async function despachoSinReserva(opciones: { tipoEnvio?: string; creadoTs?: Date; envio?: { status?: string; substatus?: string; logisticType?: "fulfillment" | "self_service" } } = {}) {
+    const venta = await crearVentaDePrueba(B, { lineas: 1 });
+    return dbComoEmpresa(B, async (tx) => {
+      const [d] = await tx
+        .insert(despachosConvenio)
+        .values({
+          convenioId,
+          bodegaId: bodegaA,
+          empresaDuenaId: A,
+          empresaVendedoraId: B,
+          pedidoId: venta.pedidoId,
+          numeroPedido: `BF-${venta.pedidoId}`,
+          tipoEnvio: opciones.tipoEnvio ?? null,
+          vendedoraNombre: "Vendedora",
+          ...(opciones.creadoTs ? { creadoTs: opciones.creadoTs } : {}),
+        })
+        .returning({ id: despachosConvenio.id });
+      await tx.insert(despachoConvenioItems).values({ despachoId: d.id, empresaDuenaId: A, empresaVendedoraId: B, sku: codigo, cantidad: 2 });
+      if (opciones.envio) {
+        await tx.insert(despachosMl).values({
+          empresaId: B,
+          pedidoId: venta.pedidoId,
+          cuentaMlId: venta.cuentaMlId,
+          shipmentIdExterno: `ENV-${d.id}`,
+          status: opciones.envio.status ?? "ready_to_ship",
+          substatus: opciones.envio.substatus ?? null,
+          logisticType: opciones.envio.logisticType ?? "self_service",
+        });
+      }
+      return d.id;
+    });
+  }
+  const reservaDe = async (id: string) => (await dbComoEmpresa(B, (tx) => tx.select({ r: despachosConvenio.stockReserva }).from(despachosConvenio).where(eq(despachosConvenio.id, id))))[0].r;
+
+  beforeAll(async () => {
+    const uno = await crearDosEmpresas();
+    A = uno.empresaAId;
+    B = uno.empresaBId;
+    bodegaA = (await crearBodega(A, uno.usuarioAId, { nombre: `Infinity BF ${sufijo}`, tipo: "propia" })).id;
+    skuA = (await dbComoEmpresa(A, (tx) => tx.insert(skus).values({ empresaId: A, codigo, nombre: "Producto BF" }).returning({ id: skus.id })))[0].id;
+    await cambiarVisibilidadBodega(A, uno.usuarioAId, bodegaA, "publica", "Medellín");
+    await solicitarConvenio(B, uno.usuarioBId, bodegaA);
+    convenioId = (await listarConvenios(B)).comoVendedora[0].id;
+    await decidirConvenio(A, uno.usuarioAId, convenioId, "activo");
+  });
+
+  it("Full y ya salido no reservan; el pendiente reciente sí, en negativo", async () => {
+    const full = await despachoSinReserva({ tipoEnvio: "fulfillment" });
+    const fullPorEnvio = await despachoSinReserva({ envio: { logisticType: "fulfillment" } });
+    const salido = await despachoSinReserva({ envio: { status: "shipped" } });
+    const recogido = await despachoSinReserva({ envio: { status: "ready_to_ship", substatus: "picked_up" } });
+    const viejo = await despachoSinReserva({ creadoTs: new Date(Date.now() - 100 * 3600_000) });
+    const vivo = await despachoSinReserva({ envio: { status: "ready_to_ship" } });
+
+    await clienteDueno.unsafe(bloqueBackfill());
+
+    for (const id of [full, fullPorEnvio, salido, recogido, viejo]) expect(await reservaDe(id)).toBe("sin_reserva");
+    expect(await reservaDe(vivo)).toBe("reservado");
+    // Sin stock en la dueña: el único reservado deja el disponible en −2.
+    expect(await saldo()).toEqual({ d: -2, r: 2 });
+
+    // Idempotente: correrlo otra vez no aparta dos veces.
+    await clienteDueno.unsafe(bloqueBackfill());
+    expect(await saldo()).toEqual({ d: -2, r: 2 });
   });
 });

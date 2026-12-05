@@ -60,6 +60,22 @@ describe("FiltrosVentasOtrosVendedores", () => {
     expect(screen.getByText("orden-3")).toBeTruthy();
   });
 
+  it("una tienda con convenio y sin ventas sale como «Nombre (0)»", () => {
+    render(<FiltrosVentasOtrosVendedores items={ITEMS} tiendas={[{ id: "c", nombre: "Gamma" }]} />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Todas las tiendas (3)", "Alfa (2)", "Beta (1)", "Gamma (0)"]);
+  });
+
+  it("una tienda en tiendas e items no se duplica", () => {
+    render(<FiltrosVentasOtrosVendedores items={ITEMS} tiendas={[{ id: "a", nombre: "Alfa" }]} />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Todas las tiendas (3)", "Alfa (2)", "Beta (1)"]);
+  });
+
+  it("sin items y con tiendas se ven los chips y el mensaje vacío", () => {
+    render(<FiltrosVentasOtrosVendedores items={[]} tiendas={[{ id: "c", nombre: "Gamma" }]} />);
+    expect(screen.getByText("Gamma (0)")).toBeTruthy();
+    expect(screen.getByText("No hay ventas con este filtro.")).toBeTruthy();
+  });
+
   it("mensajes vacíos", () => {
     render(<FiltrosVentasOtrosVendedores items={ITEMS} />);
     fireEvent.click(screen.getByText("Beta (1)"));

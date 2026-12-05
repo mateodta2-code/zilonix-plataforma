@@ -2449,12 +2449,40 @@ REVOKE ALL ON FUNCTION confirmar_stock_convenio(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION confirmar_stock_convenio(uuid) TO app_user;
 
 -- Backfill (idempotente): despachos pendientes anteriores a la reserva.
--- Los que no alcanzan stock o no tienen SKU quedan 'sin_reserva' y siguen el
--- camino de siempre (la salida se descuenta al marcar despachado).
+-- Desde la regla del 4-dic la reserva ya no exige stock (deja el disponible
+-- en negativo), así que SOLO se reservan despachos VIVOS: no Full (ni por
+-- tipo_envio, ni por forma_entrega, ni por la logística del envío), venta no
+-- cancelada, envío de ML que aún no salió (ni shipped/delivered/cancelled/
+-- not_delivered, ni recogido/entregado al transportador) y creados en las
+-- últimas 72 horas. Los demás (viejos, Full, ya salidos o cancelados) se
+-- quedan 'sin_reserva' y esperan el cierre de despachos; los que no tienen
+-- SKU en la dueña también ('sin_sku'), y la salida se descuenta al marcar
+-- despachado. Las pruebas ejecutan este mismo bloque
+-- (db/rls-convenio-stock-negativo.test.ts): no cambiar el marcador inicial.
 DO $$
 DECLARE x record;
 BEGIN
-  FOR x IN SELECT id FROM despachos_convenio WHERE estado = 'pendiente' AND stock_reserva = 'sin_reserva' ORDER BY creado_ts LOOP
+  FOR x IN
+    SELECT d.id
+    FROM despachos_convenio d
+    WHERE d.estado = 'pendiente'
+      AND d.stock_reserva = 'sin_reserva'
+      AND d.creado_ts >= now() - interval '72 hours'
+      AND d.tipo_envio IS DISTINCT FROM 'fulfillment'
+      AND NOT EXISTS (
+        SELECT 1 FROM pedidos_finanzas f
+        WHERE f.empresa_id = d.empresa_vendedora_id AND f.pedido_id = d.pedido_id
+          AND (f.forma_entrega::text = 'full_ml' OR f.cancelada)
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM despachos_ml m
+        WHERE m.empresa_id = d.empresa_vendedora_id AND m.pedido_id = d.pedido_id
+          AND (m.logistic_type::text = 'fulfillment'
+            OR m.status IN ('shipped', 'delivered', 'cancelled', 'not_delivered')
+            OR m.substatus IN ('picked_up', 'dropped_off', 'out_for_delivery', 'at_the_door'))
+      )
+    ORDER BY d.creado_ts
+  LOOP
     PERFORM _reservar_stock_convenio(x.id);
   END LOOP;
 END $$;

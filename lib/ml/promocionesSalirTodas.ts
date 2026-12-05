@@ -6,7 +6,7 @@ import { leerItemParaPromocionMl, leerPromocionesItemMl, motivoErrorEscrituraMl,
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { puedeSalirPorApi } from "@/lib/ml/promociones";
 import { conReintento429Lectura, listarCuentasParaPublicaciones, TAMANO_LOTE_ML, TOPE_CONCURRENCIA_APLICAR_REGLA } from "@/lib/ml/promocionesPublicaciones";
-import { ofertaParaSalir, salirDePromocionConReintento } from "@/lib/ml/promocionesSalir";
+import { ofertaParaSalir, salirDePromocionConReintento, tiposQueSiguenActivos } from "@/lib/ml/promocionesSalir";
 import { agruparPorCuenta, type ItemSeleccionado } from "@/lib/ml/promocionesSeleccion";
 
 // Regla «Dejar de participar en todas las promociones» (Mateo) — sin
@@ -94,6 +94,9 @@ export async function vistaPreviaSalirTodas(empresaId: string, seleccion: ItemSe
     seleccion,
     async ({ activas }) => {
       vista.publicaciones += 1;
+      // Filas «Salió» de este ítem: al final se relee una vez para ver si
+      // ML lo volvió a inscribir solo.
+      const salidasDelItem: FilaSalirTodas[] = [];
       for (const promo of activas) {
         const tipo = tipoDe(promo);
         vista.promociones += 1;
@@ -110,7 +113,9 @@ export async function vistaPreviaSalirTodas(empresaId: string, seleccion: ItemSe
   return vista;
 }
 
-export type EstadoFilaSalirTodas = "salio" | "error" | "no_permitida";
+// «reinscrita»: ML aceptó la salida pero volvió a inscribir el producto
+// solo (participación automática) — ver lib/promociones/aviso-reinscripcion.ts.
+export type EstadoFilaSalirTodas = "salio" | "error" | "no_permitida" | "reinscrita";
 
 export type FilaSalirTodas = {
   itemId: string;
@@ -121,10 +126,10 @@ export type FilaSalirTodas = {
   error: string | null;
 };
 
-export type ResumenSalirTodas = { revisadas: number; salieron: number; errores: number; noPermitidas: number; filas: FilaSalirTodas[] };
+export type ResumenSalirTodas = { revisadas: number; salieron: number; errores: number; noPermitidas: number; reinscritas: number; filas: FilaSalirTodas[] };
 
 export async function salirDeTodasLasPromociones(empresaId: string, usuarioId: string, seleccion: ItemSeleccionado[]): Promise<ResumenSalirTodas> {
-  const resumen: ResumenSalirTodas = { revisadas: 0, salieron: 0, errores: 0, noPermitidas: 0, filas: [] };
+  const resumen: ResumenSalirTodas = { revisadas: 0, salieron: 0, errores: 0, noPermitidas: 0, reinscritas: 0, filas: [] };
   // Promo-E: todas las filas de esta ejecución comparten el mismo lote.
   const lote = nuevoLoteBitacora();
 
@@ -142,6 +147,9 @@ export async function salirDeTodasLasPromociones(empresaId: string, usuarioId: s
       // Secuencial DENTRO del ítem (ML puede responder 423 si dos
       // operaciones tocan el mismo ítem a la vez); el paralelismo vive
       // entre ítems, con el mismo tope bajo que «Aplicar regla».
+      // Filas «Salió» de este ítem: al final se relee una vez para ver si
+      // ML lo volvió a inscribir solo.
+      const salidasDelItem: FilaSalirTodas[] = [];
       for (const promo of activas) {
         const tipo = tipoDe(promo);
         const base = { itemId, cuentaMlId: cuenta.id, tituloProducto: titulo, tipoPromocion: tipo };
@@ -230,10 +238,23 @@ export async function salirDeTodasLasPromociones(empresaId: string, usuarioId: s
 
         if (respuesta.ok) {
           resumen.salieron += 1;
-          resumen.filas.push({ ...base, estado: "salio", error: null });
+          const fila: FilaSalirTodas = { ...base, estado: "salio", error: null };
+          resumen.filas.push(fila);
+          salidasDelItem.push(fila);
         } else {
           resumen.errores += 1;
           resumen.filas.push({ ...base, estado: "error", error: motivo });
+        }
+      }
+
+      if (salidasDelItem.length > 0) {
+        const siguen = await tiposQueSiguenActivos(itemId, token, [...new Set(salidasDelItem.map((f) => f.tipoPromocion))]);
+        for (const fila of salidasDelItem) {
+          if (siguen?.has(fila.tipoPromocion)) {
+            fila.estado = "reinscrita";
+            resumen.salieron -= 1;
+            resumen.reinscritas += 1;
+          }
         }
       }
     },

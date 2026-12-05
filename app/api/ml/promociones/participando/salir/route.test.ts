@@ -63,6 +63,9 @@ import { LimiteMercadoLibreError } from "@/lib/ml/cliente";
 import { requierePermiso } from "@/lib/permisos";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { POST } from "./route";
+import { fijarEsperaReleerParaPruebas } from "@/lib/ml/promocionesSalir";
+
+fijarEsperaReleerParaPruebas(0);
 
 const CUENTA_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -138,6 +141,33 @@ describe("POST /api/ml/promociones/participando/salir — rama fix-promociones-a
 
     await POST(peticion(cuerpoBase({ tipoPromocion: "SMART", promotionIdMl: "P-MCO123" })));
     expect(salirDePromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", "P-MCO123", "SMART", "OFFER-1");
+  });
+
+  // Caso real (4-dic, Frank ML BGT): ML acepta la salida (200) pero vuelve
+  // a inscribir el producto solo por la participación automática.
+  it("ML lo vuelve a inscribir solo: ok, pero reinscrita con los pasos para apagar la participación automática", async () => {
+    const smart = { id: "P-MCO123", type: "SMART", status: "started", ref_id: "OFFER-1" };
+    leerPromocionesItemMlMock
+      .mockResolvedValueOnce({ estado: "ok", promociones: [smart] })
+      .mockResolvedValueOnce({ estado: "ok", promociones: [{ ...smart, status: "pending" }] });
+    salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "{}" });
+
+    const res = await POST(peticion(cuerpoBase({ tipoPromocion: "SMART", promotionIdMl: "P-MCO123" })));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.reinscrita).toBe(true);
+    expect(body.aviso).toContain("participación automática");
+    expect(body.aviso).toContain("engranaje");
+  });
+
+  it("si al releer ya no está, no hay aviso de reinscripción", async () => {
+    leerPromocionesItemMlMock
+      .mockResolvedValueOnce({ estado: "ok", promociones: [{ id: "PROMO-1", type: "PRICE_DISCOUNT", status: "started" }] })
+      .mockResolvedValueOnce({ estado: "ok", promociones: [] });
+    salirDePromocionMlMock.mockResolvedValue({ ok: true, status: 200, textoCrudo: "{}" });
+    const body = await (await POST(peticion(cuerpoBase()))).json();
+    expect(body.ok).toBe(true);
+    expect(body.reinscrita).toBeUndefined();
   });
 
   it("caso feliz: revalida fresco, llama a salirDePromocionMl (MOCKEADO) y guarda quién y cuándo", async () => {

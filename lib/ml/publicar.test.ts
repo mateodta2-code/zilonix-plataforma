@@ -5,7 +5,7 @@ import { dbComoEmpresa } from "@/db/empresa-context";
 import { auditoria, cuentasMl, empresas, productosMl, publicaciones } from "@/db/schema";
 import { afirmarAislamiento, crearDosEmpresas } from "@/db/test-utils/aislamiento";
 import { cifrarToken } from "@/lib/cifrado";
-import { buscarCategoriasPorNombre, leerArbolCategorias, MENSAJE_PUBLICACION_COLGADA, marcarPublicacionesColgadas, publicarProductoEnCuentas } from "./publicar";
+import { buscarCategoriasPorNombre, calentarArbolCategorias, leerArbolCategorias, MENSAJE_PUBLICACION_COLGADA, marcarPublicacionesColgadas, publicarProductoEnCuentas } from "./publicar";
 
 // Tarea 2.11 ("Publicar producto y clip") — pruebas de integración
 // contra Postgres real (RLS incluido) con `fetch` mockeado, mismo
@@ -702,5 +702,32 @@ describe("marcarPublicacionesColgadas — filas «Publicando…» que nunca term
     expect(JSON.stringify(colgada.resultado)).toContain(MENSAJE_PUBLICACION_COLGADA);
     expect((await leer(a, nuevaA.id)).estado).toBe("publicando");
     expect((await leer(b, vB.id)).estado).toBe("publicando"); // otra empresa, intacta
+  });
+});
+
+describe("calentarArbolCategorias (#933)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("descarga el árbol una sola vez aunque se invoque dos veces y la búsqueda posterior no vuelve a descargar", async () => {
+    const siteId = "MCU";
+    const fetchMock = enrutarFetch([
+      [new RegExp(`/sites/${siteId}/categories/all$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Belleza", path_from_root: [{ id: `${siteId}1`, name: "Belleza" }], children_categories: [] }])],
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    calentarArbolCategorias(siteId, "token-real");
+    calentarArbolCategorias(siteId, "token-real");
+    const resultados = await buscarCategoriasPorNombre(siteId, "bell", "token-real");
+    await buscarCategoriasPorNombre(siteId, "belleza", "token-real");
+    expect(resultados.map((r) => r.categoryName)).toEqual(["Belleza"]);
+    expect(resultados[0]).not.toHaveProperty("nombreNormalizado");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("si la descarga falla, no lanza", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(500, {})));
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => calentarArbolCategorias("MPE", "token-real")).not.toThrow();
+    await new Promise((r) => setTimeout(r, 50));
+    aviso.mockRestore();
   });
 });
