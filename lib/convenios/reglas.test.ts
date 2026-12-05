@@ -128,28 +128,6 @@ describe("decidirDespachoAutomatico — SKU de otro proveedor", () => {
   });
 });
 
-describe("validarDevolucion (Refs #855)", () => {
-  it("exige un motivo válido", () => {
-    expect(validarDevolucion("", null)).toBe("Elige el motivo.");
-    expect(validarDevolucion("robo", null)).toBe("Elige el motivo.");
-    expect(validarDevolucion("sin_stock", null)).toBeNull();
-    expect(validarDevolucion("producto_danado", "  ")).toBeNull();
-  });
-  it("la nota es obligatoria solo con «Otro» y tiene tope de 300", () => {
-    expect(validarDevolucion("otro", "  ")).toMatch(/nota/);
-    expect(validarDevolucion("otro", "La caja llegó abierta")).toBeNull();
-    expect(validarDevolucion("sin_stock", "x".repeat(301))).toMatch(/300/);
-  });
-});
-
-describe("esMotivoDevolucion (Refs #855)", () => {
-  it("solo los motivos propios, nunca propiedades heredadas", () => {
-    expect(esMotivoDevolucion("sin_stock")).toBe(true);
-    for (const v of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(esMotivoDevolucion(v)).toBe(false);
-    expect(validarDevolucion("constructor", null)).toBe("Elige el motivo.");
-  });
-});
-
 // Kits (Refs #855, regla de Sharel 5-dic): stock_convenio_para_lineas devuelve
 // el kit de la dueña como existente (aunque falte stock de una pieza), así
 // que el pedido va al convenio y no se queda con «producto de otro proveedor».

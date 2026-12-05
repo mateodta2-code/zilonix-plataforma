@@ -195,7 +195,8 @@ async function crearDespachoConvenioTx(
   // no lo revierte. La reserva deja el saldo en negativo y la tarjeta avisa
   // «Sin stock, escalar a la tienda». Solo queda sin reserva si algún SKU no
   // existe en la dueña o si un kit no tiene componentes: la salida se
-  // descuenta al marcar despachado. Un kit se despieza en sus componentes. Cualquier error SQL se propaga: no se esconde.
+  // descuenta al marcar despachado. Un kit se despieza en sus componentes.
+  // Cualquier error SQL se propaga: no se esconde.
   await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
   await registrarAuditoria(tx, {
     empresaId,

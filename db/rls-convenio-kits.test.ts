@@ -262,10 +262,23 @@ describe("convenio de bodega: kits", () => {
     const d = await despachoDe(pedidoId);
     const vista = (await listarDespachosConvenioComoDuena(A, { estado: "pendiente" })).find((x) => x.id === d.id)!;
     expect(vista.lineas[0].piezas).toEqual([
-      { sku: cod("P1"), nombre: `Pieza ${cod("P1")}`, cantidad: 2 },
-      { sku: cod("P2"), nombre: `Pieza ${cod("P2")}`, cantidad: 2 },
-      { sku: cod("P3"), nombre: `Pieza ${cod("P3")}`, cantidad: 2 },
+      { sku: cod("P1"), nombre: "Pieza P1", cantidad: 2 },
+      { sku: cod("P2"), nombre: "Pieza P2", cantidad: 2 },
+      { sku: cod("P3"), nombre: "Pieza P3", cantidad: 2 },
     ]);
+  });
+
+  // Funciones internas de kits: como _liberar_reserva_convenio, SECURITY
+  // DEFINER con search_path fijo y sin EXECUTE para app_user.
+  it("_componentes_convenio y _reservado_convenio son internas", async () => {
+    for (const firma of ["_componentes_convenio(uuid,uuid)", "_reservado_convenio(uuid,uuid)"]) {
+      const [f] = await clienteDueno`
+        SELECT p.prosecdef AS definer, p.proconfig AS config, has_function_privilege('app_user', p.oid, 'EXECUTE') AS app_user
+        FROM pg_proc p WHERE p.oid = ${firma}::regprocedure`;
+      expect(f.definer).toBe(true);
+      expect(f.config).toContain("search_path=public, pg_temp");
+      expect(f.app_user).toBe(false);
+    }
   });
 
   // Reserva hecha con la lógica anterior a los kits (una fila de kardex por

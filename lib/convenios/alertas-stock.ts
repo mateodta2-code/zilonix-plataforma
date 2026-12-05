@@ -27,8 +27,8 @@ export const ETIQUETA_ALERTA_STOCK_CONVENIO: Record<AlertaStockConvenio, string>
 type DespachoParaAlerta = Pick<DespachoConvenio, "estado" | "stockReserva" | "lineas">;
 
 // Pura. `disponible` devuelve el disponible de HOY del SKU (en mayúscula) en
-// la bodega del convenio, o undefined si el SKU no existe (o es kit) en la
-// dueña — el mismo criterio de _reservar_stock_convenio para 'sin_sku'.
+// la bodega del convenio, o undefined si el SKU no existe en la dueña — el
+// mismo criterio de _reservar_stock_convenio para 'sin_sku'.
 // Una línea kit (con `piezas` o `kitSinComponentes`, vista de la dueña) se
 // revisa por sus componentes, sumando un componente repetido.
 export function alertaStockConvenio(d: DespachoParaAlerta, disponible: (sku: string) => number | undefined): AlertaStockConvenio | null {
