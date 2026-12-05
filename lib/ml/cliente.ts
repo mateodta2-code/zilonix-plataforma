@@ -1743,6 +1743,27 @@ export async function participarPromocionMl(
   return { ok, status, textoCrudo };
 }
 
+// «Aceptar» una propuesta de Mercado Libre con precio fijo (SMART,
+// «Precio inteligente»): POST al mismo endpoint, pero SIN precio ni fechas
+// — solo promotion_id, promotion_type y el offer_id de la candidata. Así lo
+// muestra la doc oficial («smart-campaigns», ejemplo «Automated co-funded»:
+// body {promotion_id:"P-MLB1812010", promotion_type:"SMART",
+// offer_id:"CANDIDATE-MLB…"}; respuesta {offer_id:"OFFER-…", price,
+// original_price}). Mandarlo con deal_price daba 400 «Offer id is
+// required» (48 intentos reales). Pedido por Mateo (5-dic-2026). PRIMERA
+// VEZ en vivo: confirmar en staging con una cuenta de prueba.
+export async function aceptarOfertaPromocionMl(
+  itemId: string,
+  token: string,
+  body: { promotion_id: string; promotion_type: string; offer_id: string }
+): Promise<RespuestaPromocionMl> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  exigirId(body.offer_id, PATRON_ID_OFERTA, "offer_id");
+  const url = `${BASE_URL}/seller-promotions/items/${encodeURIComponent(itemId)}?app_version=v2`;
+  const { ok, status, textoCrudo } = await escribir<unknown>(url, token, "POST", body);
+  return { ok, status, textoCrudo };
+}
+
 // "modificar" (ya participaba, solo cambia el precio) — PUT,
 // confirmado real en zilonix-os-web (probado 12/12 exitosas).
 export async function modificarPromocionMl(

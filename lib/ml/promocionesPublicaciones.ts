@@ -494,7 +494,7 @@ export async function participarEnPublicacionDirecto(
     return { ok: false, estado: "fallida", error: validacion.motivo, accionId: null };
   }
 
-  const resultado = await escribirPromocionMl(itemId, token, accionSolicitada, recalculado.promotionIdMl, recalculado.tipoPromocion, validacion.deal);
+  const resultado = await escribirPromocionMl(itemId, token, accionSolicitada, recalculado.promotionIdMl, recalculado.tipoPromocion, validacion.deal, undefined, recalculado.offerIdMl);
   // Promo-E: una acción individual es una tanda de 1.
   const nombrePromocion = await nombreSeguro(promoReal, token, new Map());
 
@@ -594,7 +594,10 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
   // Una publicación omitida también queda en la bitácora (estado «rechazada»,
   // nunca se llamó a Mercado Libre) para que N elegidas = N filas. Si no hay
   // cuenta válida de la empresa (FK) o falla el insert, solo queda en el resumen.
-  const registrarOmitida = async (cuentaMlId: string, f: { itemId: string; tituloProducto: string | null; tipoPromocion: string; motivo: string; promotionIdMl?: string | null; precioAntes?: number | null; sku?: string | null }) => {
+  const registrarOmitida = async (
+    cuentaMlId: string,
+    f: { itemId: string; tituloProducto: string | null; tipoPromocion: string; motivo: string; promotionIdMl?: string | null; precioAntes?: number | null; sku?: string | null; alerta?: "tolerancia" | null }
+  ) => {
     try {
       await dbComoEmpresa(empresaId, (tx) =>
         tx.insert(promocionesAcciones).values({
@@ -613,7 +616,7 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
           ejecutadoPor: usuarioId,
           ejecutadoTs: new Date(),
           modoSimulacion: false,
-          resultadoMl: resultadoMlOmitida(regla.tipo, "lote", f.motivo, extraLote({ sku: f.sku ?? null })),
+          resultadoMl: resultadoMlOmitida(regla.tipo, "lote", f.motivo, extraLote({ sku: f.sku ?? null, alerta: f.alerta ?? null })),
           error: f.motivo.slice(0, 500),
         })
       );
@@ -698,7 +701,17 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
       const omitirCandidato = async (c: CandidatoCalculado, motivo: string) => {
         resumen.omitidas += 1;
         resumen.filas.push({ itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, estado: "omitida", error: motivo });
-        await registrarOmitida(cuenta.id, { itemId: c.itemId, tituloProducto: c.tituloProducto, tipoPromocion: c.tipoPromocion, motivo, promotionIdMl: c.promotionIdMl, precioAntes: c.precioActual, sku: c.skuCodigo });
+        // La compartida que no cumplió la tolerancia queda marcada como alerta en Auditar.
+        await registrarOmitida(cuenta.id, {
+          itemId: c.itemId,
+          tituloProducto: c.tituloProducto,
+          tipoPromocion: c.tipoPromocion,
+          motivo,
+          promotionIdMl: c.promotionIdMl,
+          precioAntes: c.precioActual,
+          sku: c.skuCodigo,
+          alerta: c.noCumpleTolerancia ? "tolerancia" : null,
+        });
       };
       const motivoYaParticipa = (precio: number | null) =>
         precio != null ? `Ya participa en esta promoción a ${formatearMoneda(precio, cuenta.siteId)}; nada que modificar.` : "Ya participa en esta promoción; nada que modificar.";
@@ -753,7 +766,7 @@ export async function aplicarReglaALote(empresaId: string, usuarioId: string, se
           await omitirCandidato(c, validacion.motivo);
           return;
         }
-        const resultado = await escribirPromocionMl(c.itemId, token, accionSolicitada, c.promotionIdMl, c.tipoPromocion, validacion.deal);
+        const resultado = await escribirPromocionMl(c.itemId, token, accionSolicitada, c.promotionIdMl, c.tipoPromocion, validacion.deal, undefined, c.offerIdMl);
         // Sin reglas adicionales no se consulta ML por el nombre: solo el que ya vino en la promoción.
         const nombrePromocion = usaReglasAdicionales ? await nombreSeguro(promo, token, cacheNombres) : typeof promo.name === "string" ? promo.name : null;
         await dbComoEmpresa(empresaId, (tx) =>

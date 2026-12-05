@@ -4,7 +4,7 @@ import { normalizarSkuCodigo } from "@/lib/sku-normalizar";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { costosSku, promocionesReglas } from "@/db/schema";
 import { aplicaToleranciaCompartida, netoVendedorCompartida } from "@/lib/ml/promocionesReglasTexto";
-import { leerItemParaPromocionMl, leerPromocionesItemMl, listarItemsActivosMl, type PromocionCrudaMl } from "@/lib/ml/cliente";
+import { idOfertaPromocionMl, leerItemParaPromocionMl, leerPromocionesItemMl, listarItemsActivosMl, type PromocionCrudaMl } from "@/lib/ml/cliente";
 
 // Rama feat-promociones — motor de reglas puro, portado de
 // zilonix-os-web (lib/mercadolibre-promo.js, ver
@@ -40,7 +40,36 @@ import { leerItemParaPromocionMl, leerPromocionesItemMl, listarItemsActivosMl, t
 // 399 intentos reales fallidos respectivamente). Confirmar de nuevo en
 // vivo antes de production si pasa mucho tiempo — Mercado Libre puede
 // haber cambiado esto.
-export const TIPOS_SIN_ESCRITURA_API = ["LIGHTNING", "SMART", "UNHEALTHY_STOCK"];
+export const TIPOS_SIN_ESCRITURA_API = ["LIGHTNING", "UNHEALTHY_STOCK"];
+
+// SMART («Precio inteligente») salió de la lista de arriba el 5-dic-2026
+// (pedido de Mateo: «sí entran las SMART» si respetan la regla). No se
+// escribe con deal_price: se ACEPTA la propuesta de ML tal cual, con su
+// offer_id (lib/ml/cliente.ts, aceptarOfertaPromocionMl). El precio lo fija
+// Mercado Libre: el motor solo decide si ese precio respeta el piso (o la
+// tolerancia) y nunca propone otro. Sin offer_id en la respuesta, se omite.
+export const TIPOS_ACEPTAR_CON_OFERTA: readonly string[] = ["SMART"];
+
+export function esAceptarConOferta(tipoPromocion: string): boolean {
+  return TIPOS_ACEPTAR_CON_OFERTA.includes(tipoPromocion);
+}
+
+export const MOTIVO_SIN_OFERTA = "Mercado Libre no mandó el id de la oferta de esta propuesta — acéptala desde la Central de Promociones de Mercado Libre.";
+
+function formatoNumero(n: number): string {
+  // Sin símbolo (el motor no conoce el sitio), con punto de miles siempre:
+  // «es» a secas no agrupa 4 cifras («5000»).
+  return new Intl.NumberFormat("es", { useGrouping: "always" }).format(Math.round(n));
+}
+
+// Motivo cuando una compartida NO cumple la regla de tolerancia guardada
+// (Mateo, 5-dic-2026: «si detecta que alguna no cumplió la regla de
+// tolerancia, debe avisar a la tienda» — la alerta sale en Auditar).
+export function motivoNoCumpleTolerancia(piso: number, precio: number, aporteMeli: number | null | undefined, tolerancia: number): string {
+  const neto = netoVendedorCompartida(precio, aporteMeli);
+  const desglose = aporteMeli != null && aporteMeli > 0 ? ` (precio ${formatoNumero(precio)} + aporte de Mercado Libre ${formatoNumero(aporteMeli)})` : "";
+  return `No cumple tu regla de tolerancia: recibirías ${formatoNumero(neto)}${desglose}, ${formatoNumero(piso - neto)} menos que el piso (${formatoNumero(piso)}); tu tolerancia es ${formatoNumero(tolerancia)}.`;
+}
 
 // Rama fix-promociones-aprobadas-participando, punto 3 — "primero
 // investiga en la doc oficial de ML qué tipos permiten salir por API"
@@ -264,6 +293,10 @@ export type CandidatoCalculado = {
   // Aporte de Mercado Libre en pesos (solo compartidas con los dos % de ML);
   // null = no se sabe y se cuenta 0.
   aporteMeli?: number | null;
+  // Id de la oferta del ítem en la promoción (offer_id o ref_id), o null.
+  offerIdMl?: string | null;
+  // true = compartida que no cumplió la regla de tolerancia guardada (alerta en Auditar).
+  noCumpleTolerancia?: boolean;
   gananciaEstimada: number | null;
   cumpleReglas: boolean;
   // Una de "participar" | "modificar" | null (nada que hacer, o
@@ -409,6 +442,59 @@ function calcularSinPiso(base: CandidatoCalculado, promo: PromocionCrudaMl, esta
   return { ...base, cumpleReglas: true, accionSugerida: "participar", precioSugerido: precioActual, gananciaEstimada: gananciaEn(precioActual) };
 }
 
+// SMART con piso: el precio es el que Mercado Libre propone (price o, si no
+// vino, suggested_discounted_price) y no se negocia. Entra si ese precio
+// cubre el piso, o si lo que recibe el vendedor (precio + aporte de ML) queda
+// dentro de la tolerancia guardada — misma regla acotada que el resto
+// (aplicaToleranciaCompartida, con el precio de ML como «máximo»). El tope
+// de % de la cuenta se mide sobre la parte del vendedor. Una ya activa no se
+// puede «modificar» (no hay precio que mandar): nada que hacer.
+function calcularPrecioFijoMl(
+  base: CandidatoCalculado,
+  estadoMl: string,
+  reglas: ReglasCuentaPromocion,
+  precioMinimo: number,
+  costo: number | null,
+  conCompartidas: boolean,
+  tolerancia: number | null
+): CandidatoCalculado {
+  const precio = base.precioActual;
+  const gananciaEn = (p: number | null) => (costo != null && p != null ? netoVendedorCompartida(p, base.aporteMeli) - costo : null);
+  if (estadoMl === "started" || estadoMl === "pending") {
+    return { ...base, cumpleReglas: true, precioSugerido: precio, gananciaEstimada: gananciaEn(precio) };
+  }
+  if (estadoMl !== "candidate") {
+    return { ...base, motivoRevisarManual: `Estado de Mercado Libre no reconocido ("${estadoMl}") — se revisa a mano.` };
+  }
+  if (base.esCompartida && !conCompartidas) {
+    return { ...base, motivoRevisarManual: "Promoción compartida con Mercado Libre (+Meli) — esta cuenta no tiene habilitado participar en estas. Se revisa a mano." };
+  }
+  if (precio == null) {
+    return { ...base, motivoRevisarManual: "Mercado Libre no mandó el precio de esta propuesta — se revisa a mano." };
+  }
+  const conPrecio = { ...base, precioSugerido: precio, gananciaEstimada: gananciaEn(precio) };
+  if (precio < precioMinimo) {
+    const entra = conCompartidas && aplicaToleranciaCompartida({ esCompartida: base.esCompartida, precioMinimo, maxDiscountedPrice: precio, aporteMeli: base.aporteMeli }, tolerancia);
+    if (!entra) {
+      if (base.esCompartida && tolerancia != null && tolerancia > 0) {
+        return { ...conPrecio, noCumpleTolerancia: true, motivoRevisarManual: motivoNoCumpleTolerancia(precioMinimo, precio, base.aporteMeli, tolerancia) };
+      }
+      return { ...conPrecio, motivoRevisarManual: `El precio que propone Mercado Libre (${formatoNumero(precio)}) queda por debajo del piso (${formatoNumero(precioMinimo)}) — no se acepta.` };
+    }
+  }
+  const original = base.precioOriginal;
+  if (original != null && original > 0) {
+    const descuentoPct = ((original - netoVendedorCompartida(precio, base.aporteMeli)) / original) * 100;
+    if (descuentoPct > reglas.descuentoMaximoPct) {
+      return {
+        ...conPrecio,
+        motivoRevisarManual: `Aceptar esta propuesta implica ${Math.round(descuentoPct * 10) / 10}% de descuento a tu cargo, por encima del tope configurado para esta cuenta (${reglas.descuentoMaximoPct}%) — se revisa a mano.`,
+      };
+    }
+  }
+  return { ...conPrecio, cumpleReglas: true, accionSugerida: "participar" };
+}
+
 // El corazón de las reglas — calculado en código, NUNCA le toca a la
 // IA (lib/ia/) decidir un número: esa es la causa real del bug de
 // Zilonix OS donde una IA proponía descuentos por encima del tope
@@ -461,6 +547,7 @@ export function calcularCandidatosItem(
       precioSugerido: null,
       maxDiscountedPrice,
       aporteMeli: esCompartida ? aporteMeliDePromocion(promo, original) : null,
+      offerIdMl: idOfertaPromocionMl(promo),
       gananciaEstimada: null,
       cumpleReglas: false,
       accionSugerida: null,
@@ -494,6 +581,11 @@ export function calcularCandidatosItem(
       return { ...base, motivoRevisarManual: `${MOTIVO_SOLO_EN_ML} (tipo "${tipoPromocion}")` };
     }
 
+    // SMART: sin offer_id no hay forma de aceptarla por API.
+    if (esAceptarConOferta(tipoPromocion) && estadoMl === "candidate" && !base.offerIdMl) {
+      return { ...base, motivoRevisarManual: MOTIVO_SIN_OFERTA };
+    }
+
     if (!aplicarPiso) return calcularSinPiso(base, promo, estadoMl, esCompartida, reglas, costo);
 
     // 3) Precio mínimo — freno real de Mateo: sin un piso real de
@@ -505,6 +597,7 @@ export function calcularCandidatosItem(
     }
 
     const conCompartidas = participaEnCompartidas(reglas, toleranciaCompartidaBajoPiso);
+    if (esAceptarConOferta(tipoPromocion)) return calcularPrecioFijoMl(base, estadoMl, reglas, precioMinimo, costo, conCompartidas, toleranciaCompartidaBajoPiso);
     const entraBajoPiso = conCompartidas && aplicaToleranciaCompartida({ esCompartida, precioMinimo, maxDiscountedPrice, aporteMeli: base.aporteMeli }, toleranciaCompartidaBajoPiso);
     // Precio con el que se entra: el piso, salvo la excepción de arriba.
     const precioDeEntrada = entraBajoPiso && maxDiscountedPrice != null ? maxDiscountedPrice : precioMinimo;
@@ -540,6 +633,15 @@ export function calcularCandidatosItem(
         return { ...base, motivoRevisarManual: "Promoción compartida con Mercado Libre (+Meli) — esta cuenta no tiene habilitado participar en estas. Se revisa a mano." };
       }
       if (maxDiscountedPrice != null && precioMinimo > maxDiscountedPrice && !entraBajoPiso) {
+        if (esCompartida && toleranciaCompartidaBajoPiso != null && toleranciaCompartidaBajoPiso > 0) {
+          return {
+            ...base,
+            precioSugerido: maxDiscountedPrice,
+            gananciaEstimada,
+            noCumpleTolerancia: true,
+            motivoRevisarManual: motivoNoCumpleTolerancia(precioMinimo, maxDiscountedPrice, base.aporteMeli, toleranciaCompartidaBajoPiso),
+          };
+        }
         return {
           ...base,
           precioSugerido: precioMinimo,

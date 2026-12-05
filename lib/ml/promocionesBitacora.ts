@@ -29,7 +29,13 @@ export type ExtraBitacora = {
   sku?: string | null;
   nombrePromocion?: string | null;
   motivo?: string | null;
+  // Alerta para Auditar (5-dic-2026, pedido de Mateo): «tolerancia» = una
+  // compartida que no cumplió la regla de tolerancia guardada de la tienda.
+  alerta?: AlertaBitacora | null;
 };
+
+export type AlertaBitacora = "tolerancia";
+const ALERTAS_VALIDAS: readonly string[] = ["tolerancia"];
 
 export function nuevoLoteBitacora(): string {
   return crypto.randomUUID();
@@ -55,6 +61,7 @@ export type DetalleResultadoBitacora = {
   sku: string | null;
   nombrePromocion: string | null;
   motivo: string | null;
+  alerta: AlertaBitacora | null;
 };
 
 // Lo único que sale hacia el navegador de resultadoMl: campos
@@ -62,7 +69,7 @@ export type DetalleResultadoBitacora = {
 // devuelve el JSON crudo (por si alguna vez trae algo más que no debe
 // verse, como un token).
 export function resumirResultadoMl(resultadoMl: unknown): DetalleResultadoBitacora {
-  const vacio: DetalleResultadoBitacora = { regla: null, origen: null, ok: null, status: null, respuesta: null, lote: null, maximoPct: null, limite: null, sku: null, nombrePromocion: null, motivo: null };
+  const vacio: DetalleResultadoBitacora = { regla: null, origen: null, ok: null, status: null, respuesta: null, lote: null, maximoPct: null, limite: null, sku: null, nombrePromocion: null, motivo: null, alerta: null };
   if (!resultadoMl || typeof resultadoMl !== "object" || Array.isArray(resultadoMl)) return vacio;
   const r = resultadoMl as Record<string, unknown>;
   return {
@@ -77,5 +84,6 @@ export function resumirResultadoMl(resultadoMl: unknown): DetalleResultadoBitaco
     sku: typeof r.sku === "string" ? r.sku.slice(0, 80) : null,
     nombrePromocion: typeof r.nombrePromocion === "string" ? r.nombrePromocion.slice(0, 120) : null,
     motivo: typeof r.motivo === "string" ? r.motivo.slice(0, MAX_RESPUESTA_ML) : null,
+    alerta: typeof r.alerta === "string" && ALERTAS_VALIDAS.includes(r.alerta) ? (r.alerta as AlertaBitacora) : null,
   };
 }

@@ -608,10 +608,11 @@ describe("tolerancia en compartidas bajo el piso (Promo-Tolerancia) — única e
     expect(validarCalculado(c, 87000, reglas, "participar", 83932, true, 5000)).toEqual({ ok: true, deal: 83932 });
   });
 
-  it("(b) tolerancia 3.000: no participa, mismo motivo de hoy", () => {
+  it("(b) tolerancia 3.000: no participa y el motivo dice que no cumple la tolerancia (alerta)", () => {
     const c = calcular(3000);
     expect(c.cumpleReglas).toBe(false);
-    expect(c.motivoRevisarManual).toContain("está por encima del máximo que permite esta promoción puntual");
+    expect(c.motivoRevisarManual).toContain("No cumple tu regla de tolerancia");
+    expect(c.noCumpleTolerancia).toBe(true);
     expect(validarCalculado(c, 87000, reglas, "participar", undefined, true, 3000).ok).toBe(false);
   });
 
@@ -714,5 +715,61 @@ describe("compartidas: neto del vendedor (caso FULMar5893)", () => {
 
   it("sin tolerancia guardada y sin el interruptor viejo: la compartida no entra", () => {
     expect(calcular(null, propuesta1).cumpleReglas).toBe(false);
+  });
+});
+
+// 5-dic-2026 — SMART («Precio inteligente») entra si respeta el piso o la
+// tolerancia: se acepta la propuesta de ML tal cual, nunca otro precio.
+describe("SMART: aceptar la propuesta de Mercado Libre", () => {
+  const ORIGINAL = 109900;
+  const pct = (pesos: number) => (pesos / ORIGINAL) * 100;
+  const reglas: ReglasCuentaPromocion = { descuentoMaximoPct: 20, participarCompartidas: false, igualarAlPiso: true };
+  const calcular = (tolerancia: number | null, promo: Record<string, unknown> = {}) =>
+    calcularCandidatosItem(
+      {
+        itemId: "MCO1", cuentaMlId: "c1", nickname: "", tituloProducto: "P", thumbnail: null, skuCodigo: "FULMar5893", tieneVariantes: false, skuVariantesDistintas: false,
+        promociones: [{ type: "SMART", status: "candidate", id: "P-MCO1", offer_id: "CANDIDATE-MCO1-1", price: 87203, original_price: ORIGINAL, meli_percentage: pct(2616), seller_percentage: pct(20081), ...promo }],
+      },
+      reglas,
+      89900,
+      50000,
+      true,
+      tolerancia
+    )[0];
+
+  it("dentro de la tolerancia: participar al precio de ML, y validarCalculado lo deja pasar", () => {
+    const c = calcular(5000);
+    expect(c).toMatchObject({ soloEnMl: false, cumpleReglas: true, accionSugerida: "participar", precioSugerido: 87203, offerIdMl: "CANDIDATE-MCO1-1" });
+    expect(validarCalculado(c, 89900, reglas, "participar", undefined, true, 5000)).toEqual({ ok: true, deal: 87203 });
+  });
+
+  it("validarCalculado nunca acepta otro precio, «modificar» ni sin offer_id", () => {
+    const c = calcular(5000);
+    expect(validarCalculado(c, 89900, reglas, "participar", 90000, true, 5000).ok).toBe(false);
+    expect(validarCalculado({ ...c, precioSugerido: 90000 }, 89900, reglas, "participar", undefined, true, 5000).ok).toBe(false);
+    expect(validarCalculado({ ...c, offerIdMl: null }, 89900, reglas, "participar", undefined, true, 5000).ok).toBe(false);
+    expect(validarCalculado({ ...c, estadoMl: "started", accionSugerida: "modificar" }, 89900, reglas, "modificar", undefined, true, 5000).ok).toBe(false);
+  });
+
+  it("fuera de la tolerancia: no entra y queda marcada para la alerta", () => {
+    const c = calcular(50);
+    expect(c.cumpleReglas).toBe(false);
+    expect(c.noCumpleTolerancia).toBe(true);
+    expect(c.motivoRevisarManual).toContain("No cumple tu regla de tolerancia");
+  });
+
+  it("sin tolerancia ni interruptor: la compartida no entra; con precio ≥ piso y el interruptor, sí", () => {
+    expect(calcular(null).cumpleReglas).toBe(false);
+    const c = calcularCandidatosItem(
+      { itemId: "MCO1", cuentaMlId: "c1", nickname: "", tituloProducto: "P", thumbnail: null, skuCodigo: "S", tieneVariantes: false, skuVariantesDistintas: false, promociones: [{ type: "SMART", status: "candidate", id: "P", offer_id: "CANDIDATE-1", price: 95000, original_price: ORIGINAL, meli_percentage: 2, seller_percentage: 5.6 }] },
+      { ...reglas, participarCompartidas: true },
+      89900,
+      50000
+    )[0];
+    expect(c).toMatchObject({ cumpleReglas: true, accionSugerida: "participar", precioSugerido: 95000 });
+  });
+
+  it("sin offer_id: se omite con motivo claro", () => {
+    expect(calcular(5000, { offer_id: undefined }).motivoRevisarManual).toContain("no mandó el id de la oferta");
   });
 });

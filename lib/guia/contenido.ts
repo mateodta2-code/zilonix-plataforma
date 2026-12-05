@@ -294,7 +294,8 @@ export const GUIA: GrupoGuia[] = [
         ],
         consejos: [
           "Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen.",
-          "Promociones compartidas con Mercado Libre: si guardas una regla de tolerancia (por ejemplo, «hasta $5.000 por debajo del piso»), se entra en las compartidas cuando lo que recibes —el precio más lo que aporta Mercado Libre— queda dentro de esa tolerancia o por encima del piso. Las de tipo «Precio inteligente» solo se aceptan desde la Central de Promociones de Mercado Libre.",
+          "Promociones compartidas con Mercado Libre: si guardas una regla de tolerancia (por ejemplo, «hasta $5.000 por debajo del piso»), se entra en las compartidas cuando lo que recibes —el precio más lo que aporta Mercado Libre— queda dentro de esa tolerancia o por encima del piso. Esto vale para cualquier tipo, también «Precio inteligente»: ahí el precio lo pone Mercado Libre y solo se acepta su propuesta tal cual si cumple tu regla.",
+          "Si una promoción compartida no cumple tu regla de tolerancia, queda omitida y te avisa en Auditar con la alerta «No cumplió la tolerancia», cuánto recibirías y cuánto te falta para el piso. Filtra por Resultado → «No cumplió la tolerancia» para verlas todas.",
           "Si al dejar de participar ves «Mercado Libre volvió a inscribir el producto», tu cuenta tiene activada la participación automática en las campañas con aporte de Mercado Libre (como «Precio inteligente»): Mercado Libre acepta la salida pero mete el producto otra vez. Para que quede firme: en Mercado Libre abre Promociones, toca el engranaje ⚙️ (a la derecha de «Promociones según tu rentabilidad»), apaga la participación automática y vuelve a pulsar «Dejar de participar» en Zilonix.",
         ],
       },

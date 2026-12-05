@@ -4,7 +4,7 @@ import { dbComoEmpresa } from "@/db/empresa-context";
 import { promocionesAcciones, promocionesCandidatos } from "@/db/schema";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
 import type { PromocionCrudaMl } from "@/lib/ml/cliente";
-import { LimiteMercadoLibreError, modificarPromocionMl, motivoErrorEscrituraMl, participarPromocionMl } from "@/lib/ml/cliente";
+import { aceptarOfertaPromocionMl, LimiteMercadoLibreError, modificarPromocionMl, motivoErrorEscrituraMl, participarPromocionMl } from "@/lib/ml/cliente";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import { leerReglasAdicionalesCuentas, toleranciaDeReglas } from "@/lib/ml/promocionesReglasAdicionales";
 import { aplicaToleranciaCompartida } from "@/lib/ml/promocionesReglasTexto";
@@ -12,7 +12,9 @@ import { msDeReintento429 } from "@/lib/ml/reintento-429";
 import {
   calcularCandidatosItem,
   descuentoFueraDeRangoPriceDiscount,
+  esAceptarConOferta,
   fechasParaParticipar,
+  MOTIVO_SIN_OFERTA,
   leerPisoYCostoFresco,
   leerReglasFrescasCuenta,
   participaEnCompartidas,
@@ -110,18 +112,34 @@ export function validarCalculado(
   // compartida (meli_percentage > 0), hay regla de tolerancia guardada, la
   // diferencia piso - máximo es <= monto y el precio es EXACTAMENTE
   // max_discounted_price. Cualquier otro precio bajo el piso se rechaza.
+  // SMART: el «techo» es el precio que propone ML (no hay otro que mandar).
+  const precioFijo = esAceptarConOferta(recalculado.tipoPromocion);
+  const techoExcepcion = precioFijo ? recalculado.precioActual : recalculado.maxDiscountedPrice;
   const esExcepcionBajoPiso = (precio: number): boolean =>
     aplicarPiso &&
     participaEnCompartidas(reglas, toleranciaCompartidaBajoPiso) &&
-    recalculado.maxDiscountedPrice != null &&
-    precio === recalculado.maxDiscountedPrice &&
-    aplicaToleranciaCompartida({ esCompartida: recalculado.esCompartida, precioMinimo: piso, maxDiscountedPrice: recalculado.maxDiscountedPrice, aporteMeli: recalculado.aporteMeli }, toleranciaCompartidaBajoPiso);
+    techoExcepcion != null &&
+    precio === techoExcepcion &&
+    aplicaToleranciaCompartida({ esCompartida: recalculado.esCompartida, precioMinimo: piso, maxDiscountedPrice: techoExcepcion, aporteMeli: recalculado.aporteMeli }, toleranciaCompartidaBajoPiso);
 
   if (recalculado.tieneVariantes) {
     return { ok: false, motivo: "Este producto tiene variantes — se revisa a mano, nunca por esta vía." };
   }
   if (recalculado.soloEnMl) {
     return { ok: false, motivo: `El tipo "${recalculado.tipoPromocion}" no se puede escribir por la API de Mercado Libre.` };
+  }
+  // SMART: solo se acepta la propuesta tal cual — nunca «modificar», nunca
+  // otro precio que el de Mercado Libre, y siempre con su offer_id.
+  if (precioFijo) {
+    if (accionSolicitada !== "participar" || recalculado.estadoMl !== "candidate") {
+      return { ok: false, motivo: "«Precio inteligente» no se puede modificar: el precio lo fija Mercado Libre." };
+    }
+    if (!recalculado.offerIdMl) return { ok: false, motivo: MOTIVO_SIN_OFERTA };
+    const precioMl = recalculado.precioActual;
+    const pedido = precioElegido ?? recalculado.precioSugerido;
+    if (precioMl == null || pedido !== precioMl) {
+      return { ok: false, motivo: "En «Precio inteligente» el precio lo fija Mercado Libre: solo se puede aceptar su propuesta tal cual." };
+    }
   }
 
   if (precioElegido !== undefined) {
@@ -346,12 +364,20 @@ export async function escribirPromocionMl(
   promotionIdMl: string | null,
   tipoPromocion: string,
   deal: number,
-  fechas?: { fechaInicio: string; fechaFin: string }
+  fechas?: { fechaInicio: string; fechaFin: string },
+  // Solo SMART (esAceptarConOferta): la propuesta se acepta con su offer_id,
+  // sin precio ni fechas.
+  offerIdMl?: string | null
 ): Promise<ResultadoEjecucion> {
+  if (esAceptarConOferta(tipoPromocion) && (accion !== "participar" || !offerIdMl)) {
+    return { estado: "fallida", error: accion !== "participar" ? "«Precio inteligente» no se puede modificar por API." : MOTIVO_SIN_OFERTA, resultadoMl: null };
+  }
   for (let intento = 0; ; intento++) {
     let respuestaMl: { ok: boolean; status: number; textoCrudo: string };
     try {
-      if (accion === "participar") {
+      if (esAceptarConOferta(tipoPromocion) && offerIdMl) {
+        respuestaMl = await aceptarOfertaPromocionMl(itemId, token, { promotion_id: promotionIdMl ?? "", promotion_type: tipoPromocion, offer_id: offerIdMl });
+      } else if (accion === "participar") {
         // El snapshot nunca guardó las fechas reales de la promoción de
         // Mercado Libre (solo lo que hace falta para decidir el precio)
         // — fechasParaParticipar cae al respaldo real (hoy → fin de mes,

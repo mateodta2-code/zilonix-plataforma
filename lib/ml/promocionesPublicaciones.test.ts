@@ -40,7 +40,9 @@ const {
   participarPromocionMlMock,
   modificarPromocionMlMock,
   leerNombrePromocionMlMock,
+  aceptarOfertaPromocionMlMock,
 } = vi.hoisted(() => ({
+  aceptarOfertaPromocionMlMock: vi.fn(async () => ({ ok: true, status: 200, textoCrudo: "{}" })),
   leerNombrePromocionMlMock: vi.fn(async (_id: string, _tipo: string, _token: string): Promise<string | null> => null),
   leerItemParaPromocionMlMock: vi.fn(),
   leerPromocionesItemMlMock: vi.fn(),
@@ -58,6 +60,7 @@ vi.mock("@/lib/ml/cliente", async (importOriginal) => {
     participarPromocionMl: participarPromocionMlMock,
     modificarPromocionMl: modificarPromocionMlMock,
     leerNombrePromocionMl: leerNombrePromocionMlMock,
+    aceptarOfertaPromocionMl: aceptarOfertaPromocionMlMock,
   };
 });
 
@@ -639,7 +642,9 @@ describe("aplicarReglaALote — caso FULMar5893: contadores y compartidas con ap
     const r = await aplicar();
     cuadra(r);
     expect(r).toMatchObject({ revisadas: 1, participadas: 0, omitidas: 1 });
-    expect(r.filas[0].error).toContain("por encima del máximo");
+    expect(r.filas[0].error).toBe("No cumple tu regla de tolerancia: recibirías 81.000 (precio 80.000 + aporte de Mercado Libre 1.000), 8.900 menos que el piso (89.900); tu tolerancia es 5.000.");
+    // Alerta para Auditar.
+    expect(insertsRegistrados[0].resultadoMl).toMatchObject({ alerta: "tolerancia" });
     expect(participarPromocionMlMock).not.toHaveBeenCalled();
   });
 
@@ -668,12 +673,46 @@ describe("aplicarReglaALote — caso FULMar5893: contadores y compartidas con ap
     expect(r.avisos[0]).toContain("Guardada pero NO activa");
   });
 
-  it("tipo SMART: omitida con «Solo se puede aceptar desde la Central de Promociones»", async () => {
-    preparar({ promos: [{ ...PROMOS[2], type: "SMART" }] });
+  // SMART (5-dic-2026, Mateo: «sí entran las SMART»): se acepta la propuesta
+  // tal cual con su offer_id, sin precio ni fechas.
+  const SMART = { type: "SMART", status: "candidate", id: "P-MCO1", offer_id: "CANDIDATE-MCO1-1", price: 87203, original_price: ORIGINAL, meli_percentage: pct(2616), seller_percentage: pct(20081) };
+
+  it("SMART dentro de la tolerancia: se acepta con su offer_id (sin deal_price ni fechas)", async () => {
+    preparar({ promos: [SMART] });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r).toMatchObject({ revisadas: 1, participadas: 1, omitidas: 0 });
+    expect(participarPromocionMlMock).not.toHaveBeenCalled();
+    expect(aceptarOfertaPromocionMlMock).toHaveBeenCalledTimes(1);
+    expect(aceptarOfertaPromocionMlMock).toHaveBeenCalledWith("MCO1", "token-falso", { promotion_id: "P-MCO1", promotion_type: "SMART", offer_id: "CANDIDATE-MCO1-1" });
+  });
+
+  it("SMART sin offer_id: omitida con motivo (acéptala desde la Central)", async () => {
+    preparar({ promos: [{ ...SMART, offer_id: undefined }] });
     const r = await aplicar();
     cuadra(r);
     expect(r.omitidas).toBe(1);
-    expect(r.filas[0].error).toContain("Solo se puede aceptar desde la Central de Promociones");
+    expect(r.filas[0].error).toContain("acéptala desde la Central de Promociones");
+    expect(aceptarOfertaPromocionMlMock).not.toHaveBeenCalled();
+  });
+
+  it("SMART fuera de la tolerancia: omitida con alerta para Auditar", async () => {
+    preparar({ promos: [{ ...SMART, price: 80000, meli_percentage: pct(1000), seller_percentage: pct(28900) }] });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r.omitidas).toBe(1);
+    expect(r.filas[0].error).toContain("No cumple tu regla de tolerancia");
+    expect(insertsRegistrados[0].resultadoMl).toMatchObject({ alerta: "tolerancia" });
+    expect(participarPromocionMlMock).not.toHaveBeenCalled();
+  });
+
+  it("SMART ya activa: nada que modificar (no se puede cambiar su precio)", async () => {
+    preparar({ promos: [{ ...SMART, status: "started" }] });
+    const r = await aplicar();
+    cuadra(r);
+    expect(r.omitidas).toBe(1);
+    expect(r.filas[0].error).toContain("nada que modificar");
+    expect(participarPromocionMlMock).not.toHaveBeenCalled();
   });
 
   it("reglas «todas» y «maximo» siguen sin piso y sus contadores cuadran", async () => {
