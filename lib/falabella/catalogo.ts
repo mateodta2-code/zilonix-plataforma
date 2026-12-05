@@ -24,7 +24,15 @@ export type AtributoCategoria = {
   esVariacion: boolean;
   // AttributeType "system": va fuera de ProductData, a nivel del producto.
   esSistema: boolean;
+  // IsGlobalAttribute: los de variación NO globales van a nivel <Product>.
+  esGlobal: boolean;
 };
+
+// Nombres que se mandan a nivel <Product> (fuera de ProductData): los «system»
+// y los de variación no globales (p. ej. ColorBasicoVariant).
+export function nivelProductoDe(atributos: AtributoCategoria[]): string[] {
+  return atributos.filter((a) => a.esSistema || (a.esVariacion && !a.esGlobal)).map((a) => a.nombre).filter((n) => n !== "Variation");
+}
 
 function comoLista<T>(valor: T | T[] | undefined | null): T[] {
   if (valor === undefined || valor === null) return [];
@@ -67,6 +75,7 @@ type NodoAtributo = {
   InputType?: string;
   GroupName?: string;
   AttributeType?: string;
+  IsGlobalAttribute?: string | number | boolean;
   attributeType?: string;
   Options?: { Option?: { Name?: string } | { Name?: string }[] } | "";
 };
@@ -80,6 +89,7 @@ export function leerAtributos(body: unknown): AtributoCategoria[] {
     tipo: String(a.InputType ?? "texto"),
     opciones: a.Options && typeof a.Options === "object" ? comoLista(a.Options.Option).map((o) => String(o?.Name ?? "")).filter(Boolean) : [],
     esVariacion: String(a.GroupName ?? "").toLowerCase() === "variation",
+    esGlobal: [a.IsGlobalAttribute].some((v) => v === 1 || v === "1" || v === true || v === "true"),
     esSistema: String(a.AttributeType ?? a.attributeType ?? "").toLowerCase() === "system",
   })).filter((a) => a.nombre);
 }
