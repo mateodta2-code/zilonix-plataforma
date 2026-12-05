@@ -50,9 +50,9 @@ describe("plazoFalabella", () => {
 describe("decisión con una orden de Falabella", () => {
   const ahora = new Date("2026-12-05T15:00:00Z");
   const convenio: ConvenioParaDecision = { id: "c1", estado: "activo", modo: "bodega", creadoTs: new Date("2026-11-01"), decididoTs: new Date("2026-11-02"), terceroId: null, stock: new Map() };
-  const decidir = (estado: string, horas = 1) =>
+  const decidir = (estado: string, horas = 1, items: unknown = [{ Sku: "REF-1", ShippingType: "Dropshipping" }]) =>
     decidirDespachoAutomatico({
-      pedido: pedidoFalabellaParaRegla(estado, new Date(ahora.getTime() - horas * 3600_000)),
+      pedido: pedidoFalabellaParaRegla(estado, new Date(ahora.getTime() - horas * 3600_000), items),
       lineas: [{ sku: "REF-1", cantidad: 1 }],
       convenios: [convenio],
       terceroPorSku: new Map(),
@@ -67,5 +67,11 @@ describe("decisión con una orden de Falabella", () => {
     expect(decidir("canceled")).toEqual({ despachar: false, motivo: "no_pagado" });
     expect(decidir("shipped")).toEqual({ despachar: false, motivo: "ya_despachado" });
     expect(decidir("pending", 100)).toEqual({ despachar: false, motivo: "venta_vieja" });
+  });
+  it("Fulfillment by Falabella (Own Warehouse) no entra; Dropshipping, Cross docking y desconocido sí", () => {
+    expect(decidir("pending", 1, [{ ShippingType: "Own Warehouse" }])).toEqual({ despachar: false, motivo: "full" });
+    expect(decidir("pending", 1, [{ ShippingType: "Dropshipping" }])).toEqual({ despachar: true, convenioId: "c1" });
+    expect(decidir("pending", 1, [{ ShippingType: "Cross docking" }])).toEqual({ despachar: true, convenioId: "c1" });
+    expect(decidir("pending", 1, [{}])).toEqual({ despachar: true, convenioId: "c1" });
   });
 });

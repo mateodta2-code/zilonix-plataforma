@@ -61,7 +61,7 @@ async function evaluarFalabella(tx: Tx, empresaId: string, pedidoIds: string[], 
     conDespacho: conDespacho.has(f.id),
     skuMaestra,
     decision: decidirDespachoAutomatico({
-      pedido: pedidoFalabellaParaRegla(f.estado, f.fecha),
+      pedido: pedidoFalabellaParaRegla(f.estado, f.fecha, f.items),
       lineas: lineasPor.get(f.id) ?? [],
       convenios,
       terceroPorSku,

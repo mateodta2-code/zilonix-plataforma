@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { dbComoEmpresa } from "./empresa-context";
-import { costosSku, cuentasFalabella, despachosConvenio, pedidosFalabella, skus, stockBodega } from "./schema";
+import { costosSku, cuentasFalabella, despachosConvenio, membresias, pedidosFalabella, roles, skus, stockBodega } from "./schema";
 import { crearDosEmpresas } from "./test-utils/aislamiento";
 import { crearBodega } from "../lib/inventario/bodegas";
 import { aplicarMovimientos } from "../lib/inventario/movimientos";
@@ -18,10 +18,10 @@ describe("convenio de bodega con Falabella", () => {
   let A: string, B: string, C: string, usuarioA: string, bodegaA: string, cuentaB: string;
   const sufijo = Math.random().toString(36).slice(2, 8);
 
-  async function ordenDeB(opciones: { skus?: string[]; estado?: string; fecha?: Date } = {}) {
+  async function ordenDeB(opciones: { skus?: string[]; estado?: string; fecha?: Date; envio?: string } = {}) {
     const orderId = `OID-${randomUUID().slice(0, 8)}`;
     const numero = `ON-${randomUUID().slice(0, 8)}`;
-    const items = (opciones.skus ?? ["REF-1"]).map((sku, i) => ({ OrderItemId: `${orderId}-${i}`, Sku: sku, Name: `Producto ${sku}`, ItemPrice: "50000.00", PaidPrice: "50000.00", Status: opciones.estado ?? "pending", Currency: "COP" }));
+    const items = (opciones.skus ?? ["REF-1"]).map((sku, i) => ({ OrderItemId: `${orderId}-${i}`, Sku: sku, Name: `Producto ${sku}`, ItemPrice: "50000.00", PaidPrice: "50000.00", Status: opciones.estado ?? "pending", Currency: "COP", ShippingType: opciones.envio ?? "Dropshipping" }));
     const [fila] = await dbComoEmpresa(B, (tx) =>
       tx
         .insert(pedidosFalabella)
@@ -43,6 +43,12 @@ describe("convenio de bodega con Falabella", () => {
     B = uno.empresaBId;
     C = dos.empresaAId;
     usuarioA = uno.usuarioAId;
+    // listarDespachosConvenioComoDuenaConContexto exige ventas.consultar: A entra como Dueño de su empresa.
+    const rolId = randomUUID();
+    await dbComoEmpresa(A, async (tx) => {
+      await tx.insert(roles).values({ id: rolId, nombre: "Dueño", empresaId: A });
+      await tx.insert(membresias).values({ id: randomUUID(), usuarioId: usuarioA, empresaId: A, rolId });
+    });
     bodegaA = (await crearBodega(A, usuarioA, { nombre: `Infinity F ${sufijo}`, tipo: "propia" })).id;
     const [sku] = await dbComoEmpresa(A, (tx) => tx.insert(skus).values({ empresaId: A, codigo: "REF-1", nombre: "Producto 1" }).returning({ id: skus.id }));
     await aplicarMovimientos(A, {
@@ -106,6 +112,17 @@ describe("convenio de bodega con Falabella", () => {
     const lista = await listarOrdenesFalabellaParaConvenio(B);
     expect(lista.find((x) => x.pedidoId === vieja.id)?.motivoSinDespacho).toMatch(/no es reciente/);
     expect(lista.find((x) => x.pedidoId === enviada.id)).toBeUndefined();
+  });
+
+  it("Fulfillment by Falabella (Own Warehouse) no entra ni aparta stock; la vendedora ve el motivo", async () => {
+    const antes = await stockA();
+    const fbf = await ordenDeB({ envio: "Own Warehouse" });
+    expect(await despacharAutomaticoAConvenioFalabella(B, fbf.id)).toMatchObject({ creado: false, motivo: "full" });
+    expect(await procesarConvenioFalabella(B, [fbf])).toMatchObject({ creados: 0 });
+    expect((await despachosDeB()).filter((x) => x.pedidoId === fbf.id)).toHaveLength(0);
+    expect(await stockA()).toEqual(antes);
+    const lista = await listarOrdenesFalabellaParaConvenio(B);
+    expect(lista.find((x) => x.pedidoId === fbf.id)?.motivoSinDespacho).toMatch(/Full/);
   });
 
   it("la dueña ve la cuenta y la orden, y marcar despachado confirma la reserva", async () => {

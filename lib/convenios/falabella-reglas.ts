@@ -1,4 +1,5 @@
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
+import { clasificarEnvioFalabella } from "@/lib/finanzas/envio-falabella";
 import { agruparLineasConvenio } from "./reglas";
 
 // Convenio de bodega con órdenes de Falabella (Refs #855) — reglas puras, sin
@@ -23,14 +24,24 @@ export function clasificarEstadoFalabella(estado: string | null | undefined): Cl
   return "otro";
 }
 
-// Lo que decidirDespachoAutomatico recibe como `pedido`, desde una orden de
-// Falabella. esFull: Falabella no tiene aquí un equivalente confirmado.
-export function pedidoFalabellaParaRegla(estado: string, fecha: Date): { estado: string; fecha: Date; esFull: boolean; yaDespachado: boolean } {
-  const clase = clasificarEstadoFalabella(estado);
-  return { estado: clase === "entra" || clase === "despachada" ? "paid" : estado, fecha, esFull: false, yaDespachado: clase === "despachada" };
-}
-
 const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
+
+// Lo que decidirDespachoAutomatico recibe como `pedido`, desde una orden de
+// Falabella. esFull: Fulfillment by Falabella (ShippingType «Own Warehouse» o
+// con «fulfillment», según clasificarEnvioFalabella) lo despacha Falabella
+// desde su bodega: no entra al convenio ni aparta stock, como Full de ML
+// (#921). Dropshipping, Cross docking, envío propio y desconocido sí entran.
+// Mismo mapeo de campos que la utilidad de Falabella (parsearItemsApiFalabella).
+export function pedidoFalabellaParaRegla(estado: string, fecha: Date, items: unknown): { estado: string; fecha: Date; esFull: boolean; yaDespachado: boolean } {
+  const clase = clasificarEstadoFalabella(estado);
+  const envio = itemsCrudos(items).map((i) => ({ tipoEnvio: texto(i.ShippingType), proveedor: texto(i.ShipmentProvider), tipoProveedor: texto(i.ShippingProviderType) }));
+  return {
+    estado: clase === "entra" || clase === "despachada" ? "paid" : estado,
+    fecha,
+    esFull: clasificarEnvioFalabella({ items: envio }) === "fulfillment",
+    yaDespachado: clase === "despachada",
+  };
+}
 
 function itemsCrudos(items: unknown): Record<string, unknown>[] {
   const lista = Array.isArray(items) ? items : items && typeof items === "object" ? [items] : [];
