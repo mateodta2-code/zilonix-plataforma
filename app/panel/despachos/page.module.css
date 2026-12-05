@@ -306,6 +306,16 @@
   margin-bottom: 12px;
 }
 
+/* Kits del convenio (Refs #855): piezas a empacar debajo de la línea. */
+.piezasKit {
+  margin: 6px 0 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--borde-plata);
+  list-style: none;
+  font-size: 13px;
+  color: var(--texto-suave);
+}
+
 .filaItem {
   display: flex;
   gap: 12px;

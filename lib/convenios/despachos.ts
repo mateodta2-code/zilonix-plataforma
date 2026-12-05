@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, cuentasFalabella, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFalabella, pedidosFinanzas, skus } from "@/db/schema";
+import { conveniosBodega, cuentasFalabella, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, kitComponentes, pedidoItems, pedidos, pedidosFalabella, pedidosFinanzas, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requierePermiso } from "@/lib/permisos";
 import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
@@ -16,7 +16,21 @@ import { imagenesFalabellaPorSku, lineasFalabellaConvenio, plazoFalabella, type 
 // ven todo (pedido, SKU, cantidades y precio); lo que no existe es acceso
 // a las demás ventas de la otra empresa.
 
-export type LineaDespachoConvenio = { sku: string; titulo: string | null; cantidad: number; precioUnitario: string | null };
+// Kits (Refs #855, 5-dic): en la vista de la DUEÑA una línea kit trae sus
+// piezas (cantidad ya multiplicada por las unidades del pedido) para que la
+// bodega sepa qué empacar; kitSinComponentes = kit sin piezas en la dueña
+// (aviso «Kit sin componentes en la bodega»); kitAnidado = kit con otro kit
+// adentro, que no se despieza.
+export type PiezaKitConvenio = { sku: string; nombre: string; cantidad: number };
+export type LineaDespachoConvenio = {
+  sku: string;
+  titulo: string | null;
+  cantidad: number;
+  precioUnitario: string | null;
+  piezas?: PiezaKitConvenio[];
+  kitSinComponentes?: boolean;
+  kitAnidado?: boolean;
+};
 export type EstadoDespachoConvenio = "pendiente" | "despachado" | "cancelado" | "devuelto";
 export type DespachoConvenio = {
   id: string;
@@ -180,8 +194,9 @@ async function crearDespachoConvenioTx(
   // se crea SIEMPRE, también en el camino automático; la falta de stock ya
   // no lo revierte. La reserva deja el saldo en negativo y la tarjeta avisa
   // «Sin stock, escalar a la tienda». Solo queda sin reserva si algún SKU no
-  // existe (o es kit) en la dueña: la salida se descuenta al marcar
-  // despachado. Cualquier error SQL se propaga: no se esconde.
+  // existe en la dueña o si un kit no tiene componentes: la salida se
+  // descuenta al marcar despachado. Un kit se despieza en sus componentes.
+  // Cualquier error SQL se propaga: no se esconde.
   await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
   await registrarAuditoria(tx, {
     empresaId,
@@ -290,8 +305,56 @@ export async function listarDespachosConvenioComoDuena(empresaId: string, filtro
       .orderBy(asc(despachosConvenio.estado), desc(despachosConvenio.creadoTs))
       .limit(limite)
       .offset(desde);
-    return armarDespachos(tx, cabeceras);
+    const despachos = await armarDespachos(tx, cabeceras);
+    const kits = await despiezarKits(tx, empresaId, [...new Set(despachos.flatMap((d) => d.lineas.map((l) => l.sku)))]);
+    for (const d of despachos) {
+      for (const l of d.lineas) {
+        const kit = kits.get(l.sku.toUpperCase());
+        if (!kit) continue;
+        if (kit.anidado) l.kitAnidado = true;
+        else if (kit.piezas.length === 0) l.kitSinComponentes = true;
+        else l.piezas = kit.piezas.map((p) => ({ sku: p.sku, nombre: p.nombre, cantidad: p.cantidad * l.cantidad }));
+      }
+    }
+    return despachos;
   });
+}
+
+// Kits (no archivados) de la empresa entre esos códigos, con sus
+// componentes por unidad de kit (filas con cantidad > 0, como en la base).
+// Un kit sin componentes queda con lista vacía; uno con otro kit adentro,
+// anidado. Se lee bajo la RLS de la empresa (la dueña).
+async function despiezarKits(
+  tx: Parameters<Parameters<typeof dbComoEmpresa>[1]>[0],
+  empresaId: string,
+  codigos: string[]
+): Promise<Map<string, { piezas: PiezaKitConvenio[]; anidado: boolean }>> {
+  const resultado = new Map<string, { piezas: PiezaKitConvenio[]; anidado: boolean }>();
+  if (codigos.length === 0) return resultado;
+  const kits = await tx
+    .select({ id: skus.id, codigo: skus.codigo })
+    .from(skus)
+    .where(and(eq(skus.empresaId, empresaId), eq(skus.esKit, true), isNull(skus.archivadoEn), inArray(sql`upper(${skus.codigo})`, codigos.map((c) => c.toUpperCase()))));
+  if (kits.length === 0) return resultado;
+  const componentes = await tx
+    .select({ kitId: kitComponentes.skuKitId, skuId: kitComponentes.skuComponenteId, cantidad: kitComponentes.cantidad })
+    .from(kitComponentes)
+    .where(and(eq(kitComponentes.empresaId, empresaId), inArray(kitComponentes.skuKitId, kits.map((k) => k.id)), sql`${kitComponentes.cantidad} > 0`));
+  const datos = componentes.length
+    ? await tx
+        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, esKit: skus.esKit })
+        .from(skus)
+        .where(and(eq(skus.empresaId, empresaId), inArray(skus.id, [...new Set(componentes.map((c) => c.skuId))])))
+    : [];
+  const porId = new Map(datos.map((d) => [d.id, d]));
+  for (const k of kits) {
+    const propios = componentes.filter((c) => c.kitId === k.id && porId.has(c.skuId));
+    const piezas = propios
+      .map((c) => ({ sku: porId.get(c.skuId)!.codigo, nombre: porId.get(c.skuId)!.nombre, cantidad: c.cantidad }))
+      .sort((a, b) => a.sku.localeCompare(b.sku));
+    resultado.set(k.codigo.toUpperCase(), { piezas, anidado: propios.some((c) => porId.get(c.skuId)!.esKit) });
+  }
+  return resultado;
 }
 
 // DUEÑA: lo que la tarjeta de Despachos muestra y el despacho no copia
@@ -524,13 +587,43 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
       const items = await tx.select().from(despachoConvenioItems).where(eq(despachoConvenioItems.despachoId, despachoId));
       const codigos = items.map((i) => i.sku);
       const propios = await tx
-        .select({ id: skus.id, codigo: skus.codigo, esKit: skus.esKit })
+        .select({ id: skus.id, codigo: skus.codigo, esKit: skus.esKit, archivadoEn: skus.archivadoEn })
         .from(skus)
         .where(and(eq(skus.empresaId, empresaId), inArray(sql`upper(${skus.codigo})`, codigos)));
-      const porCodigo = new Map(propios.map((s) => [s.codigo.toUpperCase(), s]));
+      // Un kit archivado no cuenta como existente (igual que en la reserva).
+      const porCodigo = new Map(propios.filter((s) => !s.esKit || !s.archivadoEn).map((s) => [s.codigo.toUpperCase(), s]));
       const faltantes = codigos.filter((c) => !porCodigo.has(c));
       if (faltantes.length > 0) throw new ConvenioError(`Estos SKU no existen en tu inventario: ${faltantes.join(", ")}. Créalos antes de despachar.`);
-      if (items.some((i) => porCodigo.get(i.sku)?.esKit)) throw new ConvenioError("Un kit no se puede despachar por convenio: usa sus componentes.");
+
+      // Kits (Refs #855, 5-dic): la salida es de sus componentes (componente ×
+      // cantidad en el kit × unidades), sumando un componente repetido.
+      const kitIds = items.map((i) => porCodigo.get(i.sku)!).filter((s) => s.esKit).map((s) => s.id);
+      const componentes = kitIds.length
+        ? await tx
+            .select({ kitId: kitComponentes.skuKitId, skuId: kitComponentes.skuComponenteId, cantidad: kitComponentes.cantidad })
+            .from(kitComponentes)
+            .where(and(eq(kitComponentes.empresaId, empresaId), inArray(kitComponentes.skuKitId, kitIds), sql`${kitComponentes.cantidad} > 0`))
+        : [];
+      // Un solo nivel, como en la base: un kit con otro kit adentro no se despieza.
+      const piezasKit = componentes.length
+        ? await tx
+            .select({ id: skus.id, esKit: skus.esKit })
+            .from(skus)
+            .where(and(eq(skus.empresaId, empresaId), inArray(skus.id, [...new Set(componentes.map((c) => c.skuId))])))
+        : [];
+      const piezaEsKit = new Set(piezasKit.filter((p) => p.esKit).map((p) => p.id));
+      const salida = new Map<string, number>();
+      for (const i of items) {
+        const sku = porCodigo.get(i.sku)!;
+        if (!sku.esKit) {
+          salida.set(sku.id, (salida.get(sku.id) ?? 0) + i.cantidad);
+          continue;
+        }
+        const piezas = componentes.filter((c) => c.kitId === sku.id);
+        if (piezas.length === 0) throw new ConvenioError(`Kit sin componentes en la bodega: ${i.sku}. Agrégale sus componentes antes de despachar.`);
+        if (piezas.some((p) => piezaEsKit.has(p.skuId))) throw new ConvenioError(`Kit con otro kit adentro: ${i.sku}. Pon sus piezas sueltas en el kit antes de despachar.`);
+        for (const p of piezas) salida.set(p.skuId, (salida.get(p.skuId) ?? 0) + p.cantidad * i.cantidad);
+      }
 
       await aplicarMovimientosTx(tx, empresaId, {
         claveIdempotencia: `convenio:${despachoId}:salida`,
@@ -538,7 +631,7 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
         referenciaId: despachoId,
         actor: { tipo: "persona", usuarioId },
         nota: `Venta de ${despacho.vendedoraNombre} · pedido ${despacho.numeroPedido}`,
-        lineas: items.map((i) => ({ tipo: "salida" as const, bodegaId: despacho.bodegaId, skuId: porCodigo.get(i.sku)!.id, cantidad: i.cantidad })),
+        lineas: [...salida].map(([skuId, cantidad]) => ({ tipo: "salida" as const, bodegaId: despacho.bodegaId, skuId, cantidad })),
       });
     }
     const guiaLimpia = guia?.trim() ? guia.trim().slice(0, 120) : null;
