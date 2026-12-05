@@ -86,14 +86,16 @@ describe("reserva de stock del convenio", () => {
     expect((await despachoDe(pedidoId)).estado).toBe("cancelado");
   });
 
-  it("dos órdenes simultáneas no pasan el mismo stock", async () => {
+  it("dos órdenes simultáneas se serializan y las dos entran (el saldo queda en negativo, regla 4-dic)", async () => {
     const p1 = await ventaDeB(2);
     const p2 = await ventaDeB(2);
     const r = await Promise.allSettled([despacharAutomaticoAConvenio(B, p1), despacharAutomaticoAConvenio(B, p2)]);
     const creados = r.filter((x) => x.status === "fulfilled" && x.value.creado).length;
-    // Quedaban 3: solo una de 2 unidades cabe; la otra queda sin despacho.
-    expect(creados).toBe(1);
-    expect(await saldo()).toEqual({ d: 1, r: 2 });
+    // Quedaban 3: las dos de 2 unidades entran y se apartan; el disponible queda en −1.
+    expect(creados).toBe(2);
+    expect(await saldo()).toEqual({ d: -1, r: 4 });
+    expect((await despachoDe(p1)).stockReserva).toBe("reservado");
+    expect((await despachoDe(p2)).stockReserva).toBe("reservado");
   });
 
   it("una reposición marca pendiente el SKU de la vendedora", async () => {

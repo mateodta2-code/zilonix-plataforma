@@ -547,6 +547,13 @@
       "when": 1796244297758,
       "tag": "0077_wealthy_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796425788426,
+      "tag": "0078_lethal_starfox",
+      "breakpoints": true
     }
   ]
 }

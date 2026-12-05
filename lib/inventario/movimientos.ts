@@ -141,7 +141,9 @@ export async function aplicarMovimientosTx(tx: Tx, empresaId: string, op: Operac
     const clave = `${f.bodegaId}|${f.skuId}`;
     const antes = saldos.get(clave)!;
     const despues = aplicarDelta(antes, f.delta);
-    if (!saldoValido(despues)) throw new StockInsuficienteError(f.skuId, f.bodegaId, antes, f.delta);
+    // Un disponible negativo ya existente (convenio, regla 4-dic) no bloquea
+    // lo que lo sube; lo que lo baja de 0 se sigue rechazando.
+    if (!saldoValido(despues, f.delta)) throw new StockInsuficienteError(f.skuId, f.bodegaId, antes, f.delta);
     saldos.set(clave, despues);
     movimientos.push({
       empresaId,
