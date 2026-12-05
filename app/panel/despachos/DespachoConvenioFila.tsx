@@ -11,13 +11,15 @@ import { devolverDespachoConvenioAction, marcarDespachadoConvenioAction } from "
 import { FilaItemDespacho, formatoFechaColombia, type FilaItemDespachoProps } from "./PiezasTarjetaDespacho";
 import styles from "./page.module.css";
 
-export type EstadoDespachoConvenioVista = "pendiente" | "listo" | "despachado" | "devuelto";
+export type EstadoDespachoConvenioVista = "pendiente" | "listo" | "despachado" | "devuelto" | "cancelado";
 
 export type DespachoConvenioVista = {
   id: string;
   vendedora: string;
   // true si el sistema lo creó solo al confirmarse la venta (Refs #849).
   automatico?: boolean;
+  // Refs #855: de qué marketplace es la venta (ML si falta).
+  marketplace?: "ml" | "falabella";
   cuentaNickname: string | null;
   numeroPedido: string;
   comprador: string | null;
@@ -42,6 +44,7 @@ const ESTADO: Record<EstadoDespachoConvenioVista, { texto: string; chip: EstadoC
   listo: { texto: "Listo para despachar", chip: "exito" },
   despachado: { texto: "Despachado", chip: "neutro" },
   devuelto: { texto: "Devuelto a la tienda", chip: "peligro" },
+  cancelado: { texto: "Cancelado", chip: "neutro" },
 };
 
 // Despachos → «Ventas de otros vendedores» (Refs #830): la venta de otra
@@ -101,7 +104,10 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
     }
   }
 
-  const estado = ESTADO[d.estado];
+  // Cancelado con motivo de devolución = la tienda eligió «Lo despacho yo» (Refs #855).
+  const estado = d.estado === "cancelado" && d.motivoDevolucion ? { texto: "Cancelado por la tienda", chip: "neutro" as EstadoChip } : ESTADO[d.estado];
+  // Devuelto o cancelado ya no sale de esta bodega: sin guía ni acciones.
+  const cerrado = d.estado === "devuelto" || d.estado === "cancelado";
 
   return (
     <Tarjeta>
@@ -116,6 +122,7 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
           {d.esFlex && <p className={styles.etiquetaFlex}>⚡ FLEX — entregar a domiciliario</p>}
 
           <div className={styles.encabezadoTarjeta}>
+            {d.marketplace === "falabella" && <Chip estado="neutro">Falabella</Chip>}
             {d.etiquetaTipo && <Chip estado="neutro">{d.etiquetaTipo}</Chip>}
             <Chip estado={estado.chip}>{estado.texto}</Chip>
             {d.chipPlazo && d.estado !== "despachado" && (
@@ -138,7 +145,7 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
         </div>
 
         <div className={styles.columnaAcciones}>
-          {puedeImprimirGuia && (
+          {puedeImprimirGuia && !cerrado && (
             <>
               <Boton variante="primario" type="button" onClick={() => abrirGuia("normal")} disabled={enCurso}>
                 Ver guía (PDF)
@@ -149,7 +156,12 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
             </>
           )}
           {d.estado === "despachado" ? (
-            <p className={styles.notaDespachado}>Despachado{d.guia ? ` — guía: ${d.guia}` : "."}</p>
+            <p className={styles.notaDespachado}>
+              {/* Falabella: la guía la genera Seller Center (este PR no escribe en Falabella). */}
+              Despachado{d.guia ? ` — guía: ${d.guia}` : d.marketplace === "falabella" ? ". Guía de Falabella: descárgala en Seller Center." : "."}
+            </p>
+          ) : d.estado === "cancelado" ? (
+            <p className={styles.notaDespachado}>{d.motivoDevolucion ? "La tienda lo despacha ella misma." : "Cancelado: la venta se cayó."}</p>
           ) : d.estado === "devuelto" ? (
             <p className={styles.notaDespachado}>
               Devuelto a la tienda: {d.motivoDevolucion ? ETIQUETA_MOTIVO_DEVOLUCION[d.motivoDevolucion] : "—"}

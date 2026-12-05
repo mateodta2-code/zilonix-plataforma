@@ -1,5 +1,5 @@
 {
-  "id": "cc25be1c-52ce-4068-9e7f-a2d0c9ae9602",
+  "id": "c9803125-a1d7-4006-a00e-f5ac712725a8",
   "prevId": "6b6c2a59-6084-4963-9d35-aced4d90e018",
   "version": "7",
   "dialect": "postgresql",
@@ -2959,6 +2959,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "marketplace": {
+          "name": "marketplace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ml'"
+        },
         "pedido_id": {
           "name": "pedido_id",
           "type": "uuid",
@@ -3024,30 +3031,6 @@
         },
         "despachado_ts": {
           "name": "despachado_ts",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "motivo_devolucion": {
-          "name": "motivo_devolucion",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nota_devolucion": {
-          "name": "nota_devolucion",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "devuelto_por": {
-          "name": "devuelto_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "devuelto_ts": {
-          "name": "devuelto_ts",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -3181,19 +3164,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "despachos_convenio_devuelto_por_usuarios_id_fk": {
-          "name": "despachos_convenio_devuelto_por_usuarios_id_fk",
-          "tableFrom": "despachos_convenio",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "devuelto_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3203,23 +3173,20 @@
           "nullsNotDistinct": false,
           "columns": [
             "empresa_vendedora_id",
+            "marketplace",
             "pedido_id"
           ]
         }
       },
       "policies": {},
       "checkConstraints": {
+        "despachos_convenio_marketplace_valido": {
+          "name": "despachos_convenio_marketplace_valido",
+          "value": "\"despachos_convenio\".\"marketplace\" in ('ml', 'falabella')"
+        },
         "despachos_convenio_estado_valido": {
           "name": "despachos_convenio_estado_valido",
-          "value": "\"despachos_convenio\".\"estado\" in ('pendiente', 'despachado', 'cancelado', 'devuelto')"
-        },
-        "despachos_convenio_motivo_devolucion_valido": {
-          "name": "despachos_convenio_motivo_devolucion_valido",
-          "value": "\"despachos_convenio\".\"motivo_devolucion\" is null or \"despachos_convenio\".\"motivo_devolucion\" in ('sin_stock', 'producto_danado', 'otro')"
-        },
-        "despachos_convenio_nota_devolucion_largo": {
-          "name": "despachos_convenio_nota_devolucion_largo",
-          "value": "\"despachos_convenio\".\"nota_devolucion\" is null or char_length(\"despachos_convenio\".\"nota_devolucion\") <= 300"
+          "value": "\"despachos_convenio\".\"estado\" in ('pendiente', 'despachado', 'cancelado')"
         },
         "despachos_convenio_stock_reserva_valida": {
           "name": "despachos_convenio_stock_reserva_valida",

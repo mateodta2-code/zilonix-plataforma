@@ -44,6 +44,8 @@ import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
+import { listarOrdenesFalabellaParaConvenio } from "@/lib/convenios/auto-despacho-falabella";
+import { ConvenioFalabellaVendedora, type OrdenFalabellaConvenioVista } from "./ConvenioFalabellaVendedora";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos, listarDevueltosComoVendedora } from "@/lib/convenios/despachos";
 import { ETIQUETA_MOTIVO_DEVOLUCION, type MotivoDevolucionConvenio } from "@/lib/convenios/reglas";
 import { DevueltosConvenio } from "./DevueltosConvenio";
@@ -205,6 +207,32 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   // «<Dueña> no pudo despachar» (Refs #855): como vendedora, los despachos que
   // la bodega devolvió; van arriba de todo en todas las pestañas propias.
   const devueltos = convenios.comoVendedora.length > 0 && pestañaFiltro !== "convenios" ? await listarDevueltosComoVendedora(empresa.id) : [];
+  // Refs #855: las órdenes de Falabella de esta vendedora en el convenio de bodega.
+  const ordenesFalabella: OrdenFalabellaConvenioVista[] = [];
+  if (pestañaFiltro === "pendientes" && convenios.comoVendedora.length > 0) {
+    const ordenes = await listarOrdenesFalabellaParaConvenio(empresa.id, ahora);
+    const despachosFalabella = await listarDespachosConvenioDePedidos(empresa.id, ordenes.map((o) => o.numero), "falabella");
+    const [alertas, sinMaestra] = await Promise.all([
+      alertasStockConvenioComoVendedora(empresa.id, [...despachosFalabella.values()]),
+      skusSinMaestraPorDespacho(empresa.id, [...despachosFalabella.values()]),
+    ]);
+    for (const o of ordenes) {
+      const d = despachosFalabella.get(o.numero);
+      ordenesFalabella.push({
+        ...o,
+        convenio: d
+          ? {
+              estado: d.estado,
+              bodega: convenioNombrePorId.get(d.convenioId) ?? "convenio",
+              guia: d.guia,
+              alertaStock: alertas.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertas.get(d.id)!] : null,
+              skusSinMaestra: sinMaestra.get(d.id) ?? [],
+            }
+          : null,
+        motivoSinDespacho: d ? null : o.motivoSinDespacho,
+      });
+    }
+  }
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
   const filtrosBase = { cuenta: cuentaFiltro, tipo: tipoFiltro };
@@ -251,7 +279,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
           numeroPedido: d.numeroPedido,
           motivo: d.motivoDevolucion,
           nota: d.notaDevolucion,
-          chipPlazo: formatoPlazoChip(slaExpectedDate),
+          chipPlazo: formatoPlazoChip(slaExpectedDate) ?? (d.marketplace === "falabella" ? "Sin plazo" : null),
           estadoPlazo: estadoPlazo(slaExpectedDate, ahora),
           lineas: d.lineas.map((l) => ({ sku: l.sku, cantidad: l.cantidad, titulo: l.titulo })),
         }))}
@@ -273,16 +301,17 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                   // La guía NO depende del stock ni del SKU (la alerta se conserva en la
                   // tarjeta, #928/#943) y Flex (self_service) tampoco se excluye: igual
                   // que en Pendientes; si ML rechaza una guía, el error sale en la tarjeta.
-                  puedeImprimirGuia={c?.status === "ready_to_ship" && logistica !== "fulfillment"}
+                  puedeImprimirGuia={d.marketplace === "ml" && c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
                     id: d.id,
                     vendedora: d.vendedoraNombre,
                     automatico: d.automatico,
+                    marketplace: d.marketplace,
                     cuentaNickname: c?.cuentaNickname ?? null,
                     numeroPedido: d.numeroPedido,
                     comprador: null,
                     fecha: c?.fechaPedido ?? d.creadoTs,
-                    estado: d.estado === "despachado" || d.estado === "devuelto" ? d.estado : c?.status === "ready_to_ship" ? "listo" : "pendiente",
+                    estado: d.estado === "pendiente" ? (c?.status === "ready_to_ship" ? "listo" : "pendiente") : d.estado,
                     motivoDevolucion: d.motivoDevolucion,
                     notaDevolucion: d.notaDevolucion,
                     etiquetaTipo: logistica ? (ETIQUETA_TIPO_TARJETA[logistica] ?? ETIQUETA_TIPO_TARJETA.otro) : null,
@@ -304,7 +333,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                 />
               );
               // Texto de búsqueda sin datos del comprador (la dueña nunca los ve).
-              const textoBusqueda = [d.numeroPedido, d.guia, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
+              const textoBusqueda = [d.numeroPedido, d.guia, d.marketplace === "falabella" ? "falabella" : null, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
                 .filter(Boolean)
                 .join(" ")
                 .normalize("NFD")
@@ -457,6 +486,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               </section>
             ))
           )}
+          <ConvenioFalabellaVendedora ordenes={ordenesFalabella} />
         </>
       )}
 

@@ -156,7 +156,8 @@ export const ETIQUETA_MOTIVO_DEVOLUCION: Record<MotivoDevolucionConvenio, string
 export const LARGO_MAXIMO_NOTA_DEVOLUCION = 300;
 
 export function esMotivoDevolucion(valor: string): valor is MotivoDevolucionConvenio {
-  return valor in ETIQUETA_MOTIVO_DEVOLUCION;
+  // hasOwn y no `in`: «constructor» o «toString» heredados pasaban como motivo.
+  return Object.hasOwn(ETIQUETA_MOTIVO_DEVOLUCION, valor);
 }
 
 // Devuelve el error para mostrar, o null si la devolución es válida. La

@@ -10,39 +10,23 @@ import { stockConvenioParaLineas } from "./stock-lineas";
 // despacho se crea solo, con la MISMA función que el botón manual
 // (enviarPedidoAConvenio). Todo se decide en el servidor con la sesión RLS de
 // la vendedora; la empresa sale del pedido ya guardado, nunca de la petición.
-// Solo ventas de ML (tabla pedidos): Falabella vive en pedidos_falabella y no
-// pasa por despachos_convenio.
+// Aquí, ventas de ML (tabla pedidos). Falabella (pedidos_falabella) usa la
+// misma decisión y la misma creación desde auto-despacho-falabella.ts (Refs #855).
 //
 // Refs #855: al crearse el despacho el stock de la dueña se aparta (reserva)
 // en la misma transacción; si la venta se cancela, se libera
 // (liberarConvenioDePedidoCancelado); al marcar despachado la reserva pasa a
 // salida sin descontar dos veces (marcarDespachadoConvenio).
 
-type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
+export type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 
-type PedidoEvaluado = { numero: string; pedidoId: string; decision: DecisionAutomatica; conDespacho: boolean };
-
-async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>, ahora: Date): Promise<PedidoEvaluado[]> {
-  const filas = await tx
-    .select({ id: pedidos.id, numero: pedidos.pedidoIdExterno, estado: pedidos.estado, fecha: pedidos.fecha })
-    .from(pedidos)
-    .where(and(eq(pedidos.empresaId, empresaId), filtro));
-  if (filas.length === 0) return [];
-  const ids = filas.map((f) => f.id);
-
+// Convenios activos de la vendedora listos para decidirDespachoAutomatico, con
+// el stock de la dueña para esos SKU (modo bodega). Compartido con Falabella.
+export async function conveniosParaDecision(tx: Tx, empresaId: string, skusPedidos: string[]): Promise<ConvenioParaDecision[]> {
   const conveniosActivos = await tx
     .select()
     .from(conveniosBodega)
     .where(and(eq(conveniosBodega.empresaVendedoraId, empresaId), eq(conveniosBodega.estado, "activo")));
-  const items = await tx
-    .select({ pedidoId: pedidoItems.pedidoId, sku: pedidoItems.skuCodigo, cantidad: pedidoItems.cantidad })
-    .from(pedidoItems)
-    .where(and(eq(pedidoItems.empresaId, empresaId), inArray(pedidoItems.pedidoId, ids)));
-
-  // Refs #855 (orden 2000019998006962): el stock se busca por los SKU del
-  // pedido directo en los skus de la dueña, no por stock_bodega_convenio()
-  // (que solo trae lo que está en la maestra de la vendedora).
-  const skusPedidos = items.map((i) => i.sku ?? "");
   const convenios: ConvenioParaDecision[] = [];
   for (const c of conveniosActivos) {
     convenios.push({
@@ -55,6 +39,43 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
       stock: c.modo === "bodega" ? await stockConvenioParaLineas(tx, c.id, skusPedidos) : new Map(),
     });
   }
+  return convenios;
+}
+
+// Maestra de la propia vendedora (tercero por SKU), solo si hay un convenio de proveedor.
+export async function terceroPorSkuParaDecision(tx: Tx, empresaId: string, convenios: ConvenioParaDecision[], skusPedidos: string[]): Promise<Map<string, string | null>> {
+  const terceroPorSku = new Map<string, string | null>();
+  if (!convenios.some((c) => c.modo === "proveedor")) return terceroPorSku;
+  const codigos = [...new Set(skusPedidos.map((s) => s.trim().toUpperCase()).filter(Boolean))];
+  if (codigos.length === 0) return terceroPorSku;
+  const costos = await tx
+    .select({ sku: costosSku.skuCodigo, tercero: costosSku.terceroId })
+    .from(costosSku)
+    .where(and(eq(costosSku.empresaId, empresaId), inArray(costosSku.skuCodigo, codigos)));
+  for (const c of costos) terceroPorSku.set(c.sku, c.tercero);
+  return terceroPorSku;
+}
+
+type PedidoEvaluado = { numero: string; pedidoId: string; decision: DecisionAutomatica; conDespacho: boolean };
+
+async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>, ahora: Date): Promise<PedidoEvaluado[]> {
+  const filas = await tx
+    .select({ id: pedidos.id, numero: pedidos.pedidoIdExterno, estado: pedidos.estado, fecha: pedidos.fecha })
+    .from(pedidos)
+    .where(and(eq(pedidos.empresaId, empresaId), filtro));
+  if (filas.length === 0) return [];
+  const ids = filas.map((f) => f.id);
+
+  const items = await tx
+    .select({ pedidoId: pedidoItems.pedidoId, sku: pedidoItems.skuCodigo, cantidad: pedidoItems.cantidad })
+    .from(pedidoItems)
+    .where(and(eq(pedidoItems.empresaId, empresaId), inArray(pedidoItems.pedidoId, ids)));
+
+  // Refs #855 (orden 2000019998006962): el stock se busca por los SKU del
+  // pedido directo en los skus de la dueña, no por stock_bodega_convenio()
+  // (que solo trae lo que está en la maestra de la vendedora).
+  const skusPedidos = items.map((i) => i.sku ?? "");
+  const convenios = await conveniosParaDecision(tx, empresaId, skusPedidos);
   const envios = await tx
     .select({ pedidoId: despachosMl.pedidoId, tipo: despachosMl.logisticType, status: despachosMl.status, despachadoTs: despachosMl.despachadoTs })
     .from(despachosMl)
@@ -68,21 +89,9 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
   const existentes = await tx
     .select({ pedidoId: despachosConvenio.pedidoId })
     .from(despachosConvenio)
-    .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), inArray(despachosConvenio.pedidoId, ids)));
+    .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.marketplace, "ml"), inArray(despachosConvenio.pedidoId, ids)));
   const conDespacho = new Set(existentes.map((e) => e.pedidoId));
-
-  // Maestra de la propia vendedora, solo si hay un convenio de proveedor.
-  const terceroPorSku = new Map<string, string | null>();
-  if (conveniosActivos.some((c) => c.modo === "proveedor")) {
-    const codigos = [...new Set(items.map((i) => (i.sku ?? "").trim().toUpperCase()).filter(Boolean))];
-    if (codigos.length > 0) {
-      const costos = await tx
-        .select({ sku: costosSku.skuCodigo, tercero: costosSku.terceroId })
-        .from(costosSku)
-        .where(and(eq(costosSku.empresaId, empresaId), inArray(costosSku.skuCodigo, codigos)));
-      for (const c of costos) terceroPorSku.set(c.sku, c.tercero);
-    }
-  }
+  const terceroPorSku = await terceroPorSkuParaDecision(tx, empresaId, convenios, skusPedidos);
 
   return filas.map((f) => {
     const envio = envios.find((e) => e.pedidoId === f.id);
@@ -148,7 +157,7 @@ export async function liberarConvenioDePedidoCancelado(empresaId: string, pedido
     const [despacho] = await tx
       .select({ id: despachosConvenio.id, estado: despachosConvenio.estado })
       .from(despachosConvenio)
-      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.pedidoId, pedidoId)));
+      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.marketplace, "ml"), eq(despachosConvenio.pedidoId, pedidoId)));
     // Devuelto por la dueña (Refs #855): ya no tiene reserva, pero se cierra igual.
     if (!despacho || (despacho.estado !== "pendiente" && despacho.estado !== "devuelto")) return { liberado: false };
     const [{ liberar }] = (await tx.execute(sql`select liberar_stock_convenio(${despacho.id}::uuid) as liberar`)) as unknown as { liberar: string }[];

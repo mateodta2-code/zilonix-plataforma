@@ -2498,6 +2498,9 @@ DECLARE
   actual uuid := NULLIF(current_setting('app.empresa_actual', true), '')::uuid;
   d despachos_convenio%ROWTYPE;
   nota text := NULLIF(btrim(coalesce(p_nota, '')), '');
+  -- Quién devolvió: el usuario de la sesión de base; p_usuario solo de
+  -- respaldo si la sesión no lo trae (dbComoEmpresa no lo fija).
+  usuario uuid := coalesce(NULLIF(current_setting('app.usuario_actual', true), '')::uuid, p_usuario);
 BEGIN
   SELECT * INTO d FROM despachos_convenio WHERE id = p_despacho_id FOR UPDATE;
   IF actual IS NULL OR NOT FOUND OR d.empresa_duena_id <> actual THEN RAISE EXCEPTION 'Ese despacho no existe.'; END IF;
@@ -2507,7 +2510,7 @@ BEGIN
   IF p_motivo = 'otro' AND nota IS NULL THEN RAISE EXCEPTION 'Escribe una nota para el motivo «Otro».'; END IF;
   PERFORM _liberar_reserva_convenio(d.id, 'la bodega no pudo despachar la venta de');
   UPDATE despachos_convenio
-  SET estado = 'devuelto', motivo_devolucion = p_motivo, nota_devolucion = nota, devuelto_por = p_usuario, devuelto_ts = now()
+  SET estado = 'devuelto', motivo_devolucion = p_motivo, nota_devolucion = nota, devuelto_por = usuario, devuelto_ts = now()
   WHERE id = d.id;
   RETURN 'devuelto';
 END

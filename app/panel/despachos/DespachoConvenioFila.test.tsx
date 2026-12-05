@@ -61,6 +61,27 @@ describe("DespachoConvenioFila", () => {
     expect(screen.getByText(/Devuelto a la tienda: Sin stock/)).toBeTruthy();
   });
 
+  // B1/B2: cancelado no se pinta como pendiente; devuelto/cancelado sin guía ni acciones.
+  it.each([
+    ["cancelado", null, "Cancelado"],
+    ["cancelado", "sin_stock", "Cancelado por la tienda"],
+    ["devuelto", "sin_stock", "Devuelto a la tienda"],
+  ] as const)("%s (motivo %s): chip «%s», sin guía ni botones de acción", (estado, motivo, chip) => {
+    render(<DespachoConvenioFila d={{ ...vista("REF-c"), estado, motivoDevolucion: motivo }} puedeModificar puedeImprimirGuia />);
+    expect(screen.getByText(chip, { selector: "span" })).toBeTruthy();
+    expect(screen.queryByText("Pendiente")).toBeNull();
+    for (const nombre of ["Marcar despachado", "No puedo despachar", "Ver guía (PDF)", "Ver guía (sticker)"]) {
+      expect(screen.queryByRole("button", { name: nombre })).toBeNull();
+    }
+  });
+
+  // Refs #855: orden de Falabella → chip y, ya despachada sin guía, dónde bajarla.
+  it("Falabella: chip y aviso de guía en Seller Center", () => {
+    render(<DespachoConvenioFila d={{ ...vista("REF-1"), marketplace: "falabella", estado: "despachado" }} puedeModificar />);
+    expect(screen.getByText("Falabella")).toBeTruthy();
+    expect(screen.getByText(/Guía de Falabella: descárgala en Seller Center/)).toBeTruthy();
+  });
+
   it("envío listo: salen «Ver guía» PDF y sticker junto a la guía manual", () => {
     render(<DespachoConvenioFila d={vista("REF-x")} puedeModificar puedeImprimirGuia />);
     expect(screen.getByRole("button", { name: "Ver guía (PDF)" })).toBeTruthy();

@@ -3562,7 +3562,11 @@ export const despachosConvenio = pgTable(
     bodegaId: uuid("bodega_id").notNull().references(() => bodegas.id, { onDelete: "restrict" }),
     empresaDuenaId: uuid("empresa_duena_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
     empresaVendedoraId: uuid("empresa_vendedora_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    // Refs #855: de qué marketplace es la venta. pedido_id no es FK, así que
+    // con 'falabella' guarda el id de pedidos_falabella (no de pedidos).
+    marketplace: text("marketplace").notNull().default("ml"),
     pedidoId: uuid("pedido_id").notNull(),
+    // Con Falabella, el OrderNumber que ve el cliente (no el OrderId interno).
     numeroPedido: text("numero_pedido").notNull(),
     tipoEnvio: text("tipo_envio"),
     vendedoraNombre: text("vendedora_nombre").notNull(),
@@ -3586,7 +3590,8 @@ export const despachosConvenio = pgTable(
     devueltoTs: timestamp("devuelto_ts", { withTimezone: true }),
   },
   (t) => ({
-    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.pedidoId),
+    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.marketplace, t.pedidoId),
+    marketplaceValido: check("despachos_convenio_marketplace_valido", sql`${t.marketplace} in ('ml', 'falabella')`),
     porDuena: index("despachos_convenio_duena_idx").on(t.empresaDuenaId, t.estado, t.creadoTs),
     porVendedora: index("despachos_convenio_vendedora_idx").on(t.empresaVendedoraId, t.creadoTs),
     estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado', 'devuelto')`),

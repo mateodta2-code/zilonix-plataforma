@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agruparLineasConvenio, esEstadoConvenio, puedeSerPublica, puedeTransicionar, transicionesPermitidas, validarDevolucion } from "./reglas";
+import { agruparLineasConvenio, esEstadoConvenio, puedeSerPublica, puedeTransicionar, transicionesPermitidas, esMotivoDevolucion, validarDevolucion } from "./reglas";
 
 describe("transiciones de un convenio", () => {
   it("la dueña aprueba o rechaza una solicitud pendiente", () => {
@@ -53,5 +53,13 @@ describe("validarDevolucion (Refs #855)", () => {
     expect(validarDevolucion("otro", "  ")).toMatch(/nota/);
     expect(validarDevolucion("otro", "La caja llegó abierta")).toBeNull();
     expect(validarDevolucion("sin_stock", "x".repeat(301))).toMatch(/300/);
+  });
+});
+
+describe("esMotivoDevolucion (Refs #855)", () => {
+  it("solo los motivos propios, nunca propiedades heredadas", () => {
+    expect(esMotivoDevolucion("sin_stock")).toBe(true);
+    for (const v of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(esMotivoDevolucion(v)).toBe(false);
+    expect(validarDevolucion("constructor", null)).toBe("Elige el motivo.");
   });
 });
