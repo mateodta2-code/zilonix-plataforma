@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas, skus } from "@/db/schema";
+import { conveniosBodega, cuentasFalabella, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFalabella, pedidosFinanzas, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requierePermiso } from "@/lib/permisos";
 import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
@@ -8,6 +8,7 @@ import { esUuid } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx } from "@/lib/inventario/movimientos";
 import { ConvenioError } from "./bodegas";
 import { agruparLineasConvenio } from "./reglas";
+import { imagenesFalabellaPorSku, lineasFalabellaConvenio, plazoFalabella, type MarketplaceConvenio } from "./falabella-reglas";
 
 // Convenios entre empresas (28-nov) — despachar la venta de una empresa
 // vendedora desde la bodega de la dueña. Decisión de Mateo: las dos partes
@@ -22,6 +23,8 @@ export type DespachoConvenio = {
   empresaDuenaId: string;
   empresaVendedoraId: string;
   vendedoraNombre: string;
+  // Refs #855: 'ml' (pedidos) o 'falabella' (pedidos_falabella).
+  marketplace: MarketplaceConvenio;
   pedidoId: string;
   numeroPedido: string;
   tipoEnvio: string | null;
@@ -96,59 +99,136 @@ export async function enviarPedidoAConvenio(
       throw new ConvenioError("Un pedido Full lo despacha Mercado Libre: no se envía a una bodega.");
     }
 
-    const insertado = await tx
-      .insert(despachosConvenio)
-      .values({
-        convenioId: convenio.id,
-        bodegaId: convenio.bodegaId,
-        empresaDuenaId: convenio.empresaDuenaId,
-        empresaVendedoraId: empresaId,
-        pedidoId: pedido.id,
-        numeroPedido: numero,
-        tipoEnvio: envio?.tipo ?? null,
-        vendedoraNombre: convenio.vendedoraNombre,
-        creadoPor: usuarioId,
-      })
-      .onConflictDoNothing()
-      .returning({ id: despachosConvenio.id });
-    if (insertado.length === 0) {
-      if (opciones.automatico) return { despachoId: null, yaExistia: true };
-      throw new ConvenioError("Ese pedido ya se envió a un convenio.");
-    }
-    const despachoId = insertado[0].id;
-    await tx.insert(despachoConvenioItems).values(
-      lineas.map((l) => ({
-        despachoId,
-        empresaDuenaId: convenio.empresaDuenaId,
-        empresaVendedoraId: empresaId,
-        sku: l.sku,
-        titulo: detalle.get(l.sku)?.titulo ?? null,
-        cantidad: l.cantidad,
-        precioUnitario: detalle.get(l.sku)?.precio ?? null,
-      }))
-    );
-    // Apartar el stock de la dueña AL ENTRAR la orden (Refs #855), en la misma
-    // transacción. reservar_stock_convenio bloquea (FOR UPDATE) el saldo antes de
-    // leer el disponible, así dos órdenes simultáneas por la última unidad se
-    // serializan. Regla de Sharel (4-dic, orden 2000019990142964): el despacho
-    // se crea SIEMPRE, también en el camino automático; la falta de stock ya
-    // no lo revierte. La reserva deja el saldo en negativo y la tarjeta avisa
-    // «Sin stock, escalar a la tienda». Solo queda sin reserva si algún SKU no
-    // existe (o es kit) en la dueña: la salida se descuenta al marcar
-    // despachado. Cualquier error SQL se propaga: no se esconde.
-    await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
-    await registrarAuditoria(tx, {
+    return crearDespachoConvenioTx(tx, {
       empresaId,
       usuarioId,
-      actorTipo: opciones.automatico ? "sistema" : "persona",
-      accion: opciones.automatico ? "convenio.pedido_enviado_automatico" : "convenio.pedido_enviado",
-      entidad: "despachos_convenio",
-      entidadId: despachoId,
-      detalle: opciones.automatico
-        ? `Despachado automáticamente al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`
-        : `Pedido ${numero} enviado al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`,
+      convenio,
+      marketplace: "ml",
+      pedidoId: pedido.id,
+      numero,
+      tipoEnvio: envio?.tipo ?? null,
+      lineas: lineas.map((l) => ({ ...l, titulo: detalle.get(l.sku)?.titulo ?? null, precioUnitario: detalle.get(l.sku)?.precio ?? null })),
+      automatico: !!opciones.automatico,
     });
-    return { despachoId, yaExistia: false };
+  });
+}
+
+type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
+
+// Crea el despacho, sus líneas, aparta el stock y audita: la MISMA lógica para
+// ML y Falabella (Refs #855). Las líneas llegan ya agrupadas por SKU en
+// mayúscula. Idempotente por (vendedora, marketplace, pedido).
+async function crearDespachoConvenioTx(
+  tx: Tx,
+  e: {
+    empresaId: string;
+    usuarioId: string | null;
+    convenio: typeof conveniosBodega.$inferSelect;
+    marketplace: MarketplaceConvenio;
+    pedidoId: string;
+    numero: string;
+    tipoEnvio: string | null;
+    lineas: { sku: string; cantidad: number; titulo: string | null; precioUnitario: string | null }[];
+    automatico: boolean;
+  }
+): Promise<{ despachoId: string | null; yaExistia: boolean }> {
+  const { empresaId, usuarioId, convenio, numero } = e;
+  const insertado = await tx
+    .insert(despachosConvenio)
+    .values({
+      convenioId: convenio.id,
+      bodegaId: convenio.bodegaId,
+      empresaDuenaId: convenio.empresaDuenaId,
+      empresaVendedoraId: empresaId,
+      marketplace: e.marketplace,
+      pedidoId: e.pedidoId,
+      numeroPedido: numero,
+      tipoEnvio: e.tipoEnvio,
+      vendedoraNombre: convenio.vendedoraNombre,
+      creadoPor: usuarioId,
+    })
+    .onConflictDoNothing()
+    .returning({ id: despachosConvenio.id });
+  if (insertado.length === 0) {
+    if (e.automatico) return { despachoId: null, yaExistia: true };
+    throw new ConvenioError("Ese pedido ya se envió a un convenio.");
+  }
+  const despachoId = insertado[0].id;
+  await tx.insert(despachoConvenioItems).values(
+    e.lineas.map((l) => ({
+      despachoId,
+      empresaDuenaId: convenio.empresaDuenaId,
+      empresaVendedoraId: empresaId,
+      sku: l.sku,
+      titulo: l.titulo,
+      cantidad: l.cantidad,
+      precioUnitario: l.precioUnitario,
+    }))
+  );
+  // Apartar el stock de la dueña AL ENTRAR la orden (Refs #855), en la misma
+  // transacción. reservar_stock_convenio bloquea (FOR UPDATE) el saldo antes de
+  // leer el disponible, así dos órdenes simultáneas por la última unidad se
+  // serializan. Regla de Sharel (4-dic, orden 2000019990142964): el despacho
+  // se crea SIEMPRE, también en el camino automático; la falta de stock ya
+  // no lo revierte. La reserva deja el saldo en negativo y la tarjeta avisa
+  // «Sin stock, escalar a la tienda». Solo queda sin reserva si algún SKU no
+  // existe (o es kit) en la dueña: la salida se descuenta al marcar
+  // despachado. Cualquier error SQL se propaga: no se esconde.
+  await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
+  await registrarAuditoria(tx, {
+    empresaId,
+    usuarioId,
+    actorTipo: e.automatico ? "sistema" : "persona",
+    accion: e.automatico ? "convenio.pedido_enviado_automatico" : "convenio.pedido_enviado",
+    entidad: "despachos_convenio",
+    entidadId: despachoId,
+    detalle: e.automatico
+      ? `Despachado automáticamente al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre})${e.marketplace === "falabella" ? " · Falabella" : ""}.`
+      : `Pedido ${numero} enviado al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`,
+  });
+  return { despachoId, yaExistia: false };
+}
+
+// VENDEDORA, solo automático (Refs #855): una orden de Falabella guardada en
+// pedidos_falabella entra al convenio. No llama a Falabella (solo lee la base).
+// Las líneas salen del JSONB de GetOrderItems (una por unidad, sin las
+// canceladas) con el SKU ya traducido a la maestra (alias sku_falabella).
+export async function enviarPedidoFalabellaAConvenio(
+  empresaId: string,
+  pedidoFalabellaId: string,
+  convenioId: string,
+  skuMaestra: Map<string, string>
+): Promise<{ despachoId: string | null; yaExistia: boolean }> {
+  if (!esUuid(convenioId) || !esUuid(pedidoFalabellaId)) throw new ConvenioError("Ese convenio no existe.");
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const [convenio] = await tx
+      .select()
+      .from(conveniosBodega)
+      .where(and(eq(conveniosBodega.id, convenioId), eq(conveniosBodega.empresaVendedoraId, empresaId)));
+    if (!convenio) throw new ConvenioError("Ese convenio no existe.");
+    if (convenio.estado !== "activo") throw new ConvenioError("Ese convenio no está activo.");
+    const [orden] = await tx
+      .select({ id: pedidosFalabella.id, numeroOrden: pedidosFalabella.numeroOrden, orderId: pedidosFalabella.pedidoIdExterno, items: pedidosFalabella.items })
+      .from(pedidosFalabella)
+      .where(and(eq(pedidosFalabella.empresaId, empresaId), eq(pedidosFalabella.id, pedidoFalabellaId)));
+    if (!orden) throw new ConvenioError("No se encontró el pedido.");
+    let lineas: ReturnType<typeof lineasFalabellaConvenio>;
+    try {
+      lineas = lineasFalabellaConvenio(orden.items, skuMaestra);
+    } catch (error) {
+      throw new ConvenioError((error as Error).message);
+    }
+    return crearDespachoConvenioTx(tx, {
+      empresaId,
+      usuarioId: null,
+      convenio,
+      marketplace: "falabella",
+      pedidoId: orden.id,
+      numero: orden.numeroOrden ?? orden.orderId,
+      tipoEnvio: null,
+      lineas,
+      automatico: true,
+    });
   });
 }
 
@@ -172,6 +252,7 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
     empresaDuenaId: c.empresaDuenaId,
     empresaVendedoraId: c.empresaVendedoraId,
     vendedoraNombre: c.vendedoraNombre,
+    marketplace: c.marketplace === "falabella" ? "falabella" : "ml",
     pedidoId: c.pedidoId,
     numeroPedido: c.numeroPedido,
     tipoEnvio: c.tipoEnvio,
@@ -247,9 +328,14 @@ export async function listarDespachosConvenioComoDuenaConContexto(
 async function cargarContextos(empresaId: string, despachos: DespachoConvenio[], contextos: Map<string, ContextoVentaConvenio>): Promise<void> {
   const pedidosPorVendedora = new Map<string, string[]>();
   const skusPorPedido = new Map<string, Set<string>>();
+  const falabellaPorVendedora = new Map<string, string[]>();
   for (const d of despachos) {
     skusPorPedido.set(`${d.empresaVendedoraId}:${d.pedidoId}`, new Set(d.lineas.map((l) => l.sku.trim().toUpperCase())));
     if (d.empresaDuenaId !== empresaId) continue;
+    if (d.marketplace === "falabella") {
+      falabellaPorVendedora.set(d.empresaVendedoraId, [...(falabellaPorVendedora.get(d.empresaVendedoraId) ?? []), d.pedidoId]);
+      continue;
+    }
     const lista = pedidosPorVendedora.get(d.empresaVendedoraId) ?? [];
     lista.push(d.pedidoId);
     pedidosPorVendedora.set(d.empresaVendedoraId, lista);
@@ -291,16 +377,44 @@ async function cargarContextos(empresaId: string, despachos: DespachoConvenio[],
       }
     });
   }
+  // Falabella (Refs #855): cuenta, fecha, estado y plazo de pedidos_falabella,
+  // con la misma regla (sesión de la vendedora, solo ids ya leídos por la dueña).
+  for (const [vendedoraId, pedidoIds] of falabellaPorVendedora) {
+    await dbComoEmpresa(vendedoraId, async (tx) => {
+      const ordenes = await tx
+        .select({ id: pedidosFalabella.id, fecha: pedidosFalabella.fecha, estado: pedidosFalabella.estado, items: pedidosFalabella.items, nickname: cuentasFalabella.nickname })
+        .from(pedidosFalabella)
+        .innerJoin(cuentasFalabella, and(eq(cuentasFalabella.id, pedidosFalabella.cuentaFalabellaId), eq(cuentasFalabella.empresaId, vendedoraId)))
+        .where(and(eq(pedidosFalabella.empresaId, vendedoraId), inArray(pedidosFalabella.id, pedidoIds)));
+      for (const o of ordenes) {
+        const delDespacho = skusPorPedido.get(`${vendedoraId}:${o.id}`) ?? new Set<string>();
+        // La foto de la importación (#805), por el SKU del despacho cuando coincide.
+        const porSku = new Map<string, { itemIdExterno: string; imagenUrl: string | null }>();
+        for (const [sku, url] of imagenesFalabellaPorSku(o.items, new Map())) {
+          if (delDespacho.has(sku)) porSku.set(sku, { itemIdExterno: "", imagenUrl: url });
+        }
+        contextos.set(`${vendedoraId}:${o.id}`, {
+          cuentaNickname: o.nickname,
+          fechaPedido: o.fecha,
+          logisticType: null,
+          status: o.estado,
+          slaExpectedDate: plazoFalabella(o.items),
+          items: porSku,
+        });
+      }
+    });
+  }
 }
 
 // VENDEDORA: el estado de sus pedidos enviados a un convenio (por número de pedido).
-export async function listarDespachosConvenioDePedidos(empresaId: string, numerosPedido: string[]): Promise<Map<string, DespachoConvenio>> {
+// Por marketplace (Refs #855): un número de ML y uno de Falabella nunca se cruzan.
+export async function listarDespachosConvenioDePedidos(empresaId: string, numerosPedido: string[], marketplace: MarketplaceConvenio = "ml"): Promise<Map<string, DespachoConvenio>> {
   if (numerosPedido.length === 0) return new Map();
   return dbComoEmpresa(empresaId, async (tx) => {
     const cabeceras = await tx
       .select()
       .from(despachosConvenio)
-      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), inArray(despachosConvenio.numeroPedido, numerosPedido)));
+      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.marketplace, marketplace), inArray(despachosConvenio.numeroPedido, numerosPedido)));
     const lista = await armarDespachos(tx, cabeceras);
     return new Map(lista.map((d) => [d.numeroPedido, d]));
   });

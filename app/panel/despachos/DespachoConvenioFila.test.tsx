@@ -38,4 +38,11 @@ describe("DespachoConvenioFila", () => {
     expect(screen.getByRole("button", { name: "Marcar despachado" })).toBeTruthy();
     expect(screen.getByLabelText("Guía o referencia")).toBeTruthy();
   });
+
+  // Refs #855: orden de Falabella → chip y, ya despachada sin guía, dónde bajarla.
+  it("Falabella: chip y aviso de guía en Seller Center", () => {
+    render(<DespachoConvenioFila d={{ ...vista("REF-1"), marketplace: "falabella", estado: "despachado" }} puedeModificar />);
+    expect(screen.getByText("Falabella")).toBeTruthy();
+    expect(screen.getByText(/Guía de Falabella: descárgala en Seller Center/)).toBeTruthy();
+  });
 });
