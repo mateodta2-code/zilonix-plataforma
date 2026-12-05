@@ -12,7 +12,7 @@ export type OrdenFalabellaConvenioVista = {
   cuenta: string;
   fecha: Date;
   lineas: { sku: string; cantidad: number; titulo: string | null }[];
-  convenio: { estado: "pendiente" | "despachado" | "cancelado"; bodega: string; guia: string | null; alertaStock: string | null; skusSinMaestra: string[] } | null;
+  convenio: { estado: "pendiente" | "despachado" | "cancelado" | "devuelto"; bodega: string; guia: string | null; alertaStock: string | null; skusSinMaestra: string[] } | null;
   motivoSinDespacho: string | null;
 };
 
@@ -36,7 +36,7 @@ export function ConvenioFalabellaVendedora({ ordenes }: { ordenes: OrdenFalabell
             )}
             <div className={styles.encabezadoTarjeta}>
               <Chip estado="neutro">Falabella</Chip>
-              {o.convenio && <Chip estado={o.convenio.estado === "pendiente" ? "aviso" : "neutro"}>{o.convenio.estado === "pendiente" ? "En el convenio" : o.convenio.estado === "despachado" ? "Despachado" : "Cancelado"}</Chip>}
+              {o.convenio && <Chip estado={o.convenio.estado === "pendiente" ? "aviso" : "neutro"}>{o.convenio.estado === "pendiente" ? "En el convenio" : o.convenio.estado === "despachado" ? "Despachado" : o.convenio.estado === "devuelto" ? "Devuelto por la bodega" : "Cancelado"}</Chip>}
             </div>
             <p className={styles.lineaDatos}>
               Cuenta {o.cuenta} · Orden #{o.numero} · {formatoFechaColombia(o.fecha)}
@@ -46,7 +46,9 @@ export function ConvenioFalabellaVendedora({ ordenes }: { ordenes: OrdenFalabell
               {o.convenio
                 ? o.convenio.estado === "despachado"
                   ? `Despachado por la bodega del convenio (${o.convenio.bodega})${o.convenio.guia ? ` · guía ${o.convenio.guia}` : ""}.`
-                  : o.convenio.estado === "cancelado"
+                  : o.convenio.estado === "devuelto"
+                    ? `La bodega no pudo despacharla (${o.convenio.bodega}): decide arriba, en el bloque rojo.`
+                    : o.convenio.estado === "cancelado"
                     ? `La orden se canceló y se liberó el stock apartado (${o.convenio.bodega}).`
                     : `Despachado automáticamente al convenio · falta que la bodega lo despache (${o.convenio.bodega}).`
                 : `${o.motivoSinDespacho ?? "No entró al convenio"}.`}
