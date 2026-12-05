@@ -81,22 +81,24 @@ describe("despacho automático al convenio", () => {
     expect(stock.r).toBeGreaterThan(0);
   });
 
-  it("sin stock suficiente o SKU distinto → ninguno, con motivo en español", async () => {
+  it("sin stock suficiente o SKU que no existe en la dueña → se despacha igual (regla 4-dic)", async () => {
     const sinStock = await ventaDeB({ cantidad: 99 });
     const otroSku = await ventaDeB({ sku: "NO-ESTA" });
-    expect((await despacharAutomaticoAConvenio(B, sinStock)).creado).toBe(false);
-    expect((await despacharAutomaticoAConvenio(B, otroSku)).creado).toBe(false);
-    expect(await despachosDeB()).toHaveLength(1);
+    expect((await despacharAutomaticoAConvenio(B, sinStock)).creado).toBe(true);
+    expect((await despacharAutomaticoAConvenio(B, otroSku)).creado).toBe(true);
+    expect(await despachosDeB()).toHaveLength(3);
+    // El SKU que no existe en la dueña va sin reserva.
+    const [sinSku] = (await despachosDeB()).filter((d) => d.pedidoId === otroSku);
+    expect(sinSku.stockReserva).toBe("sin_reserva");
     const nums = await dbComoEmpresa(B, (tx) => tx.select({ n: pedidos.pedidoIdExterno, id: pedidos.id }).from(pedidos));
     const motivos = await motivosSinDespachoAutomatico(B, nums.map((n) => n.n));
-    const m = nums.find((n) => n.id === sinStock)!.n;
-    expect(motivos.get(m)).toBe("No se despachó solo: sin stock suficiente en el convenio");
+    expect(motivos.get(nums.find((n) => n.id === sinStock)!.n)).toBeUndefined();
   });
 
   it("venta vieja → ninguno", async () => {
     const vieja = await ventaDeB({ fecha: new Date(Date.now() - 100 * 3600_000) });
     expect((await despacharAutomaticoAConvenio(B, vieja)).creado).toBe(false);
-    expect(await despachosDeB()).toHaveLength(1);
+    expect(await despachosDeB()).toHaveLength(3);
   });
 
   it("la vendedora C no ve ni dispara despachos de B", async () => {

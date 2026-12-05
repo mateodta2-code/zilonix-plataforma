@@ -1968,10 +1968,10 @@ export const stockBodega = pgTable(
       foreignColumns: [skus.empresaId, skus.id],
     }).onDelete("restrict"),
     porSku: index("stock_bodega_empresa_sku_idx").on(t.empresaId, t.skuId),
-    // La última defensa contra vender lo que no hay: aunque un bug se
-    // saltara la validación de aplicarMovimientos, la base no deja un
-    // saldo negativo.
-    disponibleNoNegativo: check("stock_bodega_disponible_no_negativo", sql`${t.disponible} >= 0`),
+    // Reservado y en tránsito nunca negativos. El disponible SÍ puede quedar
+    // en negativo (regla de Sharel, 4-dic): el convenio de bodega aparta
+    // aunque no haya stock. Las salidas normales se siguen frenando en
+    // aplicarMovimientos (saldoValido).
     reservadoNoNegativo: check("stock_bodega_reservado_no_negativo", sql`${t.reservado} >= 0`),
     enTransitoNoNegativo: check("stock_bodega_en_transito_no_negativo", sql`${t.enTransito} >= 0`),
   })
@@ -2057,7 +2057,8 @@ export const kardexMovimientos = pgTable(
     ),
     saldosNoNegativos: check(
       "kardex_movimientos_saldos_no_negativos",
-      sql`${t.saldoDisponible} >= 0 AND ${t.saldoReservado} >= 0 AND ${t.saldoEnTransito} >= 0`
+      // Sin saldo_disponible (regla 4-dic): el convenio lo deja en negativo.
+      sql`${t.saldoReservado} >= 0 AND ${t.saldoEnTransito} >= 0`
     ),
   })
 );

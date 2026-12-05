@@ -19,7 +19,8 @@ export function EnviarAConvenio({
   pedidoIdExterno: string;
   puedeModificar: boolean;
   convenios: { id: string; etiqueta: string }[];
-  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean } | null;
+  // alertaStock: «Sin stock, escalar a la tienda» / «SKU no existe en la bodega» (se calcula al mostrar).
+  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean; alertaStock?: string | null } | null;
   // Por qué no se despachó solo (se calcula al mostrar); null si no aplica.
   motivoNoAutomatico?: string | null;
 }) {
@@ -42,11 +43,18 @@ export function EnviarAConvenio({
     <Tarjeta>
       <div className={styles.accionesFiltro}>
         {estado ? (
+          <>
+          {estado.alertaStock && (
+            <p className={styles.alertaStockConvenio} role="alert">
+              {estado.alertaStock}
+            </p>
+          )}
           <p className={styles.notaDespachado}>
             {estado.automatico && <strong>Despachado automáticamente al convenio · </strong>}
             {estado.estado === "despachado" ? <strong>Despachado por la bodega del convenio</strong> : estado.automatico ? "falta que la bodega lo despache" : "Enviado al convenio; falta que la bodega lo despache"} ({estado.bodega})
             {estado.guia ? ` · guía ${estado.guia}` : ""}.
           </p>
+          </>
         ) : (
           <>
             {motivoNoAutomatico && <p className={styles.notaDespachado}>{motivoNoAutomatico}.</p>}

@@ -66,7 +66,6 @@ export type MotivoSinDespachoAutomatico =
   | "venta_vieja"
   | "convenio_inactivo"
   | "sku_no_coincide"
-  | "sin_stock"
   | "proveedor_no_coincide";
 
 export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico, string> = {
@@ -76,7 +75,6 @@ export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico
   venta_vieja: "No se despachó solo: la venta no es reciente",
   convenio_inactivo: "No se despachó solo: el convenio no está activo",
   sku_no_coincide: "No se despachó solo: el SKU no está en el convenio",
-  sin_stock: "No se despachó solo: sin stock suficiente en el convenio",
   proveedor_no_coincide: "No se despachó solo: algún producto no es de este proveedor",
 };
 
@@ -88,6 +86,8 @@ export type ConvenioParaDecision = {
   decididoTs: Date | null;
   terceroId: string | null;
   // Modo bodega: disponible por SKU (en mayúscula) de SU bodega. Modo proveedor: se ignora.
+  // Ya no decide si se despacha (regla de Sharel, 4-dic): solo elige el
+  // convenio donde existen todos los SKU cuando hay más de uno.
   stock: Map<string, number>;
 };
 
@@ -117,8 +117,16 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
     return no("sku_no_coincide");
   }
   const limite = e.ahora.getTime() - HORAS_VENTA_RECIENTE_AUTOMATICO * 3600_000;
+  // Regla de Sharel (4-dic, orden 2000019990142964): con un convenio de
+  // BODEGA activo el pedido llega SIEMPRE a la dueña, haya o no stock. La
+  // falta de stock ya no es motivo (la reserva deja el saldo en negativo y la
+  // tarjeta dice «Sin stock, escalar a la tienda»), y un SKU que no existe en
+  // la dueña tampoco: va sin reserva y la tarjeta dice «SKU no existe en la
+  // bodega». Se prefiere el primer convenio donde existen todos los SKU; si
+  // ninguno los tiene, el primer convenio de bodega reciente.
   let peor: MotivoSinDespachoAutomatico = "venta_vieja";
   let hayReciente = false;
+  let bodegaDeRespaldo: string | null = null;
   for (const c of activos) {
     if (e.pedido.fecha.getTime() < limite || (c.decididoTs && e.pedido.fecha.getTime() <= c.decididoTs.getTime())) continue;
     hayReciente = true;
@@ -127,13 +135,9 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
       peor = "proveedor_no_coincide";
       continue;
     }
-    const enConvenio = lineas.filter((l) => c.stock.has(l.sku));
-    if (enConvenio.length < lineas.length) {
-      if (peor !== "sin_stock" && peor !== "proveedor_no_coincide") peor = "sku_no_coincide";
-      continue;
-    }
-    if (lineas.every((l) => (c.stock.get(l.sku) ?? 0) >= l.cantidad)) return { despachar: true, convenioId: c.id };
-    peor = "sin_stock";
+    if (lineas.every((l) => c.stock.has(l.sku))) return { despachar: true, convenioId: c.id };
+    bodegaDeRespaldo ??= c.id;
   }
+  if (bodegaDeRespaldo) return { despachar: true, convenioId: bodegaDeRespaldo };
   return no(hayReciente ? peor : "venta_vieja");
 }

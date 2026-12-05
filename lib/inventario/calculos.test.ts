@@ -15,6 +15,7 @@ import {
   SALDO_CERO,
   saldoValido,
   stockDerivadoKit,
+  sumarPublicable,
 } from "./calculos";
 
 // Issue #280 — reglas puras del inventario, sin Postgres.
@@ -46,6 +47,36 @@ describe("deltaDeMovimiento", () => {
   });
 });
 
+describe("saldoValido con disponible negativo (convenio, regla 4-dic)", () => {
+  const negativo = { ...SALDO_CERO, disponible: -3 };
+  const valida = (antes: typeof SALDO_CERO, delta: ReturnType<typeof deltaDeMovimiento>) => saldoValido(aplicarDelta(antes, delta), delta);
+
+  it("una entrada de +2 sobre −3 (queda −1) es válida", () => {
+    const delta = deltaDeMovimiento("entrada", 2);
+    expect(aplicarDelta(negativo, delta).disponible).toBe(-1);
+    expect(valida(negativo, delta)).toBe(true);
+  });
+  it("ajuste que sube, traslado que llega, liberar y confirmar no se bloquean", () => {
+    expect(valida(negativo, deltaDeMovimiento("ajuste", 1))).toBe(true);
+    expect(valida(negativo, deltaDeMovimiento("traslado", 1, "destino"))).toBe(true);
+    expect(valida({ disponible: -3, reservado: 4, enTransito: 0 }, deltaDeMovimiento("liberacion", 2))).toBe(true);
+    expect(valida({ disponible: -3, reservado: 4, enTransito: 0 }, deltaDeMovimiento("confirmacion", 4))).toBe(true);
+  });
+  it("salidas normales que dejan o mantienen el disponible bajo 0 se rechazan", () => {
+    expect(valida(negativo, deltaDeMovimiento("salida", 1))).toBe(false);
+    expect(valida({ ...SALDO_CERO, disponible: 2 }, deltaDeMovimiento("salida", 3))).toBe(false);
+    expect(valida(negativo, deltaDeMovimiento("ajuste", -1))).toBe(false);
+    expect(valida(negativo, deltaDeMovimiento("traslado", 1, "origen"))).toBe(false);
+    expect(valida(negativo, deltaDeMovimiento("reserva", 1))).toBe(false);
+  });
+  it("reservado o en tránsito nunca bajan de 0", () => {
+    expect(valida({ disponible: -3, reservado: 1, enTransito: 0 }, deltaDeMovimiento("liberacion", 2))).toBe(false);
+  });
+  it("sin delta se mantiene la regla estricta", () => {
+    expect(saldoValido(negativo)).toBe(false);
+  });
+});
+
 describe("stockDerivadoKit", () => {
   it("cuántos kits completos se arman con el componente más escaso", () => {
     const hay = new Map([
@@ -67,6 +98,14 @@ describe("cantidadAPublicar y la última unidad", () => {
     expect(cantidadAPublicar(10, 2)).toBe(8);
     expect(cantidadAPublicar(1, 2)).toBe(0);
     expect(cantidadAPublicar(5, 0)).toBe(5);
+  });
+
+  it("con saldo −3 se publica 0, y un negativo en una bodega no resta de otra", () => {
+    expect(cantidadAPublicar(sumarPublicable([-3]), 0)).toBe(0);
+    expect(sumarPublicable([-3, 5])).toBe(5);
+    expect(cantidadAPublicar(sumarPublicable([-3, 5]), 1)).toBe(4);
+    // Kit: un componente en negativo arma 0, nunca un número negativo.
+    expect(stockDerivadoKit([{ skuId: "a", cantidad: 1 }], new Map([["a", -3]]))).toBe(0);
   });
 
   it("la alerta salta solo al BAJAR hasta el umbral", () => {

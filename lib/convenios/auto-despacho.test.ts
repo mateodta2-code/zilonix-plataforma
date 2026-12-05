@@ -25,12 +25,21 @@ describe("decidirDespachoAutomatico", () => {
   it("SKU coincide y hay stock → despacha", () => {
     expect(decidirDespachoAutomatico(entrada())).toEqual({ despachar: true, convenioId: "c1" });
   });
-  it("sin stock suficiente", () => {
-    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 6 }] }))).toEqual({ despachar: false, motivo: "sin_stock" });
+  it("sin stock suficiente → despacha igual (regla 4-dic: el saldo queda en negativo)", () => {
+    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 6 }] }))).toEqual({ despachar: true, convenioId: "c1" });
+    expect(decidirDespachoAutomatico(entrada({ convenios: [convenio({ stock: new Map([["REF-1", -3]]) })] }))).toEqual({ despachar: true, convenioId: "c1" });
   });
-  it("SKU que no coincide (o una línea sí y otra no)", () => {
-    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: false, motivo: "sku_no_coincide" });
-    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 1 }, { sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: false, motivo: "sku_no_coincide" });
+  it("SKU que no existe en la dueña (o una línea sí y otra no) → despacha igual, sin reserva", () => {
+    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: true, convenioId: "c1" });
+    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 1 }, { sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: true, convenioId: "c1" });
+  });
+  it("con varios convenios de bodega, prefiere el que tiene todos los SKU aunque sea más nuevo", () => {
+    const sinSku = convenio({ id: "c1", stock: new Map() });
+    const conSku = convenio({ id: "c2", creadoTs: new Date("2026-11-15T00:00:00Z"), stock: new Map([["REF-1", 0]]) });
+    expect(decidirDespachoAutomatico(entrada({ convenios: [sinSku, conSku] }))).toEqual({ despachar: true, convenioId: "c2" });
+  });
+  it("una línea sin SKU sigue sin despacharse sola", () => {
+    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "", cantidad: 1 }] }))).toEqual({ despachar: false, motivo: "sku_no_coincide" });
   });
   it("convenio pausado → no", () => {
     expect(decidirDespachoAutomatico(entrada({ convenios: [convenio({ estado: "pausado" })] }))).toEqual({ despachar: false, motivo: "convenio_inactivo" });
