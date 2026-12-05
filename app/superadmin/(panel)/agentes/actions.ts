@@ -7,6 +7,7 @@ import { conversar } from "@/lib/agentes/ejecutar";
 import { iniciarEjecucion, terminarEjecucion } from "@/lib/agentes/ejecuciones";
 import type { EntradaAgente } from "@/lib/agentes/reglas";
 import { ErrorClaveIa, cambiarEstadoClave, guardarClave, validarEntradaClave } from "@/lib/ia/claves";
+import { describirErrorInesperado } from "@/lib/ia/errores";
 import { PresupuestoAgotadoError } from "@/lib/ia/presupuesto";
 import { ErrorProveedorIA, type Proveedor } from "@/lib/ia/adaptadores";
 import { requiereSesionSuperadmin } from "@/lib/superadmin";
@@ -132,7 +133,12 @@ export async function conectarClaveAction(formData: FormData) {
   try {
     await guardarClave(usuarioId, esEmpresa ? null : usuarioId, { ...entrada, proveedor: proveedor as Proveedor });
   } catch (e) {
-    conError(RUTA_CLAVES, e);
+    if (e instanceof AgenteInvalidoError || e instanceof ErrorClaveIa) conError(RUTA_CLAVES, e);
+    // Un error inesperado (base de datos, llave de cifrado) antes terminaba en la
+    // pantalla genérica «Application error» sin decir nada: ahora se registra y se
+    // explica en la misma pantalla.
+    console.error("[claves-ia] no se pudo guardar la clave:", e);
+    redirect(`${RUTA_CLAVES}?error=${encodeURIComponent(`La clave funcionó pero no se pudo guardar: ${describirErrorInesperado(e)}`)}`);
   }
   revalidatePath(RUTA_CLAVES);
   redirect(`${RUTA_CLAVES}?ok=${encodeURIComponent("Clave conectada. Ya no se vuelve a mostrar completa.")}`);

@@ -1,0 +1,1 @@
+- **Claves de IA: un error al guardar ya no termina en «Application error».** Si la clave pasa la prueba con el proveedor pero falla el guardado (base de datos o llave de cifrado), la pantalla explica la causa (código y mensaje de Postgres, o la variable de cifrado que falta), sin mostrar consultas, parámetros ni claves. Pruebas en `lib/ia/errores.test.ts`.
