@@ -1,0 +1,4 @@
+- **Consejo Zilonix, Agentes y Oficina — PR 1: tablas y permisos (solo base de datos, sin pantallas).** Primera pieza del ecosistema de agentes del superadmin; las pantallas llegan en los PR siguientes.
+  - **Migración 0081**: siete tablas sin `empresa_id` (son de la plataforma): `agentes`, `agentes_prompt_historial`, `consejo_sesiones`, `consejo_mensajes`, `agentes_ejecuciones`, `agentes_herramientas_log`, `agentes_memoria`. Proveedor, área, estado y permisos van como texto con CHECK (no enum de Postgres) para poder sumar valores sin migración pesada. `agentes.clave_ia_id` queda nulo y sin llave foránea hasta el PR de claves personales.
+  - **RLS** (`db/rls-setup.sql`): solo `superadmin_user`; `app_user` no recibe ningún permiso. Nada se borra: un agente se apaga con `activo = false`; el historial de prompts, el log de herramientas, los mensajes y la memoria son solo de agregar.
+  - Pruebas contra Postgres real en `db/agentes-consejo.test.ts`.
