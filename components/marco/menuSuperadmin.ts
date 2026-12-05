@@ -18,6 +18,15 @@ export function gruposSuperadmin(): GrupoNav[] {
       ],
     },
     {
+      etiqueta: "Agentes de IA",
+      items: [
+        { etiqueta: "Agentes", href: "/superadmin/agentes", icono: "conectarIa" },
+        { etiqueta: "Consejo", href: "/superadmin/consejo", icono: "foro" },
+        { etiqueta: "Oficina", href: "/superadmin/oficina", icono: "empresas" },
+        { etiqueta: "Consumo de IA", href: "/superadmin/ia-consumo", icono: "metricas" },
+      ],
+    },
+    {
       etiqueta: "Administración",
       items: [
         { etiqueta: "Equipo superadmin", href: "/superadmin/equipo", icono: "equipoAdmin" },
