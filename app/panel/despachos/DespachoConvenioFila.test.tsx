@@ -107,3 +107,27 @@ describe("DespachoConvenioFila", () => {
     expect(screen.getByRole("button", { name: "Ver guía (sticker)" })).toBeTruthy();
   });
 });
+
+// Kits (Refs #855, 5-dic): debajo de la línea del kit se ven sus piezas,
+// para que bodega sepa qué empacar.
+describe("DespachoConvenioFila — kit", () => {
+  it("lista las piezas del kit como «cantidad × SKU · nombre»", () => {
+    const d = vista("FULKIT6311");
+    d.lineas[0] = {
+      ...d.lineas[0],
+      cantidad: 2,
+      piezas: [
+        { sku: "PIEZA-A", nombre: "Lápiz", cantidad: 6 },
+        { sku: "PIEZA-B", nombre: "Borrador", cantidad: 2 },
+      ],
+    };
+    render(<DespachoConvenioFila d={d} puedeModificar />);
+    const lista = screen.getByRole("list", { name: "Piezas del kit FULKIT6311" });
+    expect(lista.textContent).toContain("6 × PIEZA-A · Lápiz");
+    expect(lista.textContent).toContain("2 × PIEZA-B · Borrador");
+  });
+  it("una línea normal no muestra lista de piezas", () => {
+    render(<DespachoConvenioFila d={vista("REF-1")} puedeModificar />);
+    expect(screen.queryByRole("list", { name: /Piezas del kit/ })).toBeNull();
+  });
+});

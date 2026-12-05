@@ -36,7 +36,9 @@ export type DespachoConvenioVista = {
   // «No puedo despachar» (Refs #855): solo con estado «devuelto».
   motivoDevolucion?: MotivoDevolucionConvenio | null;
   notaDevolucion?: string | null;
-  lineas: (FilaItemDespachoProps & { clave: string })[];
+  // Kits (Refs #855, 5-dic): piezas que bodega empaca por esa línea, con la
+  // cantidad ya multiplicada por las unidades del pedido.
+  lineas: (FilaItemDespachoProps & { clave: string; piezas?: { sku: string; nombre: string; cantidad: number }[] })[];
 };
 
 const ESTADO: Record<EstadoDespachoConvenioVista, { texto: string; chip: EstadoChip }> = {
@@ -133,8 +135,19 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
           </div>
 
           <div className={styles.filaItems}>
-            {d.lineas.map(({ clave, ...item }) => (
-              <FilaItemDespacho key={clave} {...item} />
+            {d.lineas.map(({ clave, piezas, ...item }) => (
+              <div key={clave}>
+                <FilaItemDespacho {...item} />
+                {piezas && piezas.length > 0 && (
+                  <ul className={styles.piezasKit} aria-label={`Piezas del kit ${item.skuCodigo ?? clave}`}>
+                    {piezas.map((p) => (
+                      <li key={p.sku}>
+                        {p.cantidad} × {p.sku} · {p.nombre}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             ))}
           </div>
 

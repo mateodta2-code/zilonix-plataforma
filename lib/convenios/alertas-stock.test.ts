@@ -46,3 +46,19 @@ describe("alertaStockConvenio (regla de Sharel, 4-dic)", () => {
     expect(alertaStockConvenio({ estado: "cancelado", stockReserva: "liberado", lineas }, saldo({}))).toBeNull();
   });
 });
+
+// Kits (Refs #855, 5-dic): la línea kit se revisa por sus piezas.
+describe("alertaStockConvenio — kits", () => {
+  const base = { estado: "pendiente" as const, stockReserva: "reservado" };
+  const linea = { sku: "KIT-1", titulo: null, cantidad: 2, precioUnitario: null };
+  it("kit con piezas en saldo: sin alerta; una pieza en negativo: «sin_stock»", () => {
+    const d = { ...base, lineas: [{ ...linea, piezas: [{ sku: "P-1", nombre: "Pieza", cantidad: 6 }] }] };
+    expect(alertaStockConvenio(d, (s) => (s === "P-1" ? 0 : undefined))).toBeNull();
+    expect(alertaStockConvenio(d, (s) => (s === "P-1" ? -1 : undefined))).toBe("sin_stock");
+  });
+  it("kit sin componentes: «Kit sin componentes en la bodega»", () => {
+    const d = { ...base, stockReserva: "sin_reserva", lineas: [{ ...linea, kitSinComponentes: true }] };
+    expect(alertaStockConvenio(d, () => undefined)).toBe("kit_sin_componentes");
+    expect(ETIQUETA_ALERTA_STOCK_CONVENIO.kit_sin_componentes).toBe("Kit sin componentes en la bodega");
+  });
+});

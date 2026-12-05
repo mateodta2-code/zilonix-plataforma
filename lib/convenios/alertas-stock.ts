@@ -12,11 +12,14 @@ type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 // hay columna nueva): así refleja el saldo de hoy, no el del momento en que
 // entró la orden — una entrada posterior que neutraliza el negativo apaga
 // el aviso sola.
-export type AlertaStockConvenio = "sin_stock" | "sku_no_existe";
+export type AlertaStockConvenio = "sin_stock" | "sku_no_existe" | "kit_sin_componentes";
 
 export const ETIQUETA_ALERTA_STOCK_CONVENIO: Record<AlertaStockConvenio, string> = {
   sin_stock: "Sin stock, escalar a la tienda",
   sku_no_existe: "SKU no existe en la bodega",
+  // Kits (Refs #855, 5-dic): el despacho quedó sin reserva porque el kit no
+  // tiene kit_componentes en la dueña.
+  kit_sin_componentes: "Kit sin componentes en la bodega",
 };
 
 type DespachoParaAlerta = Pick<DespachoConvenio, "estado" | "stockReserva" | "lineas">;
@@ -24,10 +27,22 @@ type DespachoParaAlerta = Pick<DespachoConvenio, "estado" | "stockReserva" | "li
 // Pura. `disponible` devuelve el disponible de HOY del SKU (en mayúscula) en
 // la bodega del convenio, o undefined si el SKU no existe (o es kit) en la
 // dueña — el mismo criterio de _reservar_stock_convenio para 'sin_sku'.
+// Una línea kit (con `piezas` o `kitSinComponentes`, vista de la dueña) se
+// revisa por sus componentes, sumando un componente repetido.
 export function alertaStockConvenio(d: DespachoParaAlerta, disponible: (sku: string) => number | undefined): AlertaStockConvenio | null {
   if (d.estado !== "pendiente") return null;
-  const saldos = d.lineas.map((l) => ({ cantidad: l.cantidad, disponible: disponible(l.sku.trim().toUpperCase()) }));
+  const porSku = new Map<string, number>();
+  let kitSinComponentes = false;
+  for (const l of d.lineas) {
+    if (l.kitSinComponentes) kitSinComponentes = true;
+    for (const p of l.piezas ?? (l.kitSinComponentes ? [] : [{ sku: l.sku, cantidad: l.cantidad }])) {
+      const sku = p.sku.trim().toUpperCase();
+      porSku.set(sku, (porSku.get(sku) ?? 0) + p.cantidad);
+    }
+  }
+  const saldos = [...porSku].map(([sku, cantidad]) => ({ cantidad, disponible: disponible(sku) }));
   if (saldos.some((s) => s.disponible === undefined)) return "sku_no_existe";
+  if (kitSinComponentes) return "kit_sin_componentes";
   // Reservado: lo apartado ya bajó el disponible; negativo = faltan unidades.
   if (d.stockReserva === "reservado") return saldos.some((s) => s.disponible! < 0) ? "sin_stock" : null;
   // Sin reserva (despacho anterior a la reserva, o mientras la base aún
@@ -52,7 +67,7 @@ export async function alertasStockConvenioComoDuena(empresaId: string, despachos
     const deBodega = new Set(modos.filter((m) => m.modo === "bodega").map((m) => m.id));
     const aRevisar = pendientes.filter((d) => deBodega.has(d.convenioId));
     if (aRevisar.length === 0) return salida;
-    const codigos = [...new Set(aRevisar.flatMap((d) => d.lineas.map((l) => l.sku.trim().toUpperCase())))];
+    const codigos = [...new Set(aRevisar.flatMap((d) => d.lineas.flatMap((l) => (l.piezas ?? [l]).map((p) => p.sku.trim().toUpperCase()))))];
     const propios = await tx
       .select({ id: skus.id, codigo: skus.codigo })
       .from(skus)

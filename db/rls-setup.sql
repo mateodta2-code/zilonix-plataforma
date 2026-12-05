@@ -2181,13 +2181,23 @@ AS $fn$
     FROM unnest(p_skus[1:200]) AS x
     WHERE btrim(coalesce(x, '')) <> ''
   )
-  SELECT DISTINCT ON (p.codigo) cv.bodega_id, p.codigo, COALESCE(s.disponible, 0)
+  -- Kits (Refs #855, regla de Sharel 5-dic): un kit no archivado de la
+  -- dueña cuenta como existente; el convenio lo despieza con sus
+  -- kit_componentes. Su disponible es cuántos kits alcanzan a armarse con
+  -- las piezas de la bodega (0 si no tiene componentes).
+  SELECT DISTINCT ON (p.codigo) cv.bodega_id, p.codigo,
+    CASE WHEN k.es_kit THEN COALESCE((
+      SELECT min(floor(COALESCE(sc.disponible, 0)::numeric / kc.cantidad))::integer
+      FROM kit_componentes kc
+      LEFT JOIN stock_bodega sc ON sc.empresa_id = cv.empresa_duena_id AND sc.bodega_id = cv.bodega_id AND sc.sku_id = kc.sku_componente_id
+      WHERE kc.empresa_id = cv.empresa_duena_id AND kc.sku_kit_id = k.id
+    ), 0) ELSE COALESCE(s.disponible, 0) END
   FROM conv cv
   JOIN bodegas b ON b.id = cv.bodega_id AND b.empresa_id = cv.empresa_duena_id
-  JOIN skus k ON k.empresa_id = cv.empresa_duena_id AND NOT k.es_kit AND k.archivado_en IS NULL
+  JOIN skus k ON k.empresa_id = cv.empresa_duena_id AND k.archivado_en IS NULL
   JOIN pedidos_sku p ON p.codigo = upper(btrim(k.codigo))
   LEFT JOIN stock_bodega s ON s.empresa_id = cv.empresa_duena_id AND s.bodega_id = cv.bodega_id AND s.sku_id = k.id
-  ORDER BY p.codigo, k.id
+  ORDER BY p.codigo, k.es_kit, k.id
 $fn$;
 REVOKE ALL ON FUNCTION stock_convenio_para_lineas(uuid, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION stock_convenio_para_lineas(uuid, text[]) TO app_user;
@@ -2311,6 +2321,54 @@ AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION _clave_ronda_convenio(uuid, uuid, text) FROM PUBLIC;
 
+-- Piezas que mueve un despacho de convenio (Refs #855, kits 5-dic): una
+-- línea normal es su propio SKU; una línea kit (no archivado) se despieza
+-- con kit_componentes de la dueña: componente × cantidad en el kit ×
+-- unidades del pedido. Un componente repetido en varias líneas se suma.
+-- Interna: no se concede a nadie.
+CREATE OR REPLACE FUNCTION _componentes_convenio(p_duena uuid, p_despacho_id uuid)
+RETURNS TABLE (sku_id uuid, cantidad integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT x.sku_id, sum(x.cantidad)::integer
+  FROM (
+    SELECT k.id AS sku_id, i.cantidad
+    FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = p_duena AND upper(k.codigo) = i.sku AND NOT k.es_kit
+    WHERE i.despacho_id = p_despacho_id
+    UNION ALL
+    SELECT kc.sku_componente_id, kc.cantidad * i.cantidad
+    FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = p_duena AND upper(k.codigo) = i.sku AND k.es_kit AND k.archivado_en IS NULL
+    JOIN kit_componentes kc ON kc.empresa_id = p_duena AND kc.sku_kit_id = k.id
+    WHERE i.despacho_id = p_despacho_id
+  ) x
+  GROUP BY x.sku_id
+$fn$;
+REVOKE ALL ON FUNCTION _componentes_convenio(uuid, uuid) FROM PUBLIC;
+
+-- Lo que está apartado HOY para un despacho, según el kardex: las filas
+-- 'reserva' de su última ronda, sumadas por SKU. Liberar y confirmar
+-- trabajan sobre esto y no vuelven a leer ítems ni kits, así devuelven o
+-- confirman exactamente lo apartado aunque el kit se edite en el medio.
+-- Sirve igual para reservas anteriores a los kits (una fila por línea).
+CREATE OR REPLACE FUNCTION _reservado_convenio(p_duena uuid, p_despacho_id uuid)
+RETURNS TABLE (sku_id uuid, cantidad integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT m.sku_id, sum(m.delta_reservado)::integer
+  FROM kardex_movimientos m
+  WHERE m.empresa_id = p_duena AND m.referencia_id = p_despacho_id::text AND m.tipo::text = 'reserva'
+    AND m.grupo_id = (
+      SELECT g.grupo_id FROM kardex_movimientos g
+      WHERE g.empresa_id = p_duena AND g.referencia_id = p_despacho_id::text AND g.tipo::text = 'reserva' AND g.linea = 1
+      ORDER BY g.ts DESC, length(g.clave_idempotencia) DESC, g.clave_idempotencia DESC
+      LIMIT 1
+    )
+  GROUP BY m.sku_id
+$fn$;
+REVOKE ALL ON FUNCTION _reservado_convenio(uuid, uuid) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION _reservar_stock_convenio(p_despacho_id uuid)
 RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
@@ -2337,9 +2395,18 @@ BEGIN
   SELECT count(*) INTO n_items FROM despacho_convenio_items WHERE despacho_id = d.id;
   SELECT count(*) INTO n_skus
   FROM despacho_convenio_items i
-  JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku AND NOT k.es_kit
+  JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku AND (NOT k.es_kit OR k.archivado_en IS NULL)
   WHERE i.despacho_id = d.id;
   IF n_items = 0 OR n_skus <> n_items THEN RETURN 'sin_sku'; END IF;
+  -- Un kit sin componentes en la dueña no se puede despiezar: el despacho
+  -- queda 'sin_reserva' y la tarjeta avisa «Kit sin componentes en la
+  -- bodega» (se calcula al mostrarla).
+  IF EXISTS (
+    SELECT 1 FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku AND k.es_kit AND k.archivado_en IS NULL
+    WHERE i.despacho_id = d.id
+      AND NOT EXISTS (SELECT 1 FROM kit_componentes kc WHERE kc.empresa_id = d.empresa_duena_id AND kc.sku_kit_id = k.id)
+  ) THEN RETURN 'kit_sin_componentes'; END IF;
   -- Un despacho devuelto por la dueña y reenviado por la tienda (Refs #855)
   -- se reserva otra vez: la clave del kardex es única por (empresa, clave,
   -- línea), así que la 2.ª reserva lleva sufijo de ronda. La idempotencia
@@ -2349,28 +2416,22 @@ BEGIN
   -- Filas de saldo que falten, y bloqueo de TODAS (en orden de SKU) antes
   -- de mover nada.
   INSERT INTO stock_bodega (empresa_id, bodega_id, sku_id)
-  SELECT d.empresa_duena_id, d.bodega_id, k.id
-  FROM despacho_convenio_items i
-  JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
-  WHERE i.despacho_id = d.id
+  SELECT d.empresa_duena_id, d.bodega_id, c.sku_id
+  FROM _componentes_convenio(d.empresa_duena_id, d.id) c
   ON CONFLICT DO NOTHING;
   FOR r IN
-    SELECT k.id AS sku_id, i.cantidad
-    FROM despacho_convenio_items i
-    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
-    WHERE i.despacho_id = d.id
-    ORDER BY k.id
+    SELECT c.sku_id, c.cantidad
+    FROM _componentes_convenio(d.empresa_duena_id, d.id) c
+    ORDER BY c.sku_id
   LOOP
     SELECT * INTO s FROM stock_bodega
     WHERE empresa_id = d.empresa_duena_id AND bodega_id = d.bodega_id AND sku_id = r.sku_id FOR UPDATE;
   END LOOP;
 
   FOR r IN
-    SELECT k.id AS sku_id, i.cantidad
-    FROM despacho_convenio_items i
-    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
-    WHERE i.despacho_id = d.id
-    ORDER BY k.id
+    SELECT c.sku_id, c.cantidad
+    FROM _componentes_convenio(d.empresa_duena_id, d.id) c
+    ORDER BY c.sku_id
   LOOP
     linea_n := linea_n + 1;
     UPDATE stock_bodega SET disponible = disponible - r.cantidad, reservado = reservado + r.cantidad, actualizado_ts = now()
@@ -2430,11 +2491,9 @@ BEGIN
   IF NOT FOUND OR d.stock_reserva <> 'reservado' THEN RETURN; END IF;
   clave := _clave_ronda_convenio(d.empresa_duena_id, d.id, 'liberacion');
   FOR r IN
-    SELECT k.id AS sku_id, i.cantidad
-    FROM despacho_convenio_items i
-    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
-    WHERE i.despacho_id = d.id
-    ORDER BY k.id
+    SELECT c.sku_id, c.cantidad
+    FROM _reservado_convenio(d.empresa_duena_id, d.id) c
+    ORDER BY c.sku_id
   LOOP
     linea_n := linea_n + 1;
     UPDATE stock_bodega SET disponible = disponible + r.cantidad, reservado = reservado - r.cantidad, actualizado_ts = now()
@@ -2597,11 +2656,9 @@ BEGIN
   IF d.estado <> 'pendiente' THEN RAISE EXCEPTION 'Ese despacho ya no está pendiente.'; END IF;
   IF d.stock_reserva <> 'reservado' THEN RETURN 'sin_reserva'; END IF;
   FOR r IN
-    SELECT k.id AS sku_id, i.cantidad
-    FROM despacho_convenio_items i
-    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku
-    WHERE i.despacho_id = d.id
-    ORDER BY k.id
+    SELECT c.sku_id, c.cantidad
+    FROM _reservado_convenio(d.empresa_duena_id, d.id) c
+    ORDER BY c.sku_id
   LOOP
     linea_n := linea_n + 1;
     UPDATE stock_bodega SET reservado = reservado - r.cantidad, actualizado_ts = now()

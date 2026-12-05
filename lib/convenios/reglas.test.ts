@@ -127,3 +127,29 @@ describe("esMotivoDevolucion (Refs #855)", () => {
     expect(validarDevolucion("constructor", null)).toBe("Elige el motivo.");
   });
 });
+
+// Kits (Refs #855, regla de Sharel 5-dic): stock_convenio_para_lineas devuelve
+// el kit de la dueña como existente (aunque falte stock de una pieza), así
+// que el pedido va al convenio y no se queda con «producto de otro proveedor».
+describe("decidirDespachoAutomatico — kit de la dueña", () => {
+  const convenio: ConvenioParaDecision = {
+    id: "c1",
+    estado: "activo",
+    modo: "bodega",
+    creadoTs: new Date("2026-11-01T00:00:00Z"),
+    decididoTs: new Date("2026-11-02T00:00:00Z"),
+    terceroId: null,
+    duenaNombre: "infinity",
+    stock: new Map([["FULKIT6311", 0]]),
+  };
+  it("un kit de la dueña sin piezas suficientes va al convenio", () => {
+    const e: EntradaDecisionAutomatica = {
+      pedido: { estado: "paid", fecha: new Date("2026-12-05T16:00:00Z"), esFull: false, yaDespachado: false },
+      lineas: [{ sku: "FULKIT6311", cantidad: 2 }],
+      convenios: [convenio],
+      terceroPorSku: new Map(),
+      ahora: new Date("2026-12-05T18:00:00Z"),
+    };
+    expect(decidirDespachoAutomatico(e)).toEqual({ despachar: true, convenioId: "c1" });
+  });
+});
