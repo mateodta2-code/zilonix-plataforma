@@ -11,10 +11,13 @@ import { datosSitioMl, formatearMoneda, formatearNumero, SITE_ID_DEFECTO } from 
 import type { ConteosPublicaciones, FiltroPublicaciones, PromocionParaUi, PublicacionConEstado, ResumenAplicarRegla } from "@/lib/ml/promocionesPublicaciones";
 import type { ResumenSalirTodas, VistaPreviaSalirTodas } from "@/lib/ml/promocionesSalirTodas";
 import { LARGO_MAXIMO_REGLAS_TEXTO } from "@/lib/ml/promocionesReglasTexto";
+import type { EstadoReglasAdicionales } from "@/lib/ml/promocionesReglasAdicionales";
+import { textoResumenAplicarRegla } from "./calculosPublicaciones";
 import { TOPE_ITEMS_SELECCION, type ItemSeleccionado } from "@/lib/ml/promocionesSeleccion";
 import { accionDePromocion, calcularDesdePorcentaje, calcularDesdePrecioFinal, claveMarcaPromocion, formatoEnteroInput, motivoNoMarcable, motivoSinPrecioParaParticipar, parsearNumeroLocal, planAplicarPromociones, quedaBajoPrecioMinimo, superaMaximoConfigurado } from "./calculosPublicaciones";
 import { BitacoraPromociones } from "./BitacoraPromociones";
 import styles from "./promocionesReal.module.css";
+import { AvisoReinscrita } from "./AvisoReinscrita";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 type Cuenta = { id: string; nickname: string; siteId: string };
@@ -134,7 +137,7 @@ export function PaginaPromocionesReal({
   cuentas: Cuenta[];
   puedeEjecutar: boolean;
   puedeAprobar?: boolean;
-  reglasAdicionalesIniciales?: { cuentaId: string; texto: string }[];
+  reglasAdicionalesIniciales?: { cuentaId: string; texto: string; estado?: EstadoReglasAdicionales | null }[];
   resumenMaestraSku: { total: number; actualizadoTs: string | null };
 }) {
   const cuentaPorId = new Map(cuentas.map((c) => [c.id, c]));
@@ -394,6 +397,7 @@ export function PaginaPromocionesReal({
   const [confirmandoSalir, setConfirmandoSalir] = useState<{ fila: PublicacionConEstado; promocion: PromocionParaUi } | null>(null);
   const [enviandoSalir, setEnviandoSalir] = useState(false);
   const [errorSalir, setErrorSalir] = useState<string | null>(null);
+  const [reinscritaSalir, setReinscritaSalir] = useState(false);
 
   function abrirConfirmarSalir(fila: PublicacionConEstado, promocion: PromocionParaUi) {
     setConfirmandoSalir({ fila, promocion });
@@ -403,6 +407,7 @@ export function PaginaPromocionesReal({
   }
 
   function cerrarConfirmarSalir() {
+    setReinscritaSalir(false);
     dialogSalirRef.current?.close();
     bloquearScroll(false);
     setConfirmandoSalir(null);
@@ -413,7 +418,7 @@ export function PaginaPromocionesReal({
     const { fila, promocion } = confirmandoSalir;
     setEnviandoSalir(true);
     setErrorSalir(null);
-    let body: { ok?: boolean; yaNoParticipaba?: boolean; error?: string } = {};
+    let body: { ok?: boolean; yaNoParticipaba?: boolean; reinscrita?: boolean; error?: string } = {};
     let res: Response;
     try {
       res = await fetch("/api/ml/promociones/participando/salir", {
@@ -428,6 +433,13 @@ export function PaginaPromocionesReal({
       return;
     }
     setEnviandoSalir(false);
+    if (res.ok && body.reinscrita) {
+      // ML aceptó la salida pero volvió a inscribir el producto solo: la
+      // promoción sigue, así que no se quita de la lista y se muestran
+      // los pasos dentro de la misma ventana.
+      setReinscritaSalir(true);
+      return;
+    }
     if (res.ok) {
       parcharPromo(fila.itemId, fila.cuentaMlId, promocion.tipoPromocion, promocion.promotionIdMl, () => null);
       mostrarToast(body.yaNoParticipaba ? "Ya no se participaba en esta promoción." : "Listo — se dejó de participar.", body.yaNoParticipaba ? "neutro" : "exito");
@@ -479,9 +491,14 @@ export function PaginaPromocionesReal({
             ...(esSalir ? {} : { precioElegido: promocion.precioSugerido, ...reglaParaServidor() }),
           }),
         });
-        const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string | null };
-        const exito = esSalir ? res.ok : body.ok === true;
-        resultado = exito ? { ok: true, texto: esSalir ? "Listo — se dejó de participar." : "Listo — se participa." } : { ok: false, texto: body.error ?? "No se pudo aplicar." };
+        const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string | null; reinscrita?: boolean; aviso?: string };
+        const reinscrita = esSalir && res.ok && body.reinscrita === true;
+        const exito = (esSalir ? res.ok : body.ok === true) && !reinscrita;
+        resultado = reinscrita
+          ? { ok: false, texto: body.aviso ?? "Mercado Libre volvió a inscribir el producto." }
+          : exito
+            ? { ok: true, texto: esSalir ? "Listo — se dejó de participar." : "Listo — se participa." }
+            : { ok: false, texto: body.error ?? "No se pudo aplicar." };
         if (exito) {
           parcharPromo(
             fila.itemId,
@@ -631,6 +648,7 @@ export function PaginaPromocionesReal({
   // Interpretar (IA, una vez) → «Entendí esto / No entendí» → confirmar →
   // recién ahí se guarda. Sin confirmar no se guarda nada.
   const [textosGuardados, setTextosGuardados] = useState<Record<string, string>>(() => Object.fromEntries(reglasAdicionalesIniciales.map((r) => [r.cuentaId, r.texto])));
+  const [estadosGuardados, setEstadosGuardados] = useState<Record<string, EstadoReglasAdicionales | null>>(() => Object.fromEntries(reglasAdicionalesIniciales.map((r) => [r.cuentaId, r.estado ?? null])));
   const [textoReglas, setTextoReglas] = useState("");
   const [interpretacion, setInterpretacion] = useState<{ entendido: string[]; noEntendido: string[]; json: unknown; textoInterpretado: string } | null>(null);
   const [interpretando, setInterpretando] = useState(false);
@@ -646,6 +664,31 @@ export function PaginaPromocionesReal({
     return distintos.size === 1 ? [...distintos][0] : "";
   }
   const textoGuardado = textoGuardadoActual();
+  // Estado (activa / guardada sin activar) de lo que se está mirando; con
+  // «todas las tiendas», solo si todas tienen el mismo.
+  function estadoGuardadoActual(): EstadoReglasAdicionales | null {
+    if (!textoGuardado) return null;
+    if (cuentaSeleccionada !== "todas") return estadosGuardados[cuentaSeleccionada] ?? null;
+    const distintos = new Set(cuentas.map((c) => JSON.stringify(estadosGuardados[c.id] ?? null)));
+    return distintos.size === 1 ? estadosGuardados[cuentas[0]?.id] ?? null : null;
+  }
+  const estadoGuardado = estadoGuardadoActual();
+  const bloqueEstadoReglas = textoGuardado ? (
+    estadoGuardado?.estado === "activa" ? (
+      <div className={styles.estadoReglas}>
+        <span className={styles.estadoReglasActiva}>Activa</span>
+        <ul>
+          {estadoGuardado.lineas.map((linea, i) => (
+            <li key={i}>{linea}</li>
+          ))}
+        </ul>
+      </div>
+    ) : (
+      <div className={styles.estadoReglas}>
+        <span className={styles.estadoReglasNoActiva}>{estadoGuardado?.motivo ?? "Guardada pero NO activa — pulsa Interpretar y confirma."}</span>
+      </div>
+    )
+  ) : null;
 
   useEffect(() => {
     setTextoReglas(textoGuardadoActual());
@@ -696,6 +739,9 @@ export function PaginaPromocionesReal({
         const nuevo = borrar ? "" : interpretacion!.textoInterpretado.trim();
         const destino = cuentaSeleccionada === "todas" ? cuentas.map((c) => c.id) : [cuentaSeleccionada];
         setTextosGuardados((actual) => ({ ...actual, ...Object.fromEntries(destino.map((id) => [id, nuevo])) }));
+        // El servidor solo guarda un JSON que validó: lo confirmado queda activo.
+        const estadoNuevo: EstadoReglasAdicionales | null = borrar ? null : { estado: "activa", lineas: interpretacion!.entendido };
+        setEstadosGuardados((actual) => ({ ...actual, ...Object.fromEntries(destino.map((id) => [id, estadoNuevo])) }));
         setTextoReglas(nuevo);
         setInterpretacion(null);
         mostrarToast(borrar ? "Se quitaron las reglas adicionales." : "Reglas adicionales guardadas.", "exito");
@@ -863,6 +909,7 @@ export function PaginaPromocionesReal({
                 {formatearNumero(textoReglas.length, "es")} / {formatearNumero(LARGO_MAXIMO_REGLAS_TEXTO, "es")} caracteres. Solo aplican a «Respetar siempre la tabla maestra»; el precio mínimo de Finanzas siempre manda.
               </span>
               {textoGuardado && <span className={styles.contadorReglas}>Guardadas para {nombreCuentaSeleccionada}: «{textoGuardado}»</span>}
+              {bloqueEstadoReglas}
               {puedeAprobar && (
                 <div className={styles.accionesInterpretacion}>
                   <Boton type="button" variante="primario" disabled={interpretando || textoReglas.trim() === ""} onClick={() => void interpretarReglas()}>
@@ -1215,6 +1262,7 @@ export function PaginaPromocionesReal({
               &quot;. Esto se manda de una vez a Mercado Libre y no se puede deshacer desde esta pantalla. ¿Confirmas?
             </p>
             {errorSalir && <p className={styles.errorModal}>{errorSalir}</p>}
+            {reinscritaSalir && <AvisoReinscrita />}
             <div className={styles.accionesModal}>
               <Boton type="button" variante="primario" disabled={enviandoSalir} onClick={confirmarSalir}>
                 {enviandoSalir ? "Enviando…" : "Confirmar"}
@@ -1246,7 +1294,12 @@ export function PaginaPromocionesReal({
                       ? "Solo manda el tope de porcentaje: no se usa el precio mínimo de Finanzas, así que puede quedar bajo el costo."
                       : "El precio mínimo de Finanzas nunca se salta."}
                 </p>
-                {regla === "tabla-maestra" && textoGuardado && <p>Se aplicarán también tus reglas adicionales guardadas: «{textoGuardado}».</p>}
+                {regla === "tabla-maestra" && textoGuardado && (
+                  <>
+                    <p>{estadoGuardado?.estado === "activa" ? "Se aplicarán también tus reglas adicionales:" : "Tus reglas adicionales NO se aplicarán:"}</p>
+                    {bloqueEstadoReglas}
+                  </>
+                )}
               </div>
               {errorRegla && <p className={styles.errorModal}>{errorRegla}</p>}
               <div className={styles.accionesModal}>
@@ -1263,13 +1316,19 @@ export function PaginaPromocionesReal({
               <p className={styles.tituloModal}>Resultado</p>
               {resultadoRegla && (
                 <div className={styles.resumenAplicar}>
-                  <p>
-                    Revisadas: {resultadoRegla.revisadas} · Participaron: {resultadoRegla.participadas} · Fallaron: {resultadoRegla.fallidas} · Omitidas: {resultadoRegla.omitidas}
-                  </p>
+                  <p>{textoResumenAplicarRegla(resultadoRegla)}</p>
+                  {resultadoRegla.avisos?.map((aviso, i) => (
+                    <p key={i} className={styles.estadoReglasNoActiva}>
+                      {aviso}
+                    </p>
+                  ))}
                   {resultadoRegla.filas.length > 0 && (
                     <div className={styles.tablaResumen}>
                       {resultadoRegla.filas.map((f, i) => (
-                        <p key={`${f.itemId}-${i}`} style={{ fontSize: 12.5, color: f.estado === "ejecutada" ? "var(--kpi-exito-texto)" : "var(--kpi-peligro-texto)" }}>
+                        <p
+                          key={`${f.itemId}-${i}`}
+                          style={{ fontSize: 12.5, color: f.estado === "ejecutada" ? "var(--kpi-exito-texto)" : f.estado === "fallida" ? "var(--kpi-peligro-texto)" : "var(--texto-suave)" }}
+                        >
                           {f.tituloProducto ?? f.itemId} — {f.estado}
                           {f.error ? `: ${f.error}` : ""}
                         </p>
@@ -1298,13 +1357,15 @@ export function PaginaPromocionesReal({
                 <p>
                   {formatearNumero(resultadoSalirTodas.salieron, "es")} salieron · {formatearNumero(resultadoSalirTodas.errores, "es")} con error · {formatearNumero(resultadoSalirTodas.noPermitidas, "es")} no se pueden
                   por API
+                  {resultadoSalirTodas.reinscritas > 0 && ` · ${formatearNumero(resultadoSalirTodas.reinscritas, "es")} volvieron a entrar solas`}
                 </p>
+                {resultadoSalirTodas.reinscritas > 0 && <AvisoReinscrita cantidad={resultadoSalirTodas.reinscritas} />}
                 {resultadoSalirTodas.filas.length > 0 && (
                   <div className={styles.tablaResumen}>
                     {resultadoSalirTodas.filas.map((f, i) => (
-                      <p key={`${f.itemId}-${f.tipoPromocion}-${i}`} style={{ fontSize: 12.5, color: f.estado === "salio" ? "var(--kpi-exito-texto)" : f.estado === "error" ? "var(--kpi-peligro-texto)" : "var(--texto-suave)" }}>
+                      <p key={`${f.itemId}-${f.tipoPromocion}-${i}`} style={{ fontSize: 12.5, color: f.estado === "salio" ? "var(--kpi-exito-texto)" : f.estado === "error" ? "var(--kpi-peligro-texto)" : f.estado === "reinscrita" ? "var(--kpi-advertencia-texto)" : "var(--texto-suave)" }}>
                         {f.itemId} · {f.tituloProducto ?? "—"} · {nombrePromocion(f.tipoPromocion)} —{" "}
-                        {f.estado === "salio" ? "Salió" : f.estado === "error" ? `Error: ${f.error ?? "sin detalle"}` : "No se puede por API, hay que hacerlo en la Central de Promociones de Mercado Libre"}
+                        {f.estado === "salio" ? "Salió" : f.estado === "reinscrita" ? "Mercado Libre lo volvió a inscribir solo (ver pasos arriba)" : f.estado === "error" ? `Error: ${f.error ?? "sin detalle"}` : "No se puede por API, hay que hacerlo en la Central de Promociones de Mercado Libre"}
                       </p>
                     ))}
                   </div>

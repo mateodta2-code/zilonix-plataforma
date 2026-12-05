@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import type { VentasDepartamento } from "@/lib/en-vivo/datos";
+import type { VentasCategoria, VentasDepartamento } from "@/lib/en-vivo/datos";
+import { CATEGORIAS_PRODUCTO } from "@/lib/inventario/categorias-foto-producto";
 import { COLUMNAS, DEPARTAMENTO_POR_CODIGO, FILAS, ISLAS_SAN_ANDRES, proyectar, PUNTOS_SILUETA, RECUADRO_SAN_ANDRES } from "@/lib/en-vivo/mapa-colombia";
 import styles from "./EnVivo.module.css";
 
@@ -140,6 +141,54 @@ export function RankingDepartamentos({
       {sinUbicar > 0 && (
         <p className={styles.aviso}>
           {sinUbicar} {sinUbicar === 1 ? "venta" : "ventas"} de {deAyer ? "ayer" : "hoy"} sin ubicar (guardadas antes del mapa o sin destino).
+        </p>
+      )}
+    </div>
+  );
+}
+
+const ETIQUETA_CATEGORIA = new Map<string, string>(CATEGORIAS_PRODUCTO.map((c) => [c.valor, c.etiqueta]));
+
+// Ranking por categoría (3-dic; 4-dic: ML con la categoría principal de la
+// publicación en Mercado Libre, Falabella con la del SKU). Va al lado de
+// «Por departamento», mismo estilo. Las categorías del SKU llegan como
+// clave («hogar») y se traducen; las de ML llegan ya con su nombre.
+export function RankingCategorias({
+  porCategoria,
+  sinCategoria,
+  formatear,
+  deAyer = false,
+}: {
+  porCategoria: VentasCategoria[];
+  sinCategoria: number;
+  formatear: (valor: number) => string;
+  deAyer?: boolean;
+}) {
+  return (
+    <div className={styles.mapaLista}>
+      <p className={styles.etiqueta}>Por categoría</p>
+      {porCategoria.length === 0 ? (
+        <p className={styles.vacio}>
+          {sinCategoria > 0
+            ? `Todavía no se sabe la categoría de las ventas de ${deAyer ? "ayer" : "hoy"}. Las de Mercado Libre se leen de la publicación en unos segundos; las de Falabella salen del SKU (Productos → Crear producto).`
+            : deAyer
+              ? "Ayer no hubo ventas."
+              : "Todavía no hay ventas hoy."}
+        </p>
+      ) : (
+        <ol className={styles.ranking}>
+          {porCategoria.slice(0, MAX_RANKING).map((c) => (
+            <li key={c.categoria}>
+              <span className={styles.rankingNombre}>{ETIQUETA_CATEGORIA.get(c.categoria) ?? c.categoria}</span>
+              <span className={styles.rankingPedidos}>{c.pedidos}</span>
+              <strong className={styles.rankingMonto}>{formatear(Number(c.total))}</strong>
+            </li>
+          ))}
+        </ol>
+      )}
+      {sinCategoria > 0 && porCategoria.length > 0 && (
+        <p className={styles.aviso}>
+          {sinCategoria} {sinCategoria === 1 ? "pedido" : "pedidos"} de {deAyer ? "ayer" : "hoy"} con productos sin categoría.
         </p>
       )}
     </div>

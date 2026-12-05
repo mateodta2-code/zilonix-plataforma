@@ -6,6 +6,7 @@ import Hero from "@/components/portada/Hero";
 import VentasEnVivo from "@/components/portada/VentasEnVivo";
 import Problema from "@/components/portada/Problema";
 import Modulos from "@/components/portada/Modulos";
+import Tecnologia from "@/components/portada/Tecnologia";
 import ComoFunciona from "@/components/portada/ComoFunciona";
 import Capturas from "@/components/portada/Capturas";
 import Planes from "@/components/portada/Planes";
@@ -55,6 +56,7 @@ export default async function HomePage({ searchParams }: { searchParams: { salid
         <VentasEnVivo />
         <Problema />
         <Modulos />
+        <Tecnologia />
         <ComoFunciona />
         <Capturas />
         <Planes />

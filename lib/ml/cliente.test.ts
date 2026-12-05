@@ -22,6 +22,7 @@ import {
   modificarPromocionMl,
   motivoErrorEscrituraMl,
   participarPromocionMl,
+  aceptarOfertaPromocionMl,
   pedirLecturaMl,
   linkPublicacion,
   MlNoAutorizadoError,
@@ -1220,6 +1221,26 @@ describe("participarPromocionMl/modificarPromocionMl — rama feat-promociones",
     expect(bodyEnviado).toEqual(body);
   });
 
+  // 5-dic-2026 — SMART: body de la doc oficial («smart-campaigns»), sin precio ni fechas.
+  it("aceptar oferta (SMART) — POST con promotion_id, promotion_type y offer_id, sin deal_price", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({ offer_id: "OFFER-MCO111-1", price: 87203 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const body = { promotion_id: "P-MCO1", promotion_type: "SMART", offer_id: "CANDIDATE-MCO111-1" };
+    const resultado = await aceptarOfertaPromocionMl("MCO111", "token", body);
+    expect(resultado.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain("/seller-promotions/items/MCO111?app_version=v2");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual(body);
+  });
+
+  it("aceptar oferta con offer_id inválido: nunca llama a fetch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(aceptarOfertaPromocionMl("MCO111", "token", { promotion_id: "P", promotion_type: "SMART", offer_id: "no/válido" })).rejects.toThrow(/inválido/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("modificar — PUT real, mismo endpoint", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({ status: "accepted" }));
     vi.stubGlobal("fetch", fetchMock);
@@ -1296,6 +1317,16 @@ describe("salirDePromocionMl — rama feat-promociones (SIN CONFIRMAR contra Mer
     expect(String(url)).toContain("promotion_id=p1");
     expect(String(url)).toContain("promotion_type=DEAL");
     expect(init?.method).toBe("DELETE");
+  });
+
+  // Bug real (4-dic): SMART exige offer_id («Offer id is required»).
+  it("con offerId lo agrega a la query; sin él no aparece", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({}, 200));
+    vi.stubGlobal("fetch", fetchMock);
+    await salirDePromocionMl("MCO111", "token", "P-MCO1", "SMART", "OFFER-MCO111-55");
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("offer_id=OFFER-MCO111-55");
+    await salirDePromocionMl("MCO111", "token", "p1", "DEAL");
+    expect(String(fetchMock.mock.calls[1]![0])).not.toContain("offer_id");
   });
 
   it("itemId inválido nunca llama a fetch", async () => {

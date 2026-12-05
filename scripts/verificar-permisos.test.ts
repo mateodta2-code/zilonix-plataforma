@@ -217,6 +217,8 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/optimizacion/rendimiento/page.tsx",
   "app/panel/optimizacion/rendimiento/actions.ts",
   "app/api/ml/despachos/etiqueta/route.ts",
+  "app/api/ml/despachos/etiqueta-convenio/route.ts",
+  "app/api/ml/despachos/etiquetas-convenio/route.ts",
   "app/panel/investigacion/page.tsx",
   "app/panel/investigacion/actions.ts",
   "app/api/extension/nicho/route.ts",
@@ -242,6 +244,7 @@ const RUTAS_PROTEGIDAS = new Set([
   // ("inventario","crear"): estas 3 solo AYUDAN a elegir categoría/
   // atributos, nunca publican nada.
   "app/api/ml/publicar/categorias/buscar/route.ts",
+  "app/api/ml/publicar/categorias/calentar/route.ts",
   "app/api/ml/publicar/categorias/arbol/route.ts",
   "app/api/ml/publicar/caracteristicas/route.ts",
   // Parte 3, punto C — sube una foto (de la PC o una URL de Canva ya

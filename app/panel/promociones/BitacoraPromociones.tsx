@@ -44,6 +44,7 @@ function resumenTanda(t: TandaBitacoraCliente): string {
   const partes: string[] = [];
   if (t.conError) partes.push(`${t.conError} con error`);
   if (t.omitidas) partes.push(`${t.omitidas} omitidas`);
+  if (t.tolerancia) partes.push(`⚠ ${t.tolerancia} no cumplieron tu regla de tolerancia`);
   if (t.noApi) partes.push(`${t.noApi} no se pueden por API`);
   if (t.bajoPiso) partes.push(`${t.bajoPiso} por debajo del piso`);
   if (t.pendientes) partes.push(`${t.pendientes} sin aplicar`);
@@ -137,6 +138,7 @@ export function BitacoraPromociones({ cuentas }: { cuentas: CuentaBitacora[] }) 
             <option value="no-aplicada">No aplicada</option>
             <option value="error">Error</option>
             <option value="bajo-piso">Por debajo del piso</option>
+            <option value="tolerancia">No cumplió la tolerancia</option>
           </select>
         </Campo>
         <Campo etiqueta="Desde">
@@ -229,6 +231,7 @@ function TandaFilas({ tanda, cuentas, paramsFiltro }: { tanda: TandaBitacoraClie
               const mensaje = h.error ?? h.detalle.motivo ?? h.detalle.respuesta;
               const bajoPiso = h.bajoPiso ?? null;
               const ok = h.estado === "ejecutada" && !bajoPiso;
+              const alertaTolerancia = h.detalle.alerta === "tolerancia";
               const mensajeFila = bajoPiso ? motivoBajoPiso(bajoPiso, siteId) : mensaje;
               return (
                 <FilaTabla key={h.id} className={h.modoSimulacion ? styles.filaSimulada : undefined}>
@@ -253,8 +256,8 @@ function TandaFilas({ tanda, cuentas, paramsFiltro }: { tanda: TandaBitacoraClie
                   <CeldaTabla>{precio(h.precioAntes, siteId)}</CeldaTabla>
                   <CeldaTabla>{precio(h.precioDespues, siteId)}</CeldaTabla>
                   <CeldaTabla>
-                    <Chip estado={ok ? "exito" : h.estado === "fallida" ? "peligro" : "aviso"} title={mensajeFila ?? undefined}>
-                      {ok ? "OK" : bajoPiso ? "Por debajo del piso" : h.estado === "fallida" ? "Error" : h.estado === "rechazada" || h.estado === "pendiente" || h.estado === "aceptada" ? "No aplicada" : h.estado}
+                    <Chip estado={ok ? "exito" : h.estado === "fallida" || alertaTolerancia ? "peligro" : "aviso"} title={mensajeFila ?? undefined}>
+                      {ok ? "OK" : alertaTolerancia ? "No cumplió la tolerancia" : bajoPiso ? "Por debajo del piso" : h.estado === "fallida" ? "Error" : h.estado === "rechazada" || h.estado === "pendiente" || h.estado === "aceptada" ? "No aplicada" : h.estado}
                     </Chip>
                     {!ok && mensajeFila && <small> {mensajeFila}</small>}
                   </CeldaTabla>
@@ -273,4 +276,4 @@ function TandaFilas({ tanda, cuentas, paramsFiltro }: { tanda: TandaBitacoraClie
   );
 }
 
-const VACIO_DETALLE: DetalleBitacora = { regla: null, origen: null, ok: null, status: null, respuesta: null, lote: null, maximoPct: null, limite: null, sku: null, nombrePromocion: null, motivo: null };
+const VACIO_DETALLE: DetalleBitacora = { regla: null, origen: null, ok: null, status: null, respuesta: null, lote: null, maximoPct: null, limite: null, sku: null, nombrePromocion: null, motivo: null, alerta: null };

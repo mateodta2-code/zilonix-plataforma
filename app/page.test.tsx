@@ -47,6 +47,10 @@ describe("Portada (/) — tarea fix-login-directo-panel", () => {
     expect(html).toContain("Tu propia IA");
     expect(html).toContain("Equipo y roles");
     expect(html).toContain("Garantía de 14 días");
+    // Portada tecnológica (dic-2026): consola de ejemplo y sección Tecnología.
+    expect(html).toContain("zilonix://sincronizacion");
+    expect(html).toContain("Ingeniería de verdad detrás de tu tienda");
+    expect(html).toContain("Conexión oficial con Mercado Libre");
     // Mapa en vivo con ventas de ejemplo, marcado como tal.
     expect(html).toContain("Mapa de Colombia");
     expect(html).toContain("Datos de ejemplo");

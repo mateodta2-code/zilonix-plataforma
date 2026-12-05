@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aplanarHojas, leerArbolCategorias, leerAtributos, leerMarcas } from "./catalogo";
+import { aplanarHojas, leerArbolCategorias, leerAtributos, leerMarcas, nivelProductoDe } from "./catalogo";
 import { BorradorConProblemasError, consultarFeed, enviarImagenes, enviarProductCreate, leerEstadoFeed } from "./publicar";
 import { construirBorrador } from "./publicar-reglas";
 
@@ -9,7 +9,10 @@ const borrador = construirBorrador({
   titulo: "Esterilizador De Biberones",
   descripcion: "Descripción larga.",
   modelo: "Philips",
+  precioNormal: 125000,
   precioOferta: 100000,
+  ofertaDesde: "2026-11-28",
+  ofertaHasta: "2026-12-28",
   stock: 3,
   categoriaId: 10,
   imagenes: ["https://x.com/1.jpg", "https://x.com/2.jpg"],
@@ -38,6 +41,18 @@ describe("catálogo (lectores defensivos)", () => {
     expect(a[0]).toMatchObject({ nombre: "Color", obligatorio: true, esVariacion: true });
     expect(a[1]).toMatchObject({ nombre: "Modelo", obligatorio: false });
   });
+  it("nivelProductoDe: variación no global y system van a nivel producto", () => {
+    const a = leerAtributos({
+      Attribute: [
+        { FeedName: "ColorBasicoVariant", GroupName: "Variation", IsGlobalAttribute: "0" },
+        { FeedName: "TallaGlobal", GroupName: "Variation", IsGlobalAttribute: "1" },
+        { FeedName: "PaisOrigen", AttributeType: "system" },
+        { FeedName: "Material" },
+        { FeedName: "Variation", GroupName: "Variation", IsGlobalAttribute: "0" },
+      ],
+    });
+    expect(nivelProductoDe(a)).toEqual(["ColorBasicoVariant", "PaisOrigen"]);
+  });
 });
 
 describe("publicar", () => {
@@ -54,7 +69,7 @@ describe("publicar", () => {
   it("no envía un borrador con problemas", async () => {
     const f = vi.fn();
     vi.stubGlobal("fetch", f);
-    const malo = construirBorrador({ ...{ sku: "X", titulo: "", descripcion: "", modelo: "", precioOferta: 0, stock: 1, categoriaId: 0, imagenes: [] } });
+    const malo = construirBorrador({ ...{ sku: "X", titulo: "", descripcion: "", modelo: "", precioNormal: 0, stock: 1, categoriaId: 0, imagenes: [] } });
     await expect(enviarProductCreate(cred, malo)).rejects.toBeInstanceOf(BorradorConProblemasError);
     expect(f).not.toHaveBeenCalled();
   });

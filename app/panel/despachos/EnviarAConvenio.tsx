@@ -19,7 +19,18 @@ export function EnviarAConvenio({
   pedidoIdExterno: string;
   puedeModificar: boolean;
   convenios: { id: string; etiqueta: string }[];
-  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean } | null;
+  // alertaStock: «Sin stock, escalar a la tienda» / «SKU no existe en la bodega» (se calcula al mostrar).
+  // devuelto / motivoDevolucion / duena (Refs #855): la bodega no pudo despacharlo.
+  estado: {
+    estado: "pendiente" | "despachado" | "cancelado" | "devuelto";
+    bodega: string;
+    guia: string | null;
+    automatico: boolean;
+    alertaStock?: string | null;
+    skusSinMaestra?: string[];
+    motivoDevolucion?: string | null;
+    duena?: string;
+  } | null;
   // Por qué no se despachó solo (se calcula al mostrar); null si no aplica.
   motivoNoAutomatico?: string | null;
 }) {
@@ -41,12 +52,35 @@ export function EnviarAConvenio({
   return (
     <Tarjeta>
       <div className={styles.accionesFiltro}>
-        {estado ? (
+        {estado && estado.motivoDevolucion ? (
+          // Devuelto por la bodega, o cancelado por la tienda con «Lo despacho yo».
+          <>
+            <p className={styles.alertaStockConvenio} role="alert">
+              {estado.duena ?? "La bodega"} no pudo despachar: {estado.motivoDevolucion}
+            </p>
+            <p className={styles.notaDespachado}>
+              {estado.estado === "devuelto" ? "Decide arriba, en el bloque rojo, si lo vuelves a enviar o lo despachas tú." : "Lo despachas tú: este pedido ya no va al convenio."}
+            </p>
+          </>
+        ) : estado ? (
+          <>
+          {estado.alertaStock && (
+            <p className={styles.alertaStockConvenio} role="alert">
+              {estado.alertaStock}
+            </p>
+          )}
+          {/* La dueña tiene el SKU pero no está en la maestra de esta empresa (Refs #855). */}
+          {estado.skusSinMaestra && estado.skusSinMaestra.length > 0 && (
+            <p className={styles.alertaStockConvenio} role="status">
+              Agrega este SKU a tu tabla maestra: {estado.skusSinMaestra.join(", ")}
+            </p>
+          )}
           <p className={styles.notaDespachado}>
             {estado.automatico && <strong>Despachado automáticamente al convenio · </strong>}
             {estado.estado === "despachado" ? <strong>Despachado por la bodega del convenio</strong> : estado.automatico ? "falta que la bodega lo despache" : "Enviado al convenio; falta que la bodega lo despache"} ({estado.bodega})
             {estado.guia ? ` · guía ${estado.guia}` : ""}.
           </p>
+          </>
         ) : (
           <>
             {motivoNoAutomatico && <p className={styles.notaDespachado}>{motivoNoAutomatico}.</p>}

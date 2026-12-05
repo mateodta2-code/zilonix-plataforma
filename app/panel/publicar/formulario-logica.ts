@@ -70,6 +70,27 @@ export function serializarCategoriaOverride(siteId: string, titulo: string, cate
   return `${siteId}::${titulo}=${categoryId}`;
 }
 
+// Categoría por cuenta (issue #913): una línea `cuenta::<cuentaId>=<categoryId>`
+// por cuenta con categoría elegida, dentro del mismo campo categoriasOverride
+// (jsonb existente, sin migración). `extra` es la línea de compatibilidad
+// `siteId::título` de la cuenta de referencia, que ya leen los productos viejos.
+export const PREFIJO_CATEGORIA_CUENTA = "cuenta::";
+
+export function serializarCategoriasPorCuenta(categoriaPorCuenta: Record<string, string>, cuentasMarcadas: string[], extra = ""): string {
+  const lineas = cuentasMarcadas.filter((id) => (categoriaPorCuenta[id] ?? "").trim() !== "").map((id) => `${PREFIJO_CATEGORIA_CUENTA}${id}=${categoriaPorCuenta[id]}`);
+  if (extra) lineas.push(extra);
+  return lineas.join("\n");
+}
+
+// Inverso: del mapa crudo guardado (categoriasOverride) saca cuentaId -> categoryId.
+export function categoriasPorCuentaDesdeOverride(categoriasOverride: Record<string, string>): Record<string, string> {
+  const salida: Record<string, string> = {};
+  for (const [clave, categoryId] of Object.entries(categoriasOverride ?? {})) {
+    if (clave.startsWith(PREFIJO_CATEGORIA_CUENTA) && categoryId) salida[clave.slice(PREFIJO_CATEGORIA_CUENTA.length)] = categoryId;
+  }
+  return salida;
+}
+
 export type MaxFotos = number | null;
 
 // Punto 5 del ADENDO — "galería por URL: respetar max_pictures; la
@@ -158,30 +179,39 @@ export type EstadoInicialFormulario = {
   modoPrueba: boolean;
   // Solo al cargar una publicación de Falabella desde el historial: lo propio
   // de Falabella (categoría, atributos, medidas) para precargar su sección.
-  falabella?: { categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
+  falabella?: { categoriaId: number; atributos: Record<string, string>; precioNormal: number; precioOferta: number; ofertaDesde: string; ofertaHasta: string; medidas: { largo: number; ancho: number; alto: number; peso: number } };
 };
 
 // Cargar/Reintentar y Duplicar de una fila de FALABELLA: mismo criterio que el
 // de Mercado Libre — Reintentar deja marcada la cuenta de Falabella, Duplicar
 // la deja desmarcada; todo lo demás se copia igual. El precio de «Datos
-// generales» es la oferta (el precio normal se vuelve a calcular).
+// generales» solo precarga; el precio normal y la promo vuelven como se guardaron.
 export function construirEstadoInicialFalabella(
   p: {
     cuentaId: string;
-    borrador: { sku: string; titulo: string; descripcion: string; precioOferta: number; stock: number; imagenes: string[]; categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
+    borrador: { sku: string; titulo: string; descripcion: string; precioNormal: number; precioOferta: number; ofertaDesde: string; ofertaHasta: string; stock: number; imagenes: string[]; categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
   },
-  modo: "reintentar" | "duplicar"
+  modo: "reintentar" | "duplicar",
+  modoPruebaPorDefecto = false
 ): EstadoInicialFormulario {
   const b = p.borrador;
   return {
-    ...estadoInicialVacioBase(),
+    ...estadoInicialVacioBase(modoPruebaPorDefecto),
     cuentasIncluidas: modo === "reintentar" ? [p.cuentaId] : [],
     datosPorCuenta: { [p.cuentaId]: { titulo: b.titulo, descripcion: b.descripcion, portadaUrl: b.imagenes[0] ?? "" } },
-    precio: String(b.precioOferta),
+    precio: String(b.precioOferta || b.precioNormal),
     stock: String(b.stock),
     sku: b.sku,
     imagenes: b.imagenes,
-    falabella: { categoriaId: b.categoriaId, atributos: b.atributos, medidas: b.medidas },
+    falabella: {
+      categoriaId: b.categoriaId,
+      atributos: b.atributos,
+      precioNormal: b.precioNormal,
+      precioOferta: b.precioOferta,
+      ofertaDesde: (b.ofertaDesde ?? "").slice(0, 10),
+      ofertaHasta: (b.ofertaHasta ?? "").slice(0, 10),
+      medidas: b.medidas,
+    },
   };
 }
 
@@ -501,12 +531,12 @@ export type ItemImportado = {
 // a mano para cuál cuenta es cada campo) — `cuentasIncluidas` queda
 // vacío a propósito, igual que "Duplicar". Recibe los ids de cuenta en
 // vez de Cuenta[] completo para poder probarse sin React.
-export function construirEstadoInicialDesdeImportacion(cuentaIds: string[], item: ItemImportado): EstadoInicialFormulario {
+export function construirEstadoInicialDesdeImportacion(cuentaIds: string[], item: ItemImportado, modoPruebaPorDefecto = false): EstadoInicialFormulario {
   const portada = item.imagenes[0] ?? "";
   const datosPorCuenta: Record<string, DatosCuentaTexto> = {};
   for (const id of cuentaIds) datosPorCuenta[id] = { titulo: item.titulo, descripcion: item.descripcion, portadaUrl: portada };
   return {
-    ...estadoInicialVacioBase(),
+    ...estadoInicialVacioBase(modoPruebaPorDefecto),
     datosPorCuenta,
     precio: item.precio,
     stock: item.stock || "1",
@@ -521,7 +551,9 @@ export function construirEstadoInicialDesdeImportacion(cuentaIds: string[], item
 // propósito en vez de importarla desde un componente "use client" (este
 // archivo tiene que seguir siendo importable sin DOM/React, igual que
 // el resto de formulario-logica.ts).
-function estadoInicialVacioBase(): EstadoInicialFormulario {
+// `modoPruebaPorDefecto` es true solo en staging (cuentas reales de ML: lo que
+// se publique allí debe salir pausado); en producción llega desmarcada.
+function estadoInicialVacioBase(modoPruebaPorDefecto = false): EstadoInicialFormulario {
   return {
     cuentasIncluidas: [],
     datosPorCuenta: {},
@@ -536,7 +568,7 @@ function estadoInicialVacioBase(): EstadoInicialFormulario {
     categoriasOverride: {},
     variantes: null,
     portadasPorVariante: {},
-    modoPrueba: true,
+    modoPrueba: modoPruebaPorDefecto,
   };
 }
 

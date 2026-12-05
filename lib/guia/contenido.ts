@@ -55,7 +55,8 @@ export const GUIA: GrupoGuia[] = [
           "El Dueño toca «Poner meta del día» y escribe la cifra (por ejemplo 5.000.000). La meta vale todos los días hasta cambiarla; cuando las ventas del día la cruzan con la pantalla abierta, Zilonix celebra.",
           "Para dejarlo en un televisor, toca «⛶ Modo TV»: ocupa toda la pantalla. Sales con «Salir del modo TV» o la tecla Esc.",
           "A la derecha está el mapa de Colombia: cada departamento con ventas de hoy se enciende (más grande, más plata) y debajo de la gráfica ves el ranking por departamento. Cuando entra una venta (Mercado Libre o Falabella), cae una estela hasta su departamento y estalla en un brillo. Toca «✨ Probar efecto» para verlo sin esperar una venta. Las ventas guardadas antes del mapa salen como «sin ubicar».",
-          "Con «Hoy | Ayer», arriba a la derecha, ves también lo de ayer: el día completo (vendido, pedidos, gráfica por hora, mapa y ranking por departamento) comparado contra anteayer. Mientras ves ayer no hay estelas ni sonido; toca «Hoy» para volver a lo de hoy en vivo.",
+          "Al lado del ranking por departamento está el ranking «Por categoría»: lo vendido en cada categoría. En las ventas de Mercado Libre la categoría sale sola de la publicación: es la categoría principal de Mercado Libre (por ejemplo, «Hogar, Muebles y Jardín»), no tienes que llenar nada. Falabella no manda la categoría en el pedido, así que esas ventas usan la categoría del SKU (asígnala en Productos → Crear producto (SKU)). Las ventas cuya categoría no se pudo saber se cuentan aparte, debajo de la lista; al abrir En vivo, las de Mercado Libre pueden tardar unos segundos en aparecer.",
+          "Con «Hoy | Ayer», arriba a la derecha, ves también lo de ayer: el día completo (vendido, pedidos, gráfica por hora, mapa y rankings por departamento y por categoría) comparado contra anteayer. Mientras ves ayer no hay estelas ni sonido; toca «Hoy» para volver a lo de hoy en vivo.",
           "San Andrés y Providencia salen en el recuadro de arriba a la izquierda del mapa, porque están lejos del continente: sus ventas se encienden ahí.",
           "Arriba a la derecha puedes cambiar a la vista «Constelación»: cada cuenta de Mercado Libre o Falabella es un hexágono y a su alrededor orbitan sus envíos por estado (ventas de hoy, por preparar, listo para despachar, en camino, novedad y entregado hoy). En el centro está ZIX, la mascota de Zilonix, de pie sobre su plataforma: cuando entra una venta salta dando una vuelta completa, dice «¡Venta!» y lanza un destello verde hasta la burbuja «Ventas» de la cuenta que vendió. Cuando un estado sube, viaja una partícula hasta su burbuja, y a la derecha ves los últimos movimientos del día. También ves la plata: el total vendido hoy en la tarjeta «Ventas hoy» y debajo de ZIX, y lo que vendió cada tienda dentro de su hexágono (pasa el mouse para ver la cifra completa). Falabella no avisa al instante como Mercado Libre: sus cambios aparecen cuando corre su sincronización (cada pocas horas, o al tocar «Traer ventas» en Finanzas), por eso llegan en tandas. Si tienes más de 4 tiendas, en grande salen las 4 que más venden hoy y las demás flotan alrededor en pequeño (pasa el mouse para ver su nombre y sus números). Toca una pequeña para verla en grande: cambia de lugar con la cuarta. Tócala otra vez para volver al orden normal. Cuando una tienda pequeña vende, ZIX lanza el destello hasta ella y se enciende. Caben hasta 30 tiendas. Zilonix recuerda la vista que elegiste en ese navegador.",
         ],
@@ -77,7 +78,10 @@ export const GUIA: GrupoGuia[] = [
           "Acepta los permisos: Mercado Libre te devuelve a Zilonix con la cuenta conectada.",
           "Repite por cada cuenta que manejes. Todas quedan en la misma empresa.",
         ],
-        consejos: ["Si una cuenta aparece con error, vuelve a conectarla: suele pasar cuando se cambia la clave en Mercado Libre."],
+        consejos: [
+          "Si una cuenta aparece con error, vuelve a conectarla: suele pasar cuando se cambia la clave en Mercado Libre.",
+          "Si una cuenta pierde la conexión, arriba de todas las pantallas sale un aviso rojo «Mercado Libre desconectado» con el nombre de la cuenta. Vuelve a conectarla aquí y el aviso desaparece solo; mientras siga caída no entran ventas ni avisos.",
+        ],
       },
       {
         id: "conectar-ia",
@@ -285,8 +289,15 @@ export const GUIA: GrupoGuia[] = [
         pasos: [
           "Revisa el estado real de cada publicación en cada promoción.",
           "Participa o sal de una promoción. El precio mínimo de Finanzas siempre es el límite.",
+          "Con «Respetar siempre la tabla maestra» puedes escribir reglas adicionales, pulsar «Interpretar» y confirmar. Bajo el texto ves «Activa» con la lista de lo que se aplica; si dice «Guardada pero NO activa», vuelve a pulsar «Interpretar» y confirma: hasta entonces no se aplica.",
+          "Al aplicar una regla, el resultado cuenta promociones (una publicación puede tener varias): cada una sale como participó, falló u omitida, con el motivo. Una omitida no es un error: por ejemplo, «Ya participa en esta promoción a $ 89.900; nada que modificar».",
         ],
-        consejos: ["Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen."],
+        consejos: [
+          "Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen.",
+          "Promociones compartidas con Mercado Libre: si guardas una regla de tolerancia (por ejemplo, «hasta $5.000 por debajo del piso»), se entra en las compartidas cuando lo que recibes —el precio más lo que aporta Mercado Libre— queda dentro de esa tolerancia o por encima del piso. Esto vale para cualquier tipo, también «Precio inteligente»: ahí el precio lo pone Mercado Libre y solo se acepta su propuesta tal cual si cumple tu regla.",
+          "Si una promoción compartida no cumple tu regla de tolerancia, queda omitida y te avisa en Auditar con la alerta «No cumplió la tolerancia», cuánto recibirías y cuánto te falta para el piso. Filtra por Resultado → «No cumplió la tolerancia» para verlas todas.",
+          "Si al dejar de participar ves «Mercado Libre volvió a inscribir el producto», tu cuenta tiene activada la participación automática en las campañas con aporte de Mercado Libre (como «Precio inteligente»): Mercado Libre acepta la salida pero mete el producto otra vez. Para que quede firme: en Mercado Libre abre Promociones, toca el engranaje ⚙️ (a la derecha de «Promociones según tu rentabilidad»), apaga la participación automática y vuelve a pulsar «Dejar de participar» en Zilonix.",
+        ],
       },
       {
         id: "publicidad",

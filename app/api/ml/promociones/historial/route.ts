@@ -14,7 +14,7 @@ const TAMANO_PAGINA = 50;
 const ESTADOS = ["pendiente", "aceptada", "rechazada", "ejecutada", "fallida"] as const;
 // Pestaña «Auditar»: tope de filas ejecutadas que se revisan contra el piso por consulta.
 const TOPE_CANDIDATAS_BAJO_PISO = 5000;
-const RESULTADOS = ["ok", "error", "no-aplicada", "bajo-piso"] as const;
+const RESULTADOS = ["ok", "error", "no-aplicada", "bajo-piso", "tolerancia"] as const;
 
 export async function GET(request: Request) {
   const sesion = await resolverSesionYEmpresa();
@@ -110,6 +110,7 @@ export async function GET(request: Request) {
       if (resultado === "error") condiciones.push(eq(promocionesAcciones.estado, "fallida"));
       else if (resultado === "no-aplicada") condiciones.push(sinAplicar);
       else if (resultado === "bajo-piso") condiciones.push(condicionBajoPiso());
+      else if (resultado === "tolerancia") condiciones.push(sql`${promocionesAcciones.resultadoMl}->>'alerta' = 'tolerancia'`);
       else condiciones.push(or(sinAplicar, eq(promocionesAcciones.estado, "fallida"), condicionBajoPiso()) as SQL);
     } else {
       if (resultado === "ok") condiciones.push(eq(promocionesAcciones.estado, "ejecutada"));
@@ -141,6 +142,8 @@ export async function GET(request: Request) {
           pendientes: sql<number>`count(*) filter (where ${promocionesAcciones.estado} in ('pendiente', 'aceptada'))`.mapWith(Number),
           noApi: sql<number>`count(*) filter (where ${promocionesAcciones.estado} = 'rechazada' and ${promocionesAcciones.resultadoMl}->>'regla' = 'salir')`.mapWith(Number),
           omitidas: sql<number>`count(*) filter (where ${promocionesAcciones.estado} = 'rechazada' and coalesce(${promocionesAcciones.resultadoMl}->>'regla', '') <> 'salir')`.mapWith(Number),
+          // Alerta (5-dic-2026): de las omitidas, las compartidas que no cumplieron la tolerancia.
+          tolerancia: sql<number>`count(*) filter (where ${promocionesAcciones.resultadoMl}->>'alerta' = 'tolerancia')`.mapWith(Number),
           simulada: sql<boolean>`bool_or(${promocionesAcciones.modoSimulacion})`,
           regla: sql<string | null>`max(${promocionesAcciones.resultadoMl}->>'regla')`,
           usuarioNombre: sql<string | null>`max(coalesce(${usuarios.nombre}, ${usuarios.email}))`,

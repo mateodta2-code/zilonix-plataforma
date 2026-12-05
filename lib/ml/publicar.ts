@@ -2,7 +2,6 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasMl, productosMl, publicaciones } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { conConcurrenciaLimitada } from "@/lib/concurrencia";
 import { obtenerAccessTokenVigente } from "@/lib/ml/cuentas";
 import {
   actualizarItemMl,
@@ -12,6 +11,7 @@ import {
   domainDiscoveryMl,
   leerAtributosCategoriaMl,
   leerCategoriaMl,
+  leerArbolCompletoSitioMl,
   leerCategoriasRaizMl,
   leerCuentaMl,
   type NodoCategoriaMl,
@@ -151,6 +151,10 @@ export type EntradaArbolCategorias = {
   pathFromRoot: NodoCategoriaMl[];
 };
 
+// Entrada interna del caché: lleva el nombre ya normalizado para no
+// normalizar ~12 k nombres en cada búsqueda.
+type EntradaArbolInterna = EntradaArbolCategorias & { nombreNormalizado: string };
+
 // Quita tildes/mayúsculas para comparar nombres de categoría sin
 // depender de cómo el usuario los escriba ("bell", "Belleza", "BELLEZA"
 // deben encontrar lo mismo).
@@ -164,45 +168,22 @@ function normalizarNombreCategoria(texto: string): string {
 
 const TTL_ARBOL_CATEGORIAS_MS = 24 * 60 * 60 * 1000;
 
-// Mismo tope ya usado para cualquier llamada concurrente a Mercado
-// Libre en el resto de lib/ml/ (ver lib/concurrencia.ts — clip.ts,
-// promocionesParticipando.ts, promocionesEjecucion.ts, despachos.ts,
-// todos entre 2 y 5). El árbol de un sitio real puede tener miles de
-// categorías: disparar 20 GET /categories/{id} a la vez (como antes)
-// es mucho más de lo que el resto del código considera seguro y puede
-// gatillar un 429 real de Mercado Libre, que corta TODA la búsqueda
-// (pedir(), lib/ml/cliente.ts). Un pool fijo de 4 "trabajadores" tarda
-// más en construir el árbol completo, pero eso solo pasa la PRIMERA
-// vez por sitio — después queda cacheado 24h (ver TTL arriba).
-const CONCURRENCIA_ARBOL_CATEGORIAS = 4;
+const cacheArbolCategoriasPorSitio = new Map<string, { entradas: EntradaArbolInterna[]; expiraTs: number }>();
+const construccionArbolEnProgresoPorSitio = new Map<string, Promise<EntradaArbolInterna[]>>();
 
-const cacheArbolCategoriasPorSitio = new Map<string, { entradas: EntradaArbolCategorias[]; expiraTs: number }>();
-const construccionArbolEnProgresoPorSitio = new Map<string, Promise<EntradaArbolCategorias[]>>();
-
-// Recorre TODO el árbol real del sitio (raíces → hojas) por niveles,
-// con concurrencia limitada dentro de cada nivel (conConcurrenciaLimitada,
-// lib/concurrencia.ts — nunca un Promise.all sin tope). `pathFromRoot` de
-// cada categoría sale directo de leerCategoriaMl (mismo GET
-// /categories/{id} de siempre) — nunca se arma a mano acumulando nombres
-// nivel por nivel. Si Mercado Libre falla a mitad de camino (429/timeout),
-// esto rechaza tal cual (LimiteMercadoLibreError/MlNoDisponibleError,
-// lib/ml/cliente.ts) — el llamador (la ruta) ya traduce esos tipos a un
-// mensaje claro en español, nunca se traga el error acá.
-async function construirArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolCategorias[]> {
-  const raices = await leerCategoriasRaizMl(siteId, token);
-  const entradas: EntradaArbolCategorias[] = [];
-  let nivelActual = raices.map((r) => r.id);
-  while (nivelActual.length > 0) {
-    const detalles = await conConcurrenciaLimitada(nivelActual, CONCURRENCIA_ARBOL_CATEGORIAS, (id) => leerCategoriaMl(id));
-    const siguienteNivel: string[] = [];
-    for (const cat of detalles) {
-      const esHoja = cat.childrenCategories.length === 0;
-      entradas.push({ categoryId: cat.categoryId, categoryName: cat.categoryName, esHoja, pathFromRoot: cat.pathFromRoot });
-      if (!esHoja) siguienteNivel.push(...cat.childrenCategories.map((c) => c.id));
-    }
-    nivelActual = siguienteNivel;
-  }
-  return entradas;
+// Una sola llamada (GET /sites/{siteId}/categories/all, leerArbolCompletoSitioMl)
+// en vez de recorrer el árbol con un GET por categoría (~25-30 min en MCO).
+// Si Mercado Libre falla, esto rechaza tal cual (LimiteMercadoLibreError/
+// MlNoDisponibleError) — la ruta ya lo traduce a un mensaje en español.
+async function construirArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolInterna[]> {
+  const todas = await leerArbolCompletoSitioMl(siteId, token);
+  return todas.map((c) => ({
+    categoryId: c.id,
+    categoryName: c.name,
+    nombreNormalizado: normalizarNombreCategoria(c.name),
+    esHoja: c.childrenCategories.length === 0,
+    pathFromRoot: c.pathFromRoot.length > 0 ? c.pathFromRoot : [{ id: c.id, name: c.name }],
+  }));
 }
 
 // Caché en memoria por sitio (MCO, MLA, MLB…) con expiración — el árbol
@@ -210,7 +191,7 @@ async function construirArbolPlanoDelSitio(siteId: string, token: string): Promi
 // recorrerlo entero en cada tecla. Si dos pedidos llegan mientras se está
 // construyendo (típico del buscador con debounce), comparten la MISMA
 // promesa en vez de recorrer el árbol dos veces en paralelo.
-async function obtenerArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolCategorias[]> {
+async function obtenerArbolPlanoDelSitio(siteId: string, token: string): Promise<EntradaArbolInterna[]> {
   const cacheado = cacheArbolCategoriasPorSitio.get(siteId);
   if (cacheado && Date.now() < cacheado.expiraTs) return cacheado.entradas;
   const enProgreso = construccionArbolEnProgresoPorSitio.get(siteId);
@@ -225,6 +206,15 @@ async function obtenerArbolPlanoDelSitio(siteId: string, token: string): Promise
   return promesa;
 }
 
+// Dispara la descarga del árbol sin esperarla, para que la primera
+// búsqueda de la persona ya lo encuentre en memoria. Comparte la promesa
+// en progreso (no duplica descargas) y nunca lanza.
+export function calentarArbolCategorias(siteId: string, token: string): void {
+  obtenerArbolPlanoDelSitio(siteId, token).catch(() => {
+    console.warn(`[publicar] No se pudo calentar el árbol de categorías de ${siteId}.`);
+  });
+}
+
 // §4, función hermana — búsqueda manual para cuando la detección
 // automática por título (resolverCategoria, domain_discovery) se
 // equivoca. Busca por NOMBRE real de categoría dentro del árbol del
@@ -235,16 +225,14 @@ export async function buscarCategoriasPorNombre(siteId: string, texto: string, t
   const consulta = normalizarNombreCategoria(texto);
   if (!consulta) return [];
   const entradas = await obtenerArbolPlanoDelSitio(siteId, token);
-  const coincidencias = entradas.filter((e) => normalizarNombreCategoria(e.categoryName).includes(consulta));
+  const coincidencias = entradas.filter((e) => e.nombreNormalizado.includes(consulta));
   coincidencias.sort((a, b) => {
-    const nombreA = normalizarNombreCategoria(a.categoryName);
-    const nombreB = normalizarNombreCategoria(b.categoryName);
-    const prefijoA = nombreA.startsWith(consulta) ? 0 : 1;
-    const prefijoB = nombreB.startsWith(consulta) ? 0 : 1;
+    const prefijoA = a.nombreNormalizado.startsWith(consulta) ? 0 : 1;
+    const prefijoB = b.nombreNormalizado.startsWith(consulta) ? 0 : 1;
     if (prefijoA !== prefijoB) return prefijoA - prefijoB;
-    return nombreA.length - nombreB.length;
+    return a.nombreNormalizado.length - b.nombreNormalizado.length;
   });
-  return coincidencias.slice(0, limite);
+  return coincidencias.slice(0, limite).map(({ nombreNormalizado: _omitido, ...e }) => e);
 }
 
 // §6 — GET /categories/{id}, max_pictures_per_item. Error real evitado:
@@ -277,7 +265,11 @@ export type AtributosObligatoriosResueltos = {
 export async function resolverAtributosObligatorios(
   categoryId: string,
   atributosExtraEntrada: Record<string, string>,
-  titulo: string
+  titulo: string,
+  // Categoría propia de una cuenta (distinta de la de referencia): solo se
+  // mandan los atributos que ESA categoría define — Mercado Libre rechaza
+  // la publicación si llega un atributo que su categoría no tiene.
+  soloAtributosDeLaCategoria = false
 ): Promise<AtributosObligatoriosResueltos> {
   const todos = (await leerAtributosCategoriaMl(categoryId)) as DefinicionAtributoMl[];
   const obligatorios = todos.filter((a) => a.tags?.required);
@@ -294,6 +286,7 @@ export async function resolverAtributosObligatorios(
     let texto = String(valorCrudo);
     if (CAMPOS_NUMERICOS.test(id) && !esValorNumericoValido(texto)) continue; // ej. "N/A" en un campo numérico — se omite, nunca se manda basura
     const defAtributo = todos.find((a) => a.id === id);
+    if (soloAtributosDeLaCategoria && !defAtributo) continue;
     if (defAtributo) texto = canonicalizarValorListaCerrada(defAtributo, texto); // puede lanzar — lista cerrada real
     if (defAtributo?.value_type === "number_unit" && defAtributo.allowed_units?.length) {
       const conUnidad = normalizarNumeroConUnidad(defAtributo, texto); // puede lanzar UnidadInvalidaError — antes de llamar a ML
@@ -605,11 +598,23 @@ export async function publicarProductoEnCuenta(
   if (producto.sku) atributosDimensiones.push({ id: "SELLER_SKU", value_name: producto.sku });
 
   // 3.8 — categoría + atributos obligatorios, con caché compartido entre cuentas.
-  const claveCache = `${siteId}::${titulo}`;
+  // Categoría por cuenta: primero la clave `cuenta::<id>` (una por cuenta),
+  // luego la clave vieja `siteId::título` (productos ya guardados), luego la
+  // detección automática. La clave del caché incluye el categoryId manual
+  // para no mezclar dos cuentas con el mismo título y distinta categoría.
+  const overrides = producto.categoriasOverride ?? {};
+  const claveTitulo = `${siteId}::${titulo}`;
+  const categoriaPropia = overrides[`cuenta::${cuenta.id}`];
+  const categoriaViejaPorTitulo = overrides[claveTitulo];
+  const categoriaManual = categoriaPropia || categoriaViejaPorTitulo;
+  const categoriasDistintasEntreCuentas = new Set(Object.entries(overrides).filter(([k, v]) => k.startsWith("cuenta::") && v).map(([, v]) => v));
+  // Solo se descartan atributos ajenos cuando de verdad hay más de una
+  // categoría; con una sola categoría el comportamiento no cambia.
+  const filtrarAtributosAjenos = Boolean(categoriaPropia) && (categoriaViejaPorTitulo ? categoriaPropia !== categoriaViejaPorTitulo : categoriasDistintasEntreCuentas.size > 1);
+  const claveCache = categoriaManual ? `${claveTitulo}::${categoriaManual}::${filtrarAtributosAjenos ? "propia" : "comun"}` : claveTitulo;
   if (!categoriasCache[claveCache]) {
-    const categoriaManual = (producto.categoriasOverride ?? {})[claveCache];
     const cat = categoriaManual ? await leerCategoriaPorId(categoriaManual) : await resolverCategoria(siteId, titulo, token);
-    const { atributos, asumidos, emptyGtinReasonDef, brandDef, paqueteIds } = await resolverAtributosObligatorios(cat.categoryId, atributosExtra, titulo);
+    const { atributos, asumidos, emptyGtinReasonDef, brandDef, paqueteIds } = await resolverAtributosObligatorios(cat.categoryId, atributosExtra, titulo, filtrarAtributosAjenos);
     categoriasCache[claveCache] = { categoryId: cat.categoryId, categoryName: cat.categoryName, atributos, asumidos, emptyGtinReasonDef, brandDef, paqueteIds };
   }
   const { categoryId, categoryName, asumidos, emptyGtinReasonDef, brandDef, paqueteIds } = categoriasCache[claveCache];

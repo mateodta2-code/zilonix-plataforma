@@ -15,6 +15,7 @@ const CON_MAESTRA = { total: 12, actualizadoTs: null };
 
 type LlamadaRegla = Record<string, unknown>;
 let llamadasRegla: LlamadaRegla[];
+let conReinscrita = false;
 let llamadasTexto: { url: string; metodo: string; cuerpo: LlamadaRegla }[];
 function filaLista(itemId: string) {
   return {
@@ -29,6 +30,7 @@ let respuestaInterpretar: { status: number; body: unknown };
 beforeEach(() => {
   llamadasRegla = [];
   llamadasTexto = [];
+  conReinscrita = false;
   respuestaInterpretar = {
     status: 200,
     body: { entendido: ["no entrar en promociones cuyo nombre contenga «black friday»"], noEntendido: ["que sea bonito"], json: { version: 1 } },
@@ -61,7 +63,9 @@ beforeEach(() => {
               salieron: 1,
               errores: 1,
               noPermitidas: 1,
+              reinscritas: conReinscrita ? 1 : 0,
               filas: [
+                ...(conReinscrita ? [{ itemId: "MLM9", cuentaMlId: "c", tituloProducto: "Colágeno", tipoPromocion: "SMART", estado: "reinscrita", error: null }] : []),
                 { itemId: "MLM1", cuentaMlId: "c", tituloProducto: "Taza", tipoPromocion: "DEAL", estado: "salio", error: null },
                 { itemId: "MLM2", cuentaMlId: "c", tituloProducto: "Plato", tipoPromocion: "PRICE_DISCOUNT", estado: "error", error: "ML dijo que no" },
                 { itemId: "MLM3", cuentaMlId: "c", tituloProducto: "Vaso", tipoPromocion: "DOD", estado: "no_permitida", error: "No se puede salir por API" },
@@ -212,6 +216,21 @@ describe("PaginaPromocionesReal — «Dejar de participar en todas»", () => {
     expect(llamadasRegla[0]).toMatchObject({ regla: "salir-todas", vistaPrevia: true });
     expect(llamadasRegla[0].seleccion).toHaveLength(2); // solo las seleccionadas
     expect(llamadasRegla[0].confirmado).toBeUndefined();
+  });
+
+  // Caso real (4-dic, Frank ML BGT): ML vuelve a inscribir solo el producto.
+  it("si ML volvió a inscribir alguna, muestra el conteo y los pasos para apagar la participación automática", async () => {
+    conReinscrita = true;
+    montar();
+    await marcarTodas();
+    fireEvent.click(screen.getByLabelText("Dejar de participar en todas las promociones"));
+    fireEvent.click(botonAplicar("Revisar y dejar de participar…"));
+    await waitFor(() => screen.getByRole("button", { name: "Sí, dejar de participar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sí, dejar de participar" }));
+
+    await waitFor(() => expect(screen.getByText(/1 volvieron a entrar solas/)).toBeTruthy());
+    expect(screen.getByRole("alert").textContent).toContain("Apaga la participación automática");
+    expect(screen.getByText(/MLM9 · Colágeno · Precio inteligente — Mercado Libre lo volvió a inscribir solo/)).toBeTruthy();
   });
 
   it("al confirmar: manda confirmado:true y muestra el resumen y el resultado por publicación", async () => {
@@ -514,5 +533,87 @@ describe("PaginaPromocionesReal — «Seleccionar todas» visible", () => {
     expect(Number(/width:\s*(\d+)px/.exec(bloque('.filaCheck input[type="checkbox"]'))?.[1])).toBeGreaterThanOrEqual(20);
     expect(Number(/height:\s*(\d+)px/.exec(bloque('.filaCheck input[type="checkbox"]'))?.[1])).toBeGreaterThanOrEqual(20);
     expect(css).toContain("accent-color: var(--azul-metal-3)");
+  });
+});
+
+// 4-dic-2026 — caso SOZSTORE: la pantalla no decía si las reglas adicionales
+// estaban activas, y el resultado contaba promociones como si fueran
+// publicaciones, con las omitidas en rojo de error.
+describe("PaginaPromocionesReal — estado de reglas adicionales y resultado del lote", () => {
+  const TEXTO = "Compartidas: hasta $5.000 bajo el piso";
+  function montarConReglas(estado: unknown) {
+    return render(
+      <PaginaPromocionesReal
+        cuentas={CUENTAS}
+        puedeEjecutar
+        puedeAprobar
+        resumenMaestraSku={CON_MAESTRA}
+        reglasAdicionalesIniciales={[{ cuentaId: CUENTAS[0].id, texto: TEXTO, estado: estado as never }]}
+      />
+    );
+  }
+
+  it("reglas activas: «Activa» con la lista legible, también en el modal «Aplicar regla»", async () => {
+    montarConReglas({ estado: "activa", lineas: ["participar aunque el máximo quede hasta $ 5.000 por debajo del piso"] });
+    fireEvent.click(screen.getByLabelText("Respetar siempre la tabla maestra de SKU con precios mínimos"));
+    // Bajo el campo y dentro del modal (que siempre está en el DOM).
+    expect(screen.getAllByText("Activa")).toHaveLength(2);
+    expect(screen.getAllByText(/hasta \$ 5\.000 por debajo del piso/)).toHaveLength(2);
+    await marcarTodas();
+    fireEvent.click(botonAplicar());
+    expect(screen.getByText("Se aplicarán también tus reglas adicionales:")).toBeTruthy();
+  });
+
+  it("texto guardado sin JSON válido: «Guardada pero NO activa — pulsa Interpretar» y el modal dice que NO se aplicarán", async () => {
+    montarConReglas({ estado: "no_activa", motivo: "Guardada pero NO activa — pulsa Interpretar y confirma." });
+    fireEvent.click(screen.getByLabelText("Respetar siempre la tabla maestra de SKU con precios mínimos"));
+    expect(screen.getAllByText(/Guardada pero NO activa — pulsa Interpretar/)).toHaveLength(2);
+    expect(screen.queryByText("Activa")).toBeNull();
+    await marcarTodas();
+    fireEvent.click(botonAplicar());
+    expect(screen.getByText("Tus reglas adicionales NO se aplicarán:")).toBeTruthy();
+  });
+
+  it("tras «Confirmar y guardar» queda «Activa» con lo entendido (no desaparece)", async () => {
+    montarConReglas(null);
+    fireEvent.click(screen.getByLabelText("Respetar siempre la tabla maestra de SKU con precios mínimos"));
+    fireEvent.click(screen.getByRole("button", { name: "Interpretar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar y guardar" }));
+    await waitFor(() => expect(screen.getAllByText("Activa")).toHaveLength(2));
+    expect(screen.getAllByText(/«black friday»/).length).toBeGreaterThan(0);
+  });
+
+  it("resultado: cuenta promociones de N publicaciones y las omitidas no salen en rojo", async () => {
+    const fetchBase = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { body?: string }) => {
+        if (url === "/api/ml/promociones/publicaciones/reglas-aplicar") {
+          return {
+            ok: true,
+            json: async () => ({
+              revisadas: 4,
+              participadas: 2,
+              fallidas: 0,
+              omitidas: 2,
+              publicaciones: 1,
+              avisos: [],
+              filas: [
+                { itemId: "MLM1", tituloProducto: "Mar", tipoPromocion: "DEAL", estado: "ejecutada", error: null },
+                { itemId: "MLM1", tituloProducto: "Mar", tipoPromocion: "DEAL", estado: "omitida", error: "Ya participa en esta promoción a $ 89.900; nada que modificar." },
+              ],
+            }),
+          };
+        }
+        return (fetchBase as unknown as (u: string, i?: unknown) => Promise<unknown>)(url, init);
+      })
+    );
+    montar();
+    await marcarTodas();
+    fireEvent.click(botonAplicar());
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(await screen.findByText("4 promociones revisadas de 1 publicación · Participaron: 2 · Fallaron: 0 · Omitidas: 2")).toBeTruthy();
+    const omitida = screen.getByText(/nada que modificar/);
+    expect(omitida.getAttribute("style")).toContain("var(--texto-suave)");
   });
 });

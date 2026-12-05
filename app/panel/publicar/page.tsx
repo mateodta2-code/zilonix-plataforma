@@ -19,6 +19,7 @@ import type { ProductoHistorial } from "./HistorialPublicaciones";
 import { importarItemCompleto } from "./importadores/importar-item";
 import type { ItemImportado } from "./formulario-logica";
 import { cloudinaryConfigurado } from "@/lib/cloudinary";
+import { esStaging } from "@/lib/entorno";
 
 // Parte 2 (página única, estructura de Zilonix OS) — reemplaza las 4
 // pantallas sueltas de la Parte 1 (/panel/publicar historial,
@@ -130,9 +131,16 @@ export default async function PublicarPage({
   // null = Mercado Libre no deja traer ese ítem por la API (403/404,
   // típico de una publicación ajena) — nunca se reintenta scrapeando.
   let itemImportado: ItemImportado | null = null;
+  let errorImportacion: string | undefined;
   const cuentaImportar = cuentas.find((c) => c.id === searchParams.importarCuentaId);
   if (cuentaImportar && searchParams.importarItemId) {
-    itemImportado = await importarItemCompleto(empresa.id, cuentaImportar.id, searchParams.importarItemId);
+    // La página nunca debe lanzar por esto (401/429/cuenta desconectada).
+    try {
+      itemImportado = await importarItemCompleto(empresa.id, cuentaImportar.id, searchParams.importarItemId);
+    } catch (error) {
+      console.error("[publicar] no se pudo traer la publicación importada:", error instanceof Error ? error.message.slice(0, 300) : "error desconocido");
+      errorImportacion = "No se pudo traer la publicación importada (Mercado Libre no respondió o la cuenta necesita reconectarse).";
+    }
   }
 
   return (
@@ -151,9 +159,11 @@ export default async function PublicarPage({
         itemImportado={itemImportado}
         importarOrigen={searchParams.importarOrigen ?? ""}
         importarSkuNoEncontrado={searchParams.importarSkuNoEncontrado ?? ""}
+        errorImportacion={errorImportacion}
         cloudinaryConfigurado={cloudinaryConfigurado()}
         canva={searchParams.canva ?? ""}
         canvaCodigo={searchParams.codigo ?? ""}
+        modoPruebaPorDefecto={esStaging()}
       />
     </>
   );

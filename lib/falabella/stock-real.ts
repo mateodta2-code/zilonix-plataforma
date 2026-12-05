@@ -52,7 +52,8 @@ export async function stockRealPorSku(tx: Tx, empresaId: string): Promise<StockR
     const codigo = normalizar(s.codigo);
     if (!codigo) continue;
     codigosInventario.add(codigo);
-    entrada(codigo).propio += disponibles.get(s.id) ?? 0;
+    // disponiblePublicadoTx ya lleva cada bodega a 0; el piso aquí es por SKU.
+    entrada(codigo).propio += Math.max(0, disponibles.get(s.id) ?? 0);
   }
 
   // Convenio (modo bodega). La función ya filtra convenio activo, modo

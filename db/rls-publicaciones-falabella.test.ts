@@ -15,7 +15,7 @@ describe("publicaciones_falabella (RLS)", () => {
     titulo: "Producto de prueba",
     descripcion: "Descripción de prueba",
     modelo: "Marca",
-    precioOferta: 10000,
+    precioNormal: 10000,
     stock: 1,
     categoriaId: 1,
     imagenes: ["https://x.com/1.jpg"],

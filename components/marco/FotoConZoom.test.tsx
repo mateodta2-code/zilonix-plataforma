@@ -77,4 +77,27 @@ describe("FotoConZoom — modal (fix-despachos-zoom-modal)", () => {
     const imagenModal = within(screen.getByRole("dialog")).getByRole("img");
     expect(imagenModal.getAttribute("src")).toBe(SRC);
   });
+
+  // Foto que falló antes de que React hidratara: el evento `error` ya
+  // pasó, así que la única pista es `complete` + `naturalWidth === 0`.
+  it("si la foto ya había fallado antes de hidratar, muestra las iniciales (no el ícono roto)", () => {
+    const completo = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete");
+    const ancho = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth");
+    Object.defineProperty(HTMLImageElement.prototype, "complete", { configurable: true, get: () => true });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => 0 });
+    try {
+      render(<FotoConZoom src={SRC} alt={ALT} />);
+      expect(screen.queryByRole("button", { name: /ver foto ampliada/i })).toBeNull();
+    } finally {
+      if (completo) Object.defineProperty(HTMLImageElement.prototype, "complete", completo);
+      else delete (HTMLImageElement.prototype as { complete?: boolean }).complete;
+      if (ancho) Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", ancho);
+      else delete (HTMLImageElement.prototype as { naturalWidth?: number }).naturalWidth;
+    }
+  });
+
+  it("una foto que todavía está cargando NO se marca como fallida", () => {
+    render(<FotoConZoom src={SRC} alt={ALT} />);
+    expect(screen.getByRole("button", { name: /ver foto ampliada/i })).not.toBeNull();
+  });
 });

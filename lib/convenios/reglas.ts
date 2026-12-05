@@ -66,7 +66,7 @@ export type MotivoSinDespachoAutomatico =
   | "venta_vieja"
   | "convenio_inactivo"
   | "sku_no_coincide"
-  | "sin_stock"
+  | "sku_otro_proveedor"
   | "proveedor_no_coincide";
 
 export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico, string> = {
@@ -76,7 +76,7 @@ export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico
   venta_vieja: "No se despachó solo: la venta no es reciente",
   convenio_inactivo: "No se despachó solo: el convenio no está activo",
   sku_no_coincide: "No se despachó solo: el SKU no está en el convenio",
-  sin_stock: "No se despachó solo: sin stock suficiente en el convenio",
+  sku_otro_proveedor: "No se despachó solo: producto de otro proveedor, no va a la bodega del convenio",
   proveedor_no_coincide: "No se despachó solo: algún producto no es de este proveedor",
 };
 
@@ -87,7 +87,12 @@ export type ConvenioParaDecision = {
   creadoTs: Date;
   decididoTs: Date | null;
   terceroId: string | null;
+  // Nombre de la empresa dueña (snapshot del convenio), solo para el aviso
+  // «Producto de otro proveedor, no va a <dueña>».
+  duenaNombre?: string;
   // Modo bodega: disponible por SKU (en mayúscula) de SU bodega. Modo proveedor: se ignora.
+  // Ya no decide si se despacha (regla de Sharel, 4-dic): solo elige el
+  // convenio donde existen todos los SKU cuando hay más de uno.
   stock: Map<string, number>;
 };
 
@@ -100,7 +105,16 @@ export type EntradaDecisionAutomatica = {
   ahora: Date;
 };
 
-export type DecisionAutomatica = { despachar: true; convenioId: string } | { despachar: false; motivo: MotivoSinDespachoAutomatico };
+export type DecisionAutomatica =
+  | { despachar: true; convenioId: string }
+  | { despachar: false; motivo: MotivoSinDespachoAutomatico; duenaNombre?: string };
+
+// Texto del aviso en Pendientes. Con «sku_otro_proveedor» nombra a la dueña
+// cuando se sabe (todas las bodegas recientes son de la misma empresa).
+export function mensajeSinDespachoAutomatico(d: { motivo: MotivoSinDespachoAutomatico; duenaNombre?: string }): string {
+  if (d.motivo === "sku_otro_proveedor" && d.duenaNombre) return `No se despachó solo: producto de otro proveedor, no va a ${d.duenaNombre}`;
+  return MENSAJE_SIN_DESPACHO_AUTOMATICO[d.motivo];
+}
 
 export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): DecisionAutomatica {
   const no = (motivo: MotivoSinDespachoAutomatico): DecisionAutomatica => ({ despachar: false, motivo });
@@ -117,8 +131,18 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
     return no("sku_no_coincide");
   }
   const limite = e.ahora.getTime() - HORAS_VENTA_RECIENTE_AUTOMATICO * 3600_000;
+  // Regla de Sharel (5-dic, Refs #855; reemplaza la del 4-dic): un pedido va
+  // al convenio de BODEGA solo si TODOS sus SKU existen en la dueña
+  // (c.stock.has), haya o no stock — sin stock la reserva deja el saldo en
+  // negativo y la tarjeta dice «Sin stock, escalar a la tienda». Si algún SKU
+  // no existe en ninguna bodega reciente (producto de otro proveedor, o un
+  // pedido mezclado, que no se parte), NO va: se queda en Pendientes de la
+  // tienda con «sku_otro_proveedor». Antes iba igual a la primera bodega y la
+  // dueña recibía tarjetas «SKU no existe en la bodega» que no eran suyas.
   let peor: MotivoSinDespachoAutomatico = "venta_vieja";
   let hayReciente = false;
+  const duenasSinSku = new Set<string>();
+  let hayBodegaSinSku = false;
   for (const c of activos) {
     if (e.pedido.fecha.getTime() < limite || (c.decididoTs && e.pedido.fecha.getTime() <= c.decididoTs.getTime())) continue;
     hayReciente = true;
@@ -127,13 +151,41 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
       peor = "proveedor_no_coincide";
       continue;
     }
-    const enConvenio = lineas.filter((l) => c.stock.has(l.sku));
-    if (enConvenio.length < lineas.length) {
-      if (peor !== "sin_stock" && peor !== "proveedor_no_coincide") peor = "sku_no_coincide";
-      continue;
-    }
-    if (lineas.every((l) => (c.stock.get(l.sku) ?? 0) >= l.cantidad)) return { despachar: true, convenioId: c.id };
-    peor = "sin_stock";
+    if (lineas.every((l) => c.stock.has(l.sku))) return { despachar: true, convenioId: c.id };
+    hayBodegaSinSku = true;
+    duenasSinSku.add(c.duenaNombre ?? "");
+  }
+  if (hayBodegaSinSku) {
+    const [unica] = duenasSinSku;
+    return duenasSinSku.size === 1 && unica ? { despachar: false, motivo: "sku_otro_proveedor", duenaNombre: unica } : no("sku_otro_proveedor");
   }
   return no(hayReciente ? peor : "venta_vieja");
+}
+
+// «No puedo despachar» (Refs #855): la dueña devuelve el pedido a la tienda.
+// Pura: la usan el servidor (validación) y los formularios (etiquetas). El
+// CHECK de despachos_convenio y devolver_despacho_convenio validan lo mismo.
+export type MotivoDevolucionConvenio = "sin_stock" | "producto_danado" | "otro";
+
+export const ETIQUETA_MOTIVO_DEVOLUCION: Record<MotivoDevolucionConvenio, string> = {
+  sin_stock: "Sin stock",
+  producto_danado: "Producto dañado",
+  otro: "Otro",
+};
+
+export const LARGO_MAXIMO_NOTA_DEVOLUCION = 300;
+
+export function esMotivoDevolucion(valor: string): valor is MotivoDevolucionConvenio {
+  // hasOwn y no `in`: «constructor» o «toString» heredados pasaban como motivo.
+  return Object.hasOwn(ETIQUETA_MOTIVO_DEVOLUCION, valor);
+}
+
+// Devuelve el error para mostrar, o null si la devolución es válida. La
+// nota es obligatoria solo con «Otro».
+export function validarDevolucion(motivo: string, nota: string | null): string | null {
+  if (!esMotivoDevolucion(motivo)) return "Elige el motivo.";
+  const limpia = (nota ?? "").trim();
+  if (motivo === "otro" && !limpia) return "Escribe una nota para el motivo «Otro».";
+  if (limpia.length > LARGO_MAXIMO_NOTA_DEVOLUCION) return `La nota admite máximo ${LARGO_MAXIMO_NOTA_DEVOLUCION} caracteres.`;
+  return null;
 }

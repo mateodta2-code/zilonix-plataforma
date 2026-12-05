@@ -1,0 +1,1 @@
+- Publicar: la casilla «Modo prueba — publicar pausado» ahora llega desmarcada en producción; solo en staging (`RAILWAY_ENVIRONMENT_NAME=staging`) llega marcada. Reintentar/Duplicar conservan el valor guardado. Refs #911.
