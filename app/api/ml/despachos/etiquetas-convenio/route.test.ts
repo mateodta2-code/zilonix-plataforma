@@ -81,4 +81,17 @@ describe("POST etiquetas en lote de convenio (#879)", () => {
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("crudo");
   });
+
+  // Regla de Mateo (#879): sin stock o con SKU inexistente en la bodega de la
+  // dueña, la guía se imprime igual (la alerta solo vive en la tarjeta).
+  it("sin_reserva y SKU que no existe en la bodega → imprime igual (200, PDF, token de la vendedora)", async () => {
+    vi.mocked(obtenerDespachoConvenioParaGuia).mockResolvedValue(
+      envio("111", { stockReserva: "sin_reserva", items: [{ titulo: "X", cantidad: 1, skuCodigo: "SKU-QUE-NO-EXISTE" }] }) as never,
+    );
+    vi.mocked(obtenerEtiquetasPdfPorEnvio).mockResolvedValue([pdf()]);
+    const res = await llamar(["dc-1"]);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(obtenerEtiquetasPdfPorEnvio).toHaveBeenCalledWith("vendedora", "cuenta-v", ["111"]);
+  });
 });

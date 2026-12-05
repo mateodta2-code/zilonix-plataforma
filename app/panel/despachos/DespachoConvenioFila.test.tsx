@@ -55,4 +55,12 @@ describe("DespachoConvenioFila", () => {
     expect(abrir).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  // Regla de Mateo (#879): con alerta de stock/SKU la guía se imprime igual y la alerta se conserva.
+  it.each(["Sin stock, escalar a la tienda", "SKU no existe en la bodega"])("alerta «%s»: se ve la alerta y también «Ver guía» PDF y sticker", (alerta) => {
+    render(<DespachoConvenioFila d={{ ...vista("REF-z"), alertaStock: alerta }} puedeModificar puedeImprimirGuia />);
+    expect(screen.getByText(alerta)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ver guía (PDF)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ver guía (sticker)" })).toBeTruthy();
+  });
 });

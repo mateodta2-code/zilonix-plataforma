@@ -72,4 +72,23 @@ describe("GET etiqueta de un despacho de convenio (#879)", () => {
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toContain("crudo");
   });
+
+  // Regla de Mateo (#879): sin stock o con SKU inexistente en la bodega de la
+  // dueña, la venta llega y la guía se imprime igual (la alerta solo vive en la tarjeta).
+  it("sin_reserva y SKU que no existe en la bodega → imprime igual (200, PDF, token de la vendedora)", async () => {
+    vi.mocked(obtenerDespachoConvenioParaGuia).mockResolvedValue(
+      envio({ stockReserva: "sin_reserva", items: [{ titulo: "X", cantidad: 1, skuCodigo: "SKU-QUE-NO-EXISTE" }] }) as never,
+    );
+    vi.mocked(obtenerEtiquetasPdf).mockResolvedValue(new TextEncoder().encode("%PDF-1.4").buffer as ArrayBuffer);
+    const res = await llamar();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(obtenerEtiquetasPdf).toHaveBeenCalledWith("vendedora", "cuenta-v", ["555"]);
+  });
+
+  it("id ajeno: ni llama a ML ni pide el token de la vendedora", async () => {
+    vi.mocked(obtenerDespachoConvenioParaGuia).mockResolvedValue(null);
+    expect((await llamar("despachoId=dc-ajeno&formato=sticker")).status).toBe(404);
+    expect(obtenerEtiquetasPdf).not.toHaveBeenCalled();
+  });
 });

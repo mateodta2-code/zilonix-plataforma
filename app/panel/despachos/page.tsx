@@ -250,6 +250,9 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               const nodo = (
                 <DespachoConvenioFila
                   puedeModificar={puedeModificar}
+                  // La guía NO depende del stock ni del SKU (la alerta se conserva en la
+                  // tarjeta, #928/#943) y Flex (self_service) tampoco se excluye: igual
+                  // que en Pendientes; si ML rechaza una guía, el error sale en la tarjeta.
                   puedeImprimirGuia={c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
                     id: d.id,
