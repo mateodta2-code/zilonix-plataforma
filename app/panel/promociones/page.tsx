@@ -9,6 +9,7 @@ import { listarCuentasConectadas } from "@/lib/ml/cuentas";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { promocionesReglas } from "@/db/schema";
 import { leerResumenMaestraSku } from "@/lib/ml/promocionesPublicaciones";
+import { estadoReglasAdicionalesGuardadas } from "@/lib/ml/promocionesReglasAdicionales";
 import { EncabezadoPagina } from "@/components/marco/EncabezadoPagina";
 import { SinAcceso } from "@/components/marco/SinAcceso";
 import { PaginaPromocionesReal } from "./PaginaPromocionesReal";
@@ -51,9 +52,16 @@ export default async function PromocionesPage() {
 
   const [cuentasConectadas, resumenMaestraSku] = await Promise.all([listarCuentasConectadas(empresa.id), leerResumenMaestraSku(empresa.id)]);
   const cuentas = cuentasConectadas.filter((c) => !c.desconectadaTs).map((c) => ({ id: c.id, nickname: c.nickname, siteId: c.siteId }));
-  // «Reglas adicionales» ya guardadas (solo el texto; el JSON lo lee el servidor al aplicar).
-  const filasReglas = await dbComoEmpresa(empresa.id, (tx) => tx.select({ cuentaMlId: promocionesReglas.cuentaMlId, texto: promocionesReglas.reglasAdicionalesTexto }).from(promocionesReglas));
-  const reglasAdicionalesIniciales = filasReglas.filter((f) => f.texto).map((f) => ({ cuentaId: f.cuentaMlId, texto: f.texto as string }));
+  // «Reglas adicionales» ya guardadas: el texto y si están ACTIVAS (el JSON
+  // valida; es lo que de verdad se aplica) o guardadas sin activar. Al
+  // navegador solo va la lista legible, nunca el JSON crudo.
+  const filasReglas = await dbComoEmpresa(empresa.id, (tx) =>
+    tx.select({ cuentaMlId: promocionesReglas.cuentaMlId, texto: promocionesReglas.reglasAdicionalesTexto, json: promocionesReglas.reglasAdicionalesJson }).from(promocionesReglas)
+  );
+  const sitioPorCuenta = new Map(cuentas.map((c) => [c.id, c.siteId]));
+  const reglasAdicionalesIniciales = filasReglas
+    .filter((f) => f.texto)
+    .map((f) => ({ cuentaId: f.cuentaMlId, texto: f.texto as string, estado: estadoReglasAdicionalesGuardadas(f.texto, f.json, sitioPorCuenta.get(f.cuentaMlId) ?? undefined) }));
 
   return (
     <>

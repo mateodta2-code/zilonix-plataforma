@@ -463,6 +463,34 @@
   margin-top: 8px;
 }
 
+/* Estado de las reglas adicionales guardadas (activa / guardada sin activar). */
+.estadoReglas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.estadoReglas ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.estadoReglasActiva {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--kpi-exito-texto);
+  border: 1px solid currentColor;
+}
+
+.estadoReglasNoActiva {
+  font-size: 12.5px;
+  color: var(--kpi-advertencia-texto);
+}
+
 /* Aviso «Mercado Libre volvió a inscribir el producto» (4-dic). */
 .avisoReinscrita {
   margin: 10px 0;

@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { construirBorrador, construirEan, formatearFechaOferta, formatoImagenNoAceptado, normalizarImagenUrl, xmlImagenes, xmlProductCreate } from "./publicar-reglas";
+import { aplicarCorreccion, construirBorrador, construirEan, formatearFechaOferta, formatoImagenNoAceptado, normalizarImagenUrl, xmlImagenes, xmlProductCreate } from "./publicar-reglas";
 
 const base = {
   sku: "FULPun6322",
   titulo: "Esterilizador De Biberones Electrico",
   descripcion: "Descripción larga del producto.",
   modelo: "Philips",
+  precioNormal: 125_000,
   precioOferta: 100_000,
+  ofertaDesde: "2026-11-28",
+  ofertaHasta: "2026-12-28",
   stock: 5,
   categoriaId: 123,
   imagenes: ["https://x.com/1.jpg", "https://x.com/2.jpg"],
-  ahora: new Date("2026-11-28T15:00:00Z"),
 };
 
 describe("construirEan", () => {
@@ -36,10 +38,45 @@ describe("construirBorrador", () => {
     expect(b.bodega).toBe("Bodega_envio_01");
   });
 
-  it("la oferta dura 30 días, en hora de Colombia", () => {
-    const b = construirBorrador(base);
-    expect(b.ofertaDesde).toBe("2026-11-28 10:00:00");
-    expect(b.ofertaHasta).toBe("2026-12-28 10:00:00");
+  it("precio normal 119.000 y oferta 79.000 con las fechas escritas a mano", () => {
+    const b = construirBorrador({ ...base, precioNormal: 119_000, precioOferta: 79_000, ofertaDesde: "2026-12-05", ofertaHasta: "2027-01-04" });
+    expect(b.problemas).toEqual([]);
+    expect(b.precioNormal).toBe(119_000);
+    expect(b.precioOferta).toBe(79_000);
+    expect(b.ofertaDesde).toBe("2026-12-05 00:00:00");
+    expect(b.ofertaHasta).toBe("2027-01-04 23:59:59");
+    const xml = xmlProductCreate(b);
+    expect(xml).toContain("<Price>119000</Price>");
+    expect(xml).toContain("<SpecialPrice>79000</SpecialPrice>");
+    expect(xml).toContain("<SpecialFromDate>2026-12-05 00:00:00</SpecialFromDate>");
+    expect(xml).toContain("<SpecialToDate>2027-01-04 23:59:59</SpecialToDate>");
+  });
+
+  it("sin oferta no se envía SpecialPrice ni fechas", () => {
+    const b = construirBorrador({ ...base, precioOferta: undefined, ofertaDesde: "", ofertaHasta: "" });
+    expect(b.problemas).toEqual([]);
+    const xml = xmlProductCreate(b);
+    expect(xml).toContain("<Price>125000</Price>");
+    expect(xml).not.toContain("SpecialPrice");
+    expect(xml).not.toContain("SpecialFromDate");
+  });
+
+  it("bloquea precio normal vacío, oferta ≥ normal, oferta sin fechas y fechas invertidas", () => {
+    expect(construirBorrador({ ...base, precioNormal: 0 }).problemas.join(" ")).toMatch(/precio normal/);
+    expect(construirBorrador({ ...base, precioOferta: 125_000 }).problemas.join(" ")).toMatch(/menor que el precio normal/);
+    expect(construirBorrador({ ...base, ofertaDesde: "", ofertaHasta: "" }).problemas.join(" ")).toMatch(/fechas/);
+    expect(construirBorrador({ ...base, ofertaDesde: "2026-12-28", ofertaHasta: "2026-12-28" }).problemas.join(" ")).toMatch(/posterior/);
+    expect(construirBorrador({ ...base, ofertaDesde: "2026-12-28", ofertaHasta: "2026-11-28" }).problemas.join(" ")).toMatch(/posterior/);
+  });
+
+  it("omite TaxClass y ShipmentType salvo que la categoría los exija", () => {
+    const b = construirBorrador({ ...base, atributos: { TaxClass: "x", ShipmentType: "y", Material: "ABS" } });
+    expect(b.atributos).toEqual({ Modelo: "Philips", Material: "ABS" });
+    const forzado = construirBorrador({ ...base, atributos: { TaxClass: "x" }, atributosForzados: ["TaxClass"] });
+    expect(xmlProductCreate(forzado)).toContain("<TaxClass>x</TaxClass>");
+    // Borrador viejo guardado con esos atributos: no salen en el XML.
+    const viejo = { ...b, atributos: { TaxClass: "x", ShipmentType: "y" } };
+    expect(xmlProductCreate(viejo)).not.toMatch(/TaxClass|ShipmentType/);
   });
 
   it("permite medidas reales cuando el producto no cabe", () => {
@@ -78,7 +115,7 @@ describe("construirBorrador", () => {
   });
 
   it("bloquea sin SKU con dígitos, sin precio o sin categoría (Modelo ya no bloquea)", () => {
-    const b = construirBorrador({ ...base, sku: "ABC", precioOferta: 0, categoriaId: 0, modelo: " " });
+    const b = construirBorrador({ ...base, sku: "ABC", precioNormal: 0, precioOferta: undefined, categoriaId: 0, modelo: " " });
     expect(b.problemas.length).toBe(3);
   });
 });
@@ -141,6 +178,34 @@ describe("imágenes para Falabella", () => {
   it("exige al menos 2 imágenes", () => {
     const b = construirBorrador({ ...base, imagenes: ["https://x.com/1.jpg"] });
     expect(b.problemas.join(" ")).toMatch(/al menos 2 imágenes/);
+  });
+});
+
+describe("atributos de variación (color)", () => {
+  it("ColorBasicoVariant y ColorVariant salen a nivel producto, fuera de ProductData", () => {
+    const xml = xmlProductCreate(
+      construirBorrador({ ...base, atributos: { ColorBasicoVariant: "Azul", ColorVariant: "Azul cielo", Material: "ABS" }, atributosSistema: ["ColorBasicoVariant", "ColorVariant"] })
+    );
+    const dentro = xml.slice(xml.indexOf("<ProductData>"));
+    expect(xml).toContain("<ColorBasicoVariant>Azul</ColorBasicoVariant>");
+    expect(xml.indexOf("<ColorVariant>")).toBeLessThan(xml.indexOf("<ProductData>"));
+    expect(dentro).not.toContain("Color");
+    expect(dentro).toContain("<Material>ABS</Material>");
+  });
+
+  it("corregir un rechazo de color guarda el valor y lo manda a nivel producto", () => {
+    const b = construirBorrador({ ...base, atributos: { ShipmentTypeX: "1" } });
+    const corregido = aplicarCorreccion(b, { ColorBasicoVariant: "Azul" }, ["Falta llenar ColorBasicoVariant"], ["ColorBasicoVariant"]);
+    expect(corregido.atributos.ColorBasicoVariant).toBe("Azul");
+    expect(corregido.atributosSistema).toContain("ColorBasicoVariant");
+    const xml = xmlProductCreate(corregido);
+    expect(xml.indexOf("<ColorBasicoVariant>")).toBeLessThan(xml.indexOf("<ProductData>"));
+  });
+
+  it("corregir quita lo que Falabella dijo «not applicable»", () => {
+    const b = construirBorrador({ ...base, atributos: { Material: "ABS" } });
+    const corregido = aplicarCorreccion(b, {}, ["Material is/are not applicable to Mascotas"], []);
+    expect(corregido.atributos.Material).toBeUndefined();
   });
 });
 
