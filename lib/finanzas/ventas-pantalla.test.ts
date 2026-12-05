@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { armarDetalleVentas, type TotalesDetalle } from "./detalle-ventas";
 import { aCentavos, calcularUtilidadVenta, desdeCentavos } from "./utilidad-venta";
 import {
+  armarAlertaVentasSinCosto,
   armarVentaEntrada,
   hrefVentasUtilidad,
   mesActualBogota,
@@ -224,5 +225,37 @@ describe("buscador del detalle (27-nov)", () => {
     expect(ventaCoincideBusqueda(normalizarBusqueda("fulcol5737") as string, venta)).toBe(true);
     expect(ventaCoincideBusqueda(normalizarBusqueda("colibries") as string, venta)).toBe(true);
     expect(ventaCoincideBusqueda(normalizarBusqueda("orejeras") as string, venta)).toBe(false);
+  });
+});
+
+// Recuadro «ventas sin costo» (Sharel, 3-dic-2026): una fila por venta
+// sin costo, con cuenta, orden, recaudo y SKU; el total cuadra con el KPI.
+describe("armarAlertaVentasSinCosto", () => {
+  const ventas = [
+    ventaDetalle(cabecera({ pedidoId: "a1", cuentaMlId: "ca" }), [linea(1)], "MATEO"),
+    ventaDetalle(cabecera({ pedidoId: "b1", cuentaMlId: "cb", valorVenta: "49900.00" }), [linea(1, { valorLinea: "49900.00", costoCongelado: null })], "ANTONICO"),
+    ventaDetalle(
+      cabecera({ pedidoId: "b2", cuentaMlId: "cb", fechaCreacion: new Date("2026-10-21T16:00:00Z"), valorVenta: "70000.01" }),
+      [linea(1, { valorLinea: "35000.00" }), linea(2, { valorLinea: "35000.01", costoCongelado: null })],
+      "ANTONICO"
+    ),
+  ];
+  const detalle = armarDetalleVentas(ventas, { agruparPor: "creacion" });
+
+  it("lista cada venta sin costo con su cuenta, orden, recaudo y SKU, y cuadra con el total", () => {
+    const alerta = armarAlertaVentasSinCosto(detalle, { a1: "100", b1: "2000019937416708", b2: "300" });
+    expect(alerta).not.toBeNull();
+    expect(alerta!.ventas).toBe(detalle.total.ventas_sin_costo);
+    expect(alerta!.recaudo).toBe(detalle.total.recaudo_sin_costo);
+    const porPedido = Object.fromEntries(alerta!.filas.map((f) => [f.pedidoId, f]));
+    expect(Object.keys(porPedido).sort()).toEqual(["b1", "b2"]);
+    expect(porPedido.b1).toMatchObject({ pedidoIdExterno: "2000019937416708", cuenta: "ANTONICO", recaudo: "49900.00", skus: ["SKU-1"] });
+    // Venta con una línea sin costo: el motor deja sin costo toda la venta.
+    expect(porPedido.b2).toMatchObject({ recaudo: "70000.01", skus: ["SKU-1", "SKU-2"] });
+  });
+
+  it("sin ventas sin costo no hay recuadro", () => {
+    const soloConCosto = armarDetalleVentas([ventas[0]], { agruparPor: "creacion" });
+    expect(armarAlertaVentasSinCosto(soloConCosto, {})).toBeNull();
   });
 });

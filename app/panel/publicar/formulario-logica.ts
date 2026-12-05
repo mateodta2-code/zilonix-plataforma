@@ -70,6 +70,27 @@ export function serializarCategoriaOverride(siteId: string, titulo: string, cate
   return `${siteId}::${titulo}=${categoryId}`;
 }
 
+// Categoría por cuenta (issue #913): una línea `cuenta::<cuentaId>=<categoryId>`
+// por cuenta con categoría elegida, dentro del mismo campo categoriasOverride
+// (jsonb existente, sin migración). `extra` es la línea de compatibilidad
+// `siteId::título` de la cuenta de referencia, que ya leen los productos viejos.
+export const PREFIJO_CATEGORIA_CUENTA = "cuenta::";
+
+export function serializarCategoriasPorCuenta(categoriaPorCuenta: Record<string, string>, cuentasMarcadas: string[], extra = ""): string {
+  const lineas = cuentasMarcadas.filter((id) => (categoriaPorCuenta[id] ?? "").trim() !== "").map((id) => `${PREFIJO_CATEGORIA_CUENTA}${id}=${categoriaPorCuenta[id]}`);
+  if (extra) lineas.push(extra);
+  return lineas.join("\n");
+}
+
+// Inverso: del mapa crudo guardado (categoriasOverride) saca cuentaId -> categoryId.
+export function categoriasPorCuentaDesdeOverride(categoriasOverride: Record<string, string>): Record<string, string> {
+  const salida: Record<string, string> = {};
+  for (const [clave, categoryId] of Object.entries(categoriasOverride ?? {})) {
+    if (clave.startsWith(PREFIJO_CATEGORIA_CUENTA) && categoryId) salida[clave.slice(PREFIJO_CATEGORIA_CUENTA.length)] = categoryId;
+  }
+  return salida;
+}
+
 export type MaxFotos = number | null;
 
 // Punto 5 del ADENDO — "galería por URL: respetar max_pictures; la
@@ -170,11 +191,12 @@ export function construirEstadoInicialFalabella(
     cuentaId: string;
     borrador: { sku: string; titulo: string; descripcion: string; precioOferta: number; stock: number; imagenes: string[]; categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
   },
-  modo: "reintentar" | "duplicar"
+  modo: "reintentar" | "duplicar",
+  modoPruebaPorDefecto = false
 ): EstadoInicialFormulario {
   const b = p.borrador;
   return {
-    ...estadoInicialVacioBase(),
+    ...estadoInicialVacioBase(modoPruebaPorDefecto),
     cuentasIncluidas: modo === "reintentar" ? [p.cuentaId] : [],
     datosPorCuenta: { [p.cuentaId]: { titulo: b.titulo, descripcion: b.descripcion, portadaUrl: b.imagenes[0] ?? "" } },
     precio: String(b.precioOferta),
@@ -501,12 +523,12 @@ export type ItemImportado = {
 // a mano para cuál cuenta es cada campo) — `cuentasIncluidas` queda
 // vacío a propósito, igual que "Duplicar". Recibe los ids de cuenta en
 // vez de Cuenta[] completo para poder probarse sin React.
-export function construirEstadoInicialDesdeImportacion(cuentaIds: string[], item: ItemImportado): EstadoInicialFormulario {
+export function construirEstadoInicialDesdeImportacion(cuentaIds: string[], item: ItemImportado, modoPruebaPorDefecto = false): EstadoInicialFormulario {
   const portada = item.imagenes[0] ?? "";
   const datosPorCuenta: Record<string, DatosCuentaTexto> = {};
   for (const id of cuentaIds) datosPorCuenta[id] = { titulo: item.titulo, descripcion: item.descripcion, portadaUrl: portada };
   return {
-    ...estadoInicialVacioBase(),
+    ...estadoInicialVacioBase(modoPruebaPorDefecto),
     datosPorCuenta,
     precio: item.precio,
     stock: item.stock || "1",
@@ -521,7 +543,9 @@ export function construirEstadoInicialDesdeImportacion(cuentaIds: string[], item
 // propósito en vez de importarla desde un componente "use client" (este
 // archivo tiene que seguir siendo importable sin DOM/React, igual que
 // el resto de formulario-logica.ts).
-function estadoInicialVacioBase(): EstadoInicialFormulario {
+// `modoPruebaPorDefecto` es true solo en staging (cuentas reales de ML: lo que
+// se publique allí debe salir pausado); en producción llega desmarcada.
+function estadoInicialVacioBase(modoPruebaPorDefecto = false): EstadoInicialFormulario {
   return {
     cuentasIncluidas: [],
     datosPorCuenta: {},
@@ -536,7 +560,7 @@ function estadoInicialVacioBase(): EstadoInicialFormulario {
     categoriasOverride: {},
     variantes: null,
     portadasPorVariante: {},
-    modoPrueba: true,
+    modoPrueba: modoPruebaPorDefecto,
   };
 }
 

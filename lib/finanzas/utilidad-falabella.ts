@@ -236,6 +236,14 @@ export interface TotalesUtilidadFalabella {
   utilidadEstimadas: string;
   // Utilidad del periodo ÷ ventas de las órdenes calculadas.
   porcentajeUtilidad: string | null;
+  // Para las tarjetas (3-dic): al inicio del mes casi todo es estimado y
+  // las tarjetas salían en $0 o negativas con la tabla llena de utilidad.
+  // Estos suman lo confirmado + lo estimado. utilidadPeriodo NO cambia:
+  // Inicio (tablero.ts) depende de que excluya las estimadas.
+  ventasConEstimadas: string;
+  utilidadPeriodoConEstimadas: string;
+  // utilidadPeriodoConEstimadas ÷ (ventas calculadas + estimadas).
+  porcentajeUtilidadConEstimadas: string | null;
   // De las órdenes con reporte y de las líneas sin orden. No restan.
   retenciones: string;
 }
@@ -798,6 +806,7 @@ export function calcularUtilidadFalabella(entrada: {
       sinOrden.otro
   );
   const utilidadPeriodo = t.utilidad + cargosSinOrden;
+  const utilidadPeriodoConEstimadas = utilidadPeriodo + t.utilidadEstimadas;
 
   return {
     ordenes,
@@ -828,7 +837,30 @@ export function calcularUtilidadFalabella(entrada: {
       cargosSinOrden: desdeCentavos(cargosSinOrden),
       utilidadPeriodo: desdeCentavos(utilidadPeriodo),
       porcentajeUtilidad: porcentaje(utilidadPeriodo, t.ventasCalculadas),
+      ventasConEstimadas: desdeCentavos(t.ventas + t.ventasEstimadas),
+      utilidadPeriodoConEstimadas: desdeCentavos(utilidadPeriodoConEstimadas),
+      porcentajeUtilidadConEstimadas: porcentaje(utilidadPeriodoConEstimadas, t.ventasCalculadas + t.ventasEstimadas),
       retenciones: desdeCentavos(t.retenciones),
     },
   };
+}
+
+// Falabella cobra la publicidad (Productos patrocinados) a principio de
+// mes — vimos 1-oct, 3-nov y 1-dic — por el gasto del mes anterior. Un
+// cargo de publicidad SIN Nº de orden fechado del día 1 al 5 se imputa al
+// último día del mes anterior; el resto, a su propia fecha. Solo decide
+// en qué periodo entra: la fecha guardada en movimientos_marketplace no
+// se toca. Fechas AAAA-MM-DD.
+export const DIA_MAXIMO_COBRO_PUBLICIDAD = 5;
+
+export function fechaImputacionCargoSinOrden(cargo: {
+  categoria: CategoriaMovimiento;
+  numeroOrden: string | null;
+  fechaTransaccion: string;
+}): string {
+  if (cargo.numeroOrden || cargo.categoria !== "publicidad") return cargo.fechaTransaccion;
+  const [anio, mes, dia] = cargo.fechaTransaccion.split("-").map(Number);
+  if (!anio || !mes || !dia || dia > DIA_MAXIMO_COBRO_PUBLICIDAD) return cargo.fechaTransaccion;
+  // Día 0 del mes = último día del mes anterior (en UTC, sin zona).
+  return new Date(Date.UTC(anio, mes - 1, 0)).toISOString().slice(0, 10);
 }

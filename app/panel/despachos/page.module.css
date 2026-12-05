@@ -241,6 +241,20 @@
   z-index: 1;
 }
 
+/* Convenio sin stock o con SKU inexistente en la bodega (regla 4-dic): arriba
+   de la tarjeta y destacado, con los tokens de peligro (claro y oscuro). */
+.alertaStockConvenio {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--peligro);
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--peligro-texto);
+}
+
 .etiquetaFlex {
   margin: 0 0 10px;
   font-weight: 600;
@@ -402,4 +416,18 @@ a.tituloItem:hover {
     flex: 0 0 auto;
     margin-left: 0;
   }
+}
+
+/* Chips de tiendas en «Ventas de otros vendedores»: hacen wrap en celular. */
+.chipsTiendas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.contadorFiltro {
+  margin: 0 0 12px;
+  font-size: 13px;
+  opacity: 0.8;
 }

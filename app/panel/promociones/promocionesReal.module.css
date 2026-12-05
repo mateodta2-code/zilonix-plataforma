@@ -462,3 +462,26 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+/* Aviso «Mercado Libre volvió a inscribir el producto» (4-dic). */
+.avisoReinscrita {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: var(--radio-boton);
+  border: 1px solid var(--kpi-advertencia-texto);
+  background: var(--kpi-advertencia-suave);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--texto);
+}
+.avisoReinscrita p {
+  margin: 0 0 6px;
+}
+.avisoReinscrita ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.avisoReinscritaTitulo {
+  font-weight: 700;
+  color: var(--kpi-advertencia-texto);
+}

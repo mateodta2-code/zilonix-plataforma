@@ -2,9 +2,10 @@ import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasMl, kitComponentes, publicaciones, skus } from "@/db/schema";
+import { auditoria, costosSku, cuentasMl, kitComponentes, publicaciones, skus } from "@/db/schema";
 import { crearDosEmpresas, type ContextoDosEmpresas } from "@/db/test-utils/aislamiento";
 import { cifrarToken } from "@/lib/cifrado";
+import { guardarCostoSku } from "@/lib/costos-sku";
 import { aplicarCombos, previsualizarCombos } from "./sku-combo-aplicar";
 
 // Issue #128 — «Vincular combos» contra Postgres real: vista previa por
@@ -56,10 +57,16 @@ describe("vincular combos (issue #128)", () => {
     pub.yaExiste = await crearPub(a, cuentaA, "SIMPLEX2");
     pub.falta = await crearPub(a, cuentaA, "FULANT5514X2-NOESTAX2");
     pub.noCombo = await crearPub(a, cuentaA, "FULANT5514");
+    // Refs #128 — MAESTRA1 está solo en la maestra (no en skus): «Falta en
+    // inventario». NOESTA no está en ningún lado: sigue siendo «Falta base».
+    await guardarCostoSku({ empresaId: a, usuarioId: c.usuarioAId, skuCodigo: "FULANT5514", datos: { costo: "1000" } });
+    await guardarCostoSku({ empresaId: a, usuarioId: c.usuarioAId, skuCodigo: "MAESTRA1", datos: { nombreProducto: "Producto de la maestra", costo: "2000" } });
+    pub.faltaInv = await crearPub(a, cuentaA, "FULANT5514X2-MAESTRA1X2");
 
-    // Empresa B: mismo combo, sin SKU base. Nada de A le sirve.
+    // Empresa B: mismo combo, sin SKU base. Nada de A le sirve (ni su maestra).
     const cuentaB = await cuenta(c.empresaBId);
     pub.b = await crearPub(c.empresaBId, cuentaB, "FULANT5514X3-FULCHAS512X3");
+    pub.bMaestra = await crearPub(c.empresaBId, cuentaB, "FULANT5514X2-MAESTRA1X2");
   });
 
   it("vista previa: listo, ya existe y falta base; lo que no es combo no aparece", async () => {
@@ -69,17 +76,23 @@ describe("vincular combos (issue #128)", () => {
     expect(estado.get(pub.yaExiste)?.estado).toBe("ya_existe");
     expect(estado.get(pub.falta)?.estado).toBe("falta_base");
     expect(estado.get(pub.falta)?.faltantes).toEqual(["NOESTA"]);
+    expect(estado.get(pub.faltaInv)).toMatchObject({ estado: "falta_inventario", aCrear: ["MAESTRA1"], faltantes: [] });
     expect(estado.has(pub.noCombo)).toBe(false);
     expect(estado.has(pub.b)).toBe(false);
-    expect(v.conteo).toEqual({ listo: 1, ya_existe: 1, falta_base: 1 });
+    expect(v.conteo).toEqual({ listo: 1, ya_existe: 1, falta_inventario: 1, falta_base: 1 });
 
     const vB = await previsualizarCombos(c.empresaBId);
-    expect(vB.filas.map((f) => [f.publicacionId, f.estado])).toEqual([[pub.b, "falta_base"]]);
+    expect(new Map(vB.filas.map((f) => [f.publicacionId, f.estado]))).toEqual(
+      new Map([
+        [pub.b, "falta_base"],
+        [pub.bMaestra, "falta_base"],
+      ])
+    );
   });
 
   it("aplicar crea el kit, enlaza, respeta el SKU existente y es idempotente", async () => {
     const r1 = await aplicarCombos(c.empresaAId, c.usuarioAId, [pub.listo, pub.yaExiste, pub.falta, pub.b]);
-    expect(r1).toEqual({ creados: 1, enlazados: 1, omitidos: 2, errores: 0 });
+    expect(r1).toEqual({ creados: 1, enlazados: 1, omitidos: 2, errores: 0, basesCreadas: 0 });
 
     await dbComoEmpresa(c.empresaAId, async (tx) => {
       const [kit] = await tx.select().from(skus).where(and(eq(skus.empresaId, c.empresaAId), eq(skus.codigo, "FULANT5514X3-FULCHAS512X3")));
@@ -106,8 +119,51 @@ describe("vincular combos (issue #128)", () => {
     expect(pb.skuId).toBeNull();
 
     const r2 = await aplicarCombos(c.empresaAId, c.usuarioAId, [pub.listo, pub.yaExiste]);
-    expect(r2).toEqual({ creados: 0, enlazados: 0, omitidos: 2, errores: 0 });
+    expect(r2).toEqual({ creados: 0, enlazados: 0, omitidos: 2, errores: 0, basesCreadas: 0 });
     const kits = await dbComoEmpresa(c.empresaAId, (tx) => tx.select({ id: skus.id }).from(skus).where(and(eq(skus.empresaId, c.empresaAId), eq(skus.codigo, "FULANT5514X3-FULCHAS512X3"))));
     expect(kits).toHaveLength(1);
+  });
+
+  it("«Falta en inventario»: crea la base desde la maestra sin tocarla, arma el kit y enlaza", async () => {
+    const antes = await dbComoEmpresa(c.empresaAId, (tx) =>
+      tx.select().from(costosSku).where(and(eq(costosSku.empresaId, c.empresaAId), eq(costosSku.skuCodigo, "MAESTRA1")))
+    );
+
+    // B intenta aplicar su copia: allá MAESTRA1 no está en la maestra.
+    expect(await aplicarCombos(c.empresaBId, c.usuarioBId, [pub.bMaestra])).toEqual({ creados: 0, enlazados: 0, omitidos: 1, errores: 0, basesCreadas: 0 });
+    // A no puede aplicar la publicación de B (RLS + empresa_id explícito).
+    expect(await aplicarCombos(c.empresaAId, c.usuarioAId, [pub.bMaestra])).toMatchObject({ creados: 0, omitidos: 1 });
+
+    const r1 = await aplicarCombos(c.empresaAId, c.usuarioAId, [pub.faltaInv]);
+    expect(r1).toEqual({ creados: 1, enlazados: 0, omitidos: 0, errores: 0, basesCreadas: 1 });
+
+    await dbComoEmpresa(c.empresaAId, async (tx) => {
+      const [base] = await tx.select().from(skus).where(and(eq(skus.empresaId, c.empresaAId), eq(skus.codigo, "MAESTRA1")));
+      expect(base).toMatchObject({ nombre: "Producto de la maestra", esKit: false });
+      const [kit] = await tx.select().from(skus).where(and(eq(skus.empresaId, c.empresaAId), eq(skus.codigo, "FULANT5514X2-MAESTRA1X2")));
+      expect(kit.esKit).toBe(true);
+      const comps = await tx.select().from(kitComponentes).where(eq(kitComponentes.skuKitId, kit.id));
+      expect(comps.map((k) => [k.skuComponenteId, k.cantidad]).sort()).toEqual(
+        [
+          [sku.FULANT5514, 2],
+          [base.id, 2],
+        ].sort()
+      );
+      const [p] = await tx.select({ skuId: publicaciones.skuId }).from(publicaciones).where(eq(publicaciones.id, pub.faltaInv));
+      expect(p.skuId).toBe(kit.id);
+      const auditadas = await tx.select({ entidadId: auditoria.entidadId }).from(auditoria).where(and(eq(auditoria.empresaId, c.empresaAId), eq(auditoria.entidadId, base.id)));
+      expect(auditadas.length).toBeGreaterThan(0);
+      // La maestra no se tocó.
+      const despues = await tx.select().from(costosSku).where(and(eq(costosSku.empresaId, c.empresaAId), eq(costosSku.skuCodigo, "MAESTRA1")));
+      expect(despues).toEqual(antes);
+    });
+
+    // Idempotente: ya enlazada, se omite y no duplica la base.
+    expect(await aplicarCombos(c.empresaAId, c.usuarioAId, [pub.faltaInv])).toMatchObject({ creados: 0, omitidos: 1, basesCreadas: 0 });
+    const bases = await dbComoEmpresa(c.empresaAId, (tx) => tx.select({ id: skus.id }).from(skus).where(and(eq(skus.empresaId, c.empresaAId), eq(skus.codigo, "MAESTRA1"))));
+    expect(bases).toHaveLength(1);
+    // En B no se creó nada.
+    const enB = await dbComoEmpresa(c.empresaBId, (tx) => tx.select({ id: skus.id }).from(skus).where(eq(skus.empresaId, c.empresaBId)));
+    expect(enB).toHaveLength(0);
   });
 });

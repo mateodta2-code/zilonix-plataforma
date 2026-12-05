@@ -3,6 +3,7 @@ import { dbComoEmpresa } from "@/db/empresa-context";
 import { conveniosBodega, costosSku, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
 import { decidirDespachoAutomatico, MENSAJE_SIN_DESPACHO_AUTOMATICO, type ConvenioParaDecision, type DecisionAutomatica } from "./reglas";
 import { enviarPedidoAConvenio } from "./despachos";
+import { stockConvenioParaLineas } from "./stock-lineas";
 
 // Despacho automático al convenio (2-dic, Refs #849). Cuando se confirma una
 // venta de ML de la vendedora y todos sus SKU salen de un convenio activo, el
@@ -18,7 +19,6 @@ import { enviarPedidoAConvenio } from "./despachos";
 // salida sin descontar dos veces (marcarDespachadoConvenio).
 
 type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
-type FilaStock = { bodega_id: string; sku: string; disponible: number | string };
 
 type PedidoEvaluado = { numero: string; pedidoId: string; decision: DecisionAutomatica; conDespacho: boolean };
 
@@ -34,27 +34,37 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
     .select()
     .from(conveniosBodega)
     .where(and(eq(conveniosBodega.empresaVendedoraId, empresaId), eq(conveniosBodega.estado, "activo")));
-  const stockFilas = conveniosActivos.some((c) => c.modo === "bodega")
-    ? ((await tx.execute(sql`select bodega_id, sku, disponible from stock_bodega_convenio()`)) as unknown as FilaStock[])
-    : [];
-  const convenios: ConvenioParaDecision[] = conveniosActivos.map((c) => ({
-    id: c.id,
-    estado: c.estado,
-    modo: c.modo,
-    creadoTs: c.creadoTs,
-    decididoTs: c.decididoTs,
-    terceroId: c.terceroId,
-    stock: new Map(stockFilas.filter((s) => s.bodega_id === c.bodegaId).map((s) => [s.sku.trim().toUpperCase(), Number(s.disponible)])),
-  }));
-
   const items = await tx
     .select({ pedidoId: pedidoItems.pedidoId, sku: pedidoItems.skuCodigo, cantidad: pedidoItems.cantidad })
     .from(pedidoItems)
     .where(and(eq(pedidoItems.empresaId, empresaId), inArray(pedidoItems.pedidoId, ids)));
+
+  // Refs #855 (orden 2000019998006962): el stock se busca por los SKU del
+  // pedido directo en los skus de la dueña, no por stock_bodega_convenio()
+  // (que solo trae lo que está en la maestra de la vendedora).
+  const skusPedidos = items.map((i) => i.sku ?? "");
+  const convenios: ConvenioParaDecision[] = [];
+  for (const c of conveniosActivos) {
+    convenios.push({
+      id: c.id,
+      estado: c.estado,
+      modo: c.modo,
+      creadoTs: c.creadoTs,
+      decididoTs: c.decididoTs,
+      terceroId: c.terceroId,
+      stock: c.modo === "bodega" ? await stockConvenioParaLineas(tx, c.id, skusPedidos) : new Map(),
+    });
+  }
   const envios = await tx
     .select({ pedidoId: despachosMl.pedidoId, tipo: despachosMl.logisticType, status: despachosMl.status, despachadoTs: despachosMl.despachadoTs })
     .from(despachosMl)
     .where(and(eq(despachosMl.empresaId, empresaId), inArray(despachosMl.pedidoId, ids)));
+  // forma_entrega se guarda ANTES del gancho (guardarVentaFinanzas), mientras que
+  // despachos_ml se escribe después: sin esto una venta Full nueva pasaba como no-Full.
+  const formas = await tx
+    .select({ pedidoId: pedidosFinanzas.pedidoId, forma: pedidosFinanzas.formaEntrega })
+    .from(pedidosFinanzas)
+    .where(and(eq(pedidosFinanzas.empresaId, empresaId), inArray(pedidosFinanzas.pedidoId, ids)));
   const existentes = await tx
     .select({ pedidoId: despachosConvenio.pedidoId })
     .from(despachosConvenio)
@@ -76,6 +86,7 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
 
   return filas.map((f) => {
     const envio = envios.find((e) => e.pedidoId === f.id);
+    const forma = formas.find((x) => x.pedidoId === f.id)?.forma;
     return {
       numero: f.numero,
       pedidoId: f.id,
@@ -84,7 +95,7 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
         pedido: {
           estado: f.estado,
           fecha: f.fecha,
-          esFull: envio?.tipo === "fulfillment",
+          esFull: envio?.tipo === "fulfillment" || forma === "full_ml",
           yaDespachado: !!envio && (envio.despachadoTs !== null || envio.status === "shipped" || envio.status === "delivered"),
         },
         lineas: items.filter((i) => i.pedidoId === f.id).map((i) => ({ sku: i.sku ?? "", cantidad: i.cantidad })),
@@ -103,8 +114,9 @@ export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: 
   if (!evaluado || evaluado.conDespacho) return { creado: false, motivo: "ya_existia" };
   if (!evaluado.decision.despachar) return { creado: false, motivo: evaluado.decision.motivo };
   const r = await enviarPedidoAConvenio(empresaId, null, evaluado.numero, evaluado.decision.convenioId, { automatico: true });
-  // La reserva bloqueada decide: sin stock no se crea el despacho (la venta sí queda).
-  if (r.sinStock) return { creado: false, motivo: "sin_stock" };
+  // Full no va al convenio (Refs #915). Sin stock el despacho se crea igual
+  // (regla de Sharel, 4-dic): la dueña lo ve «Sin stock, escalar a la tienda».
+  if (r.sinStock === "full") return { creado: false, motivo: "full" };
   return { creado: !r.yaExistia, motivo: r.yaExistia ? "ya_existia" : undefined };
 }
 

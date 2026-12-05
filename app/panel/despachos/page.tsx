@@ -45,7 +45,9 @@ import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
+import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestraPorDespacho } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
+import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
 import { ImpresionMasivaForm, type FilaImpresionMasiva } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
 import { TarjetaDespachoCliente } from "./TarjetaDespachoCliente";
@@ -171,12 +173,27 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   // mandar un pedido; como dueña, las ventas de otros que salen de sus bodegas.
   const convenios = await listarConvenios(empresa.id);
   const conveniosActivos = convenios.comoVendedora.filter((c) => c.estado === "activo");
-  const esDuenaDeConvenios = convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
-  const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
+  // Tiendas con convenio vigente (una por vendedora) para los chips, aunque tengan 0 ventas.
+  const tiendasConvenio = [
+    ...new Map(
+      convenios.comoDuena
+        .filter((c) => c.estado === "activo" || c.estado === "pausado")
+        .map((c) => [c.empresaVendedoraId, { id: c.empresaVendedoraId, nombre: c.vendedoraNombre }] as const),
+    ).values(),
+  ];
+  const esDuenaDeConvenios =convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
+  const despachosConvenioDuenaSinOrden = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
+  // Regla 4-dic: los pedidos sin stock o con SKU inexistente van arriba y
+  // destacados (el aviso se calcula al mostrar, con el saldo de hoy).
+  const alertasStockDuena = await alertasStockConvenioComoDuena(empresa.id, despachosConvenioDuenaSinOrden.map((x) => x.despacho));
+  const despachosConvenioDuena = [...despachosConvenioDuenaSinOrden].sort((a, b) => Number(alertasStockDuena.has(b.despacho.id)) - Number(alertasStockDuena.has(a.despacho.id)));
   const convenioPorPedido =
     conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
       ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
       : new Map();
+  const alertasStockVendedora = await alertasStockConvenioComoVendedora(empresa.id, [...convenioPorPedido.values()]);
+  // SKU que la dueña tiene pero que faltan en la maestra de esta empresa (Refs #855).
+  const skusSinMaestraVendedora = await skusSinMaestraPorDespacho(empresa.id, [...convenioPorPedido.values()]);
   const motivoNoAutomatico =
     pestañaFiltro === "pendientes" && conveniosActivos.length > 0
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
@@ -221,17 +238,17 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
       />
 
       {pestañaFiltro === "convenios" ? (
-        despachosConvenioDuena.length === 0 ? (
+        despachosConvenioDuena.length === 0 && tiendasConvenio.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
         ) : (
-          <div className={styles.listaAncha}>
-            {despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
+          <FiltrosVentasOtrosVendedores
+            tiendas={tiendasConvenio}
+            items={despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
               // Logística: la del envío vivo de la vendedora; si no hay, la
               // que se copió al enviar el pedido (despachos_convenio.tipo_envio).
               const logistica = c?.logisticType ?? d.tipoEnvio;
-              return (
+              const nodo = (
                 <DespachoConvenioFila
-                  key={d.id}
                   puedeModificar={puedeModificar}
                   puedeImprimirGuia={c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
@@ -248,6 +265,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                     chipPlazo: formatoPlazoChip(c?.slaExpectedDate ?? null),
                     estadoPlazo: estadoPlazo(c?.slaExpectedDate ?? null, ahora),
                     guia: d.guia,
+                    alertaStock: alertasStockDuena.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockDuena.get(d.id)!] : null,
                     lineas: d.lineas.map((l) => ({
                       clave: l.sku,
                       itemIdExterno: c?.items.get(l.sku)?.itemIdExterno ?? null,
@@ -260,8 +278,16 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                   }}
                 />
               );
+              // Texto de búsqueda sin datos del comprador (la dueña nunca los ve).
+              const textoBusqueda = [d.numeroPedido, d.guia, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
+                .filter(Boolean)
+                .join(" ")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase();
+              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, textoBusqueda, nodo };
             })}
-          </div>
+          />
         )
       ) : pestañaFiltro === "impresion" ? (
         <ImpresionMasiva empresaId={empresa.id} usuarioId={usuario.id} />
@@ -378,6 +404,10 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                 bodega: convenioNombrePorId.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId) ?? "convenio",
                                 guia: convenioPorPedido.get(d.pedidoIdExterno)!.guia,
                                 automatico: convenioPorPedido.get(d.pedidoIdExterno)!.automatico,
+                                alertaStock: alertasStockVendedora.has(convenioPorPedido.get(d.pedidoIdExterno)!.id)
+                                  ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id)!]
+                                  : null,
+                                skusSinMaestra: skusSinMaestraVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id) ?? [],
                               }
                             : null
                         }

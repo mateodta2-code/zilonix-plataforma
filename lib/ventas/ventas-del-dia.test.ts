@@ -1,7 +1,19 @@
 import { randomUUID } from "crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// En vivo · categoría de ML (4-dic): la categoría principal de cada
+// publicación se lee en Mercado Libre — acá se simula (sin red), por id de
+// publicación. MCO1 y MCO2 tienen categoría; MCO3 no se pudo leer.
+vi.mock("@/lib/ml/categoria-raiz", () => ({
+  categoriasRaizDeItems: async (_empresaId: string, porCuenta: Map<string, string[]>) => {
+    const tabla: Record<string, string> = { MCO1: "Animales y Mascotas", MCO2: "Hogar, Muebles y Jardín" };
+    const r = new Map<string, string>();
+    for (const items of porCuenta.values()) for (const i of items) if (tabla[i]) r.set(i, tabla[i]);
+    return r;
+  },
+}));
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { cuentasFalabella, pedidosFalabella } from "@/db/schema";
+import { cuentasFalabella, pedidosFalabella, skus } from "@/db/schema";
 import { leerEnVivo } from "@/lib/en-vivo/datos";
 import { crearCuentaMlDePrueba } from "@/db/test-utils/venta";
 import { calcularVentasDeHoy } from "@/lib/panel-kpis";
@@ -166,5 +178,61 @@ describe("ventas del día — definición única (contra Postgres)", () => {
     expect(despues.hoy.pedidos).toBe(antes.hoy.pedidos + 1);
     expect(despues.ultimas[0].id.startsWith("falabella-")).toBe(true);
     expect(antes.ultimas.some((u) => u.id === despues.ultimas[0].id)).toBe(false);
+  });
+
+  it("ranking por categoría: ML con la categoría principal de la publicación, Falabella con la del SKU, y aparte lo sin categoría", async () => {
+    const e = await crearEmpresaConPermisos("En vivo categorías", [{ modulo: "ventas", accion: "consultar" }]);
+    const otra = await crearEmpresaConPermisos("En vivo categorías B", [{ modulo: "ventas", accion: "consultar" }]);
+    const cuenta = await crearCuentaMlDePrueba(e.empresaId);
+    await dbComoEmpresa(e.empresaId, (tx) =>
+      tx.insert(skus).values([
+        // En ML la categoría del SKU ya no se usa: manda la de la publicación.
+        { empresaId: e.empresaId, codigo: "CAT-MAS", nombre: "Collar", categoria: "tecnologia" },
+        { empresaId: e.empresaId, codigo: "CAT-HOG", nombre: "Lámpara", categoria: "hogar" },
+      ])
+    );
+    // La otra empresa tiene el mismo código con otra categoría: no debe cruzarse.
+    await dbComoEmpresa(otra.empresaId, (tx) => tx.insert(skus).values({ empresaId: otra.empresaId, codigo: "CAT-HOG", nombre: "Otro", categoria: "mascotas" }));
+    const linea = (item: string, skuCodigo: string, precio: string, cantidad = 1) => ({ itemIdExterno: item, skuCodigo, cantidad, precioUnitario: precio, titulo: "P", imagenUrl: null });
+    const g = (lineas: VentaMl["lineas"]) => guardarVentaFinanzas(e.empresaId, cuenta, venta("2026-11-20T15:00:00Z", "2026-11-20T15:05:00Z", { lineas }));
+    await g([linea("MCO1", "CAT-MAS", "30000.00", 2)]); // Mascotas 60.000
+    await g([linea("MCO1", "CAT-MAS", "10000.00"), linea("MCO2", "CAT-HOG", "5000.00")]); // Mascotas 10.000 + Hogar ML 5.000
+    await g([linea("MCO3", "CAT-HOG", "8000.00")]); // publicación sin categoría leída
+    await dbComoEmpresa(e.empresaId, async (tx) => {
+      const [c] = await tx
+        .insert(cuentasFalabella)
+        .values({ empresaId: e.empresaId, userId: `fala-${randomUUID()}@ejemplo.com`, apiKeyCifrada: { version: 1, iv: "x", authTag: "y", datos: "z" }, sellerId: "TIENDA_CAT", nickname: "Tienda Cat" })
+        .returning({ id: cuentasFalabella.id });
+      // Falabella manda el SKU en mayúsculas y minúsculas mezcladas.
+      await tx.insert(pedidosFalabella).values({
+        empresaId: e.empresaId,
+        cuentaFalabellaId: c.id,
+        moneda: "COP",
+        pedidoIdExterno: `f-${randomUUID()}`,
+        fecha: new Date("2026-11-20T18:00:00Z"),
+        total: "45000.00",
+        estado: "delivered",
+        items: [{ Name: "Lámpara", Sku: "cat-Hog", ItemPrice: "45000.00", PaidPrice: "45000.00" }],
+      });
+      // Falabella con un SKU que no está en la maestra: sin categoría.
+      await tx.insert(pedidosFalabella).values({
+        empresaId: e.empresaId,
+        cuentaFalabellaId: c.id,
+        moneda: "COP",
+        pedidoIdExterno: `f-${randomUUID()}`,
+        fecha: new Date("2026-11-20T18:30:00Z"),
+        total: "9000.00",
+        estado: "delivered",
+        items: [{ Name: "Otro", Sku: "NO-EXISTE", ItemPrice: "9000.00", PaidPrice: "9000.00" }],
+      });
+    });
+
+    const vivo = await leerEnVivo(e.empresaId, e.usuarioId, AHORA);
+    expect(vivo.porCategoria).toEqual([
+      { categoria: "Animales y Mascotas", total: "70000.00", pedidos: 2 },
+      { categoria: "hogar", total: "45000.00", pedidos: 1 },
+      { categoria: "Hogar, Muebles y Jardín", total: "5000.00", pedidos: 1 },
+    ]);
+    expect(vivo.sinCategoria).toBe(2);
   });
 });

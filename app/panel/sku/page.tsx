@@ -25,6 +25,8 @@ import { CargaMasivaClient } from "./crear/CargaMasivaClient";
 import { ActualizacionMasivaClient } from "./crear/ActualizacionMasivaClient";
 import { ComponentesKit } from "./ComponentesKit";
 import { AccionesSku } from "./AccionesSku";
+import { CasillaSku, CasillaTodos, SeleccionSku, type FilaSeleccionable } from "./SeleccionSku";
+import { FiltrosSku } from "./FiltrosSku";
 import {
   contarSkusPorEstado,
   evaluarSkus,
@@ -108,11 +110,22 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
       : new Map();
   // Motivos como textos con la primera letra en mayúscula, un renglón cada uno.
   const conMayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+  // Al volver de Archivar/Desarchivar/Eliminar se conservan filtros y página.
+  const filtrosLista: Record<string, string> = {
+    ...(q ? { q } : {}),
+    ...(tipo ? { tipo } : {}),
+    ...(orden !== "fecha_desc" ? { orden } : {}),
+    pagina: String(lista.pagina),
+  };
   const acciones = (skuId: string, codigo: string, nombre: string, archivado: boolean) => {
     const e = evaluaciones.get(skuId);
     if (!e) return null;
     return (
+      // key={skuId}: sin ella, al archivar un SKU (sale de Vigentes) React
+      // reusaba el estado de esta fila en el producto que ocupaba su lugar
+      // y la ventana Archivar seguía abierta con los datos del SIGUIENTE.
       <AccionesSku
+        key={skuId}
         skuId={skuId}
         codigo={codigo}
         nombre={nombre}
@@ -124,6 +137,7 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         avisoStock={textoAvisoArchivar(e.stockTotal)}
         motivosArchivar={e.motivosArchivar.map((m) => conMayuscula(textoMotivoArchivar(m)))}
         motivosEliminar={e.motivosEliminar.map((m) => conMayuscula(textoMotivoEliminar(m)))}
+        filtros={filtrosLista}
       />
     );
   };
@@ -138,6 +152,35 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
   const enlacePagina = (pagina: number) =>
     `${RUTA}?${new URLSearchParams({ ...(q ? { q } : {}), ...(tipo ? { tipo } : {}), ...(orden !== "fecha_desc" ? { orden } : {}), ...(archivados ? { archivados: "1" } : {}), pagina: String(pagina) }).toString()}`;
   const simples = catalogo.filter((s) => !s.esKit);
+  // Con inventario.modificar la tabla va dentro de la selección (casillas
+  // + «Archivar N seleccionados»). key con los ids de la página: al
+  // cambiar de página, de filtro o tras archivar, la selección empieza de cero.
+  const conSeleccion = (tabla: React.ReactNode) =>
+    puedeModificar ? (
+      <SeleccionSku
+        key={`${archivados}|${lista.filas.map((f) => f.id).join(",")}`}
+        filas={filasSeleccionables}
+        vista={archivados ? "archivados" : "vigentes"}
+        filtros={filtrosLista}
+      >
+        {tabla}
+      </SeleccionSku>
+    ) : (
+      tabla
+    );
+  // Casillas de selección (solo con inventario.modificar): las filas
+  // VISIBLES de esta página, con lo que la ventana del lote necesita.
+  const filasSeleccionables: FilaSeleccionable[] = lista.filas.map((f) => {
+    const e = evaluaciones.get(f.id);
+    return {
+      id: f.id,
+      codigo: f.codigo,
+      nombre: f.nombre,
+      stockTotal: e?.stockTotal ?? 0,
+      avisoStock: textoAvisoArchivar(e?.stockTotal ?? 0),
+      motivoArchivar: e && e.motivosArchivar.length > 0 ? conMayuscula(textoMotivoArchivar(e.motivosArchivar[0])) : null,
+    };
+  });
 
   return (
     <>
@@ -348,41 +391,21 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         ]}
       />
       {archivados && <p className={styles.detalle}>Los archivados conservan su stock y su historial. No salen en Inventario ni en los selectores.</p>}
-      <form method="get" action={RUTA} className={styles.filtros}>
-        {archivados && <input type="hidden" name="archivados" value="1" />}
-        <Campo etiqueta="Buscar por código o nombre">
-          <input type="search" name="q" defaultValue={q} maxLength={LARGO_MAXIMO_BUSQUEDA} className="zx-control" />
-        </Campo>
-        <Campo etiqueta="Tipo">
-          <select name="tipo" defaultValue={tipo} className="zx-control">
-            <option value="">Todos</option>
-            {TIPOS_SKU_FILTRO.map((t) => (
-              <option key={t.valor} value={t.valor}>
-                {t.etiqueta}
-              </option>
-            ))}
-          </select>
-        </Campo>
-        <Campo etiqueta="Ordenar por">
-          <select name="orden" defaultValue={orden} className="zx-control">
-            {ORDENES_SKUS_CREADOS.map((o) => (
-              <option key={o.valor} value={o.valor}>
-                {o.etiqueta}
-              </option>
-            ))}
-          </select>
-        </Campo>
-        <div className={styles.accionesFiltro}>
-          <Boton type="submit" variante="secundario">
-            Filtrar
-          </Boton>
-          {hayFiltros && (
-            <BotonLink href={rutaPestana} variante="fantasma">
-              Limpiar
-            </BotonLink>
-          )}
-        </div>
-      </form>
+      <FiltrosSku
+        // key: al limpiar o cambiar de pestaña, los campos vuelven a leer sus valores.
+        key={`${q}|${tipo}|${orden}|${archivados}`}
+        ruta={RUTA}
+        q={q}
+        tipo={tipo}
+        orden={orden}
+        ordenPorDefecto="fecha_desc"
+        archivados={archivados}
+        tipos={TIPOS_SKU_FILTRO.map((t) => ({ valor: t.valor, etiqueta: t.etiqueta }))}
+        ordenes={ORDENES_SKUS_CREADOS.map((o) => ({ valor: o.valor, etiqueta: o.etiqueta }))}
+        largoMaximo={LARGO_MAXIMO_BUSQUEDA}
+        rutaLimpiar={rutaPestana}
+        hayFiltros={hayFiltros}
+      />
 
       {lista.filas.length === 0 ? (
         <EstadoVacio>
@@ -390,9 +413,11 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
         </EstadoVacio>
       ) : (
         <>
+          {conSeleccion(
           <Tabla
             scroll
             encabezados={[
+              ...(puedeModificar ? [{ clave: "seleccion", contenido: <CasillaTodos /> }] : []),
               "Fecha de creación",
               "Foto",
               "Código",
@@ -415,6 +440,11 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
               const conSaldo = s?.porBodega.filter((b) => b.disponible !== 0) ?? [];
               return (
                 <FilaTabla key={f.id}>
+                  {puedeModificar && (
+                    <CeldaTabla>
+                      <CasillaSku id={f.id} etiqueta={`${f.codigo} (${f.nombre})`} />
+                    </CeldaTabla>
+                  )}
                   <CeldaTabla>{fechaCreacionBogota(f.creadoTs)}</CeldaTabla>
                   <CeldaTabla>
                     <MiniaturaProducto src={f.fotoUrl} alt={f.nombre} />
@@ -470,18 +500,19 @@ export default async function SkuPage({ searchParams }: { searchParams: Record<s
               );
             })}
           </Tabla>
+          )}
           <div className={styles.paginacion}>
             <p className={styles.detalle}>
               {lista.total} SKU · página {lista.pagina} de {Math.max(1, lista.totalPaginas)}
             </p>
             <div className={styles.acciones}>
               {lista.pagina > 1 && (
-                <BotonLink href={enlacePagina(lista.pagina - 1)} variante="fantasma" chico>
+                <BotonLink href={enlacePagina(lista.pagina - 1)} variante="fantasma" chico scroll={false}>
                   Anterior
                 </BotonLink>
               )}
               {lista.pagina < lista.totalPaginas && (
-                <BotonLink href={enlacePagina(lista.pagina + 1)} variante="fantasma" chico>
+                <BotonLink href={enlacePagina(lista.pagina + 1)} variante="fantasma" chico scroll={false}>
                   Siguiente
                 </BotonLink>
               )}

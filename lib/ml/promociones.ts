@@ -157,7 +157,8 @@ export async function leerPisosYCostosFrescos(empresaId: string, skuCodigos: str
     }
   }
   if (normalizados.size === 0) return mapa;
-  // Cada SKU y, si es combo X2/X3, su base — una sola regla (combo-sku.ts).
+  // Cada SKU y, si es combo (X2 … X99 o con guion), sus bases — una sola
+  // regla (combo-sku.ts).
   const codigos = codigosParaMaestra([...normalizados.values()]);
   const filas = await dbComoEmpresa(empresaId, (tx) => tx.select().from(costosSku).where(inArray(costosSku.skuCodigo, codigos)));
   const porCodigo = new Map(filas.map((f) => [f.skuCodigo, f]));
@@ -168,8 +169,16 @@ export async function leerPisosYCostosFrescos(empresaId: string, skuCodigos: str
     const exacta = porCodigo.get(sku);
     const combo = parsearComboSku(sku);
     const base = combo ? porCodigo.get(combo.base) : undefined;
-    if (!exacta && !base) continue; // sin fila en costos_sku: nunca se inventa una
+    // Costo con la regla del congelado: fila exacta, X2 … X99 de una base
+    // o combo por partes (3-dic-2026: antes un X4 … X99 sin fila propia
+    // salía sin costo aunque la base lo tuviera).
+    const { costoUnitario } = resolverCostoSku(sku, maestra);
+    // Sin fila en costos_sku (ni exacta, ni base X2/X3, ni bases con
+    // costo): nunca se inventa una.
+    if (!exacta && !base && costoUnitario === null) continue;
     // Piso: el de la fila exacta gana; si no, el mínimo combo de la base.
+    // Solo X2/X3 tienen mínimo combo en la maestra: para X4 … X99 no se
+    // inventa piso (queda null y el motor lo bloquea como sin piso).
     let precioMinimo: number | null = null;
     if (exacta?.precioMinimoUnidad != null) {
       precioMinimo = Number(exacta.precioMinimoUnidad);
@@ -177,7 +186,6 @@ export async function leerPisosYCostosFrescos(empresaId: string, skuCodigos: str
       const minCombo = combo.multiplicador === 2 ? base.precioMinimoComboX2 : base.precioMinimoComboX3;
       if (minCombo != null) precioMinimo = Number(minCombo);
     }
-    const { costoUnitario } = resolverCostoSku(sku, maestra);
     mapa.set(original, { precioMinimo, costo: costoUnitario != null ? Number(costoUnitario) : null });
   }
   return mapa;

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Zilonix Seller — Investigación",
   "short_name": "Zilonix Investigación",
-  "version": "0.3.50",
+  "version": "0.3.52",
   "background": {
     "service_worker": "background.js"
   },
@@ -11,7 +11,8 @@
   ],
   "host_permissions": [
     "https://seller.zilonix.com/*",
-    "https://web-staging-d979.up.railway.app/*"
+    "https://web-staging-d979.up.railway.app/*",
+    "*://www.falabella.com.co/*"
   ],
   "action": {
     "default_title": "Zilonix · abrir el panel en esta página",
@@ -127,15 +128,24 @@
     },
     {
       "matches": [
-        "*://web-production-af270.up.railway.app/panel/investigacion*",
-        "*://web-staging-d979.up.railway.app/panel/investigacion*",
-        "*://web-production-af270.up.railway.app/panel/publicar*",
-        "*://web-staging-d979.up.railway.app/panel/publicar*",
-        "https://seller.zilonix.com/panel/investigacion*",
-        "https://seller.zilonix.com/panel/publicar*",
-        "*://web-production-af270.up.railway.app/panel/optimizacion*",
-        "*://web-staging-d979.up.railway.app/panel/optimizacion*",
-        "https://seller.zilonix.com/panel/optimizacion*"
+        "*://www.falabella.com.co/*"
+      ],
+      "js": [
+        "utilidades.js",
+        "seguridad.js",
+        "lectores/falabella.js",
+        "content.js"
+      ],
+      "css": [
+        "panel.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://web-production-af270.up.railway.app/panel/*",
+        "*://web-staging-d979.up.railway.app/panel/*",
+        "https://seller.zilonix.com/panel/*"
       ],
       "js": [
         "marcador-zilonix.js"
@@ -163,7 +173,8 @@
         "*://*.aliexpress.us/*",
         "*://*.shein.com/*",
         "*://*.shein.com.co/*",
-        "*://*.alibaba.com/*"
+        "*://*.alibaba.com/*",
+        "*://www.falabella.com.co/*"
       ]
     }
   ],

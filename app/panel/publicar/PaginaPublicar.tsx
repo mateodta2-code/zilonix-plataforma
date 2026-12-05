@@ -20,7 +20,7 @@ import styles from "./publicar.module.css";
 
 export type { Cuenta };
 
-function estadoInicialVacio(): EstadoInicialFormulario {
+function estadoInicialVacio(modoPruebaPorDefecto: boolean): EstadoInicialFormulario {
   return {
     cuentasIncluidas: [],
     datosPorCuenta: {},
@@ -35,7 +35,7 @@ function estadoInicialVacio(): EstadoInicialFormulario {
     categoriasOverride: {},
     variantes: null,
     portadasPorVariante: {},
-    modoPrueba: true,
+    modoPrueba: modoPruebaPorDefecto,
   };
 }
 
@@ -44,10 +44,10 @@ function estadoInicialVacio(): EstadoInicialFormulario {
 // conectadas por igual (quien llegó desde Investigación todavía no
 // elige a mano para cuál cuenta es cada campo); `cuentasIncluidas`
 // queda vacío a propósito (punto 3: "todas desmarcadas al inicio").
-function estadoInicialDesdePrefill(cuentas: Cuenta[], prefill: { titulo: string; precio: string; foto: string }): EstadoInicialFormulario {
+function estadoInicialDesdePrefill(cuentas: Cuenta[], prefill: { titulo: string; precio: string; foto: string }, modoPruebaPorDefecto: boolean): EstadoInicialFormulario {
   const datosPorCuenta: Record<string, { titulo: string; descripcion: string; portadaUrl: string }> = {};
   for (const c of cuentas) datosPorCuenta[c.id] = { titulo: prefill.titulo, descripcion: "", portadaUrl: prefill.foto };
-  return { ...estadoInicialVacio(), datosPorCuenta, precio: prefill.precio, imagenes: prefill.foto ? [prefill.foto] : [] };
+  return { ...estadoInicialVacio(modoPruebaPorDefecto), datosPorCuenta, precio: prefill.precio, imagenes: prefill.foto ? [prefill.foto] : [] };
 }
 
 // Parte 2 (página única, estructura de Zilonix OS) — orquesta las
@@ -67,9 +67,11 @@ export function PaginaPublicar({
   itemImportado,
   importarOrigen,
   importarSkuNoEncontrado,
+  errorImportacion,
   cloudinaryConfigurado,
   canva,
   canvaCodigo,
+  modoPruebaPorDefecto,
 }: {
   empresaId?: string;
   cuentas: Cuenta[];
@@ -80,9 +82,11 @@ export function PaginaPublicar({
   itemImportado: ItemImportado | null;
   importarOrigen: string;
   importarSkuNoEncontrado: string;
+  errorImportacion?: string;
   cloudinaryConfigurado: boolean;
   canva: string;
   canvaCodigo: string;
+  modoPruebaPorDefecto: boolean;
 }) {
   const [formInicial, setFormInicial] = useState<EstadoInicialFormulario>(() => {
     // Parte 3, punto A — un ítem importado (por SKU o por link, ya
@@ -90,15 +94,15 @@ export function PaginaPublicar({
     // Investigación: si llegó acá con ambos a la vez es porque la
     // persona disparó un importador desde esta misma página, el prefill
     // de Investigación es de la visita anterior.
-    if (itemImportado) return construirEstadoInicialDesdeImportacion(cuentas.map((c) => c.id), itemImportado);
-    return prefillNuevo.titulo || prefillNuevo.precio || prefillNuevo.foto ? estadoInicialDesdePrefill(cuentas, prefillNuevo) : estadoInicialVacio();
+    if (itemImportado) return construirEstadoInicialDesdeImportacion(cuentas.map((c) => c.id), itemImportado, modoPruebaPorDefecto);
+    return prefillNuevo.titulo || prefillNuevo.precio || prefillNuevo.foto ? estadoInicialDesdePrefill(cuentas, prefillNuevo, modoPruebaPorDefecto) : estadoInicialVacio(modoPruebaPorDefecto);
   });
   const [formKey, setFormKey] = useState(0);
   // Subpestañas locales (no cambian de ruta): todo sigue montado para no perder el formulario.
   const [pestana, setPestana] = useState<"publicar" | "imagenes">("publicar");
 
   function cargarFalabellaEnFormulario(p: PublicacionFalabella, modo: "reintentar" | "duplicar") {
-    setFormInicial(construirEstadoInicialFalabella(p, modo));
+    setFormInicial(construirEstadoInicialFalabella(p, modo, modoPruebaPorDefecto));
     setFormKey((k) => k + 1);
     setPestana("publicar");
     document.getElementById("formulario-publicar")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -117,7 +121,7 @@ export function PaginaPublicar({
   // query de un redirect), este camino hidrata el formulario en vivo,
   // igual que "Cargar/Reintentar" del historial.
   function importarEnFormulario(item: ItemImportado) {
-    setFormInicial(construirEstadoInicialDesdeImportacion(cuentas.map((c) => c.id), item));
+    setFormInicial(construirEstadoInicialDesdeImportacion(cuentas.map((c) => c.id), item, modoPruebaPorDefecto));
     setFormKey((k) => k + 1);
     setPestana("publicar");
     document.getElementById("formulario-publicar")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -166,14 +170,6 @@ export function PaginaPublicar({
         ]}
       />
       <div hidden={pestana !== "publicar"}>
-      {/* --- Punto 1: aviso fijo --- */}
-      <Tarjeta className={styles.seccion}>
-        <p style={{ fontSize: 14, margin: 0 }}>
-          Elige las cuentas destino — cada una tiene su propio título, descripción y foto de portada. Precio, stock, SKU y el resto de fotos
-          son iguales para todas. Publicación tipo Premium con garantía del vendedor de 30 días, siempre.
-        </p>
-      </Tarjeta>
-
       {/* --- Punto 2: importadores (Parte 3) --- */}
       <Tarjeta className={styles.seccion}>
         <p className="zx-etiqueta">Importar desde otra publicación</p>
@@ -182,6 +178,7 @@ export function PaginaPublicar({
           itemImportado={itemImportado}
           importarOrigen={importarOrigen}
           skuNoEncontrado={importarSkuNoEncontrado}
+          errorImportacion={errorImportacion}
           onImportarBookmarklet={importarEnFormulario}
         />
       </Tarjeta>

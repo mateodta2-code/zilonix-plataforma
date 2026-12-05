@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avanceMeta, cruzoMeta, elegirMoneda, idsNuevos, leerMontoMeta, serieHoras, variacionPct } from "./calculo";
+import { agruparLineasCategoria, avanceMeta, cruzoMeta, elegirMoneda, idsNuevos, leerMontoMeta, rankingCategorias, serieHoras, variacionPct } from "./calculo";
 
 describe("en vivo — cálculos puros", () => {
   it("elige la moneda con más pedidos de hoy, COP si no hay ventas", () => {
@@ -76,5 +76,50 @@ describe("ventas nuevas de Falabella", () => {
   it("una venta nueva de Falabella en el siguiente refresco se detecta como nueva", () => {
     const vistas = new Set(["ml-1"]);
     expect(idsNuevos(vistas, [{ id: "falabella-9" }, { id: "ml-1" }])).toEqual(["falabella-9"]);
+  });
+});
+
+describe("ranking por categoría", () => {
+  it("ordena de mayor a menor monto, solo la moneda elegida, y cuenta aparte lo sin categoría", () => {
+    const r = rankingCategorias(
+      [
+        { categoria: "hogar", moneda: "COP", total: "90000.00", pedidos: 2 },
+        { categoria: "mascotas", moneda: "COP", total: "150000.5", pedidos: 3 },
+        { categoria: null, moneda: "COP", total: "20000.00", pedidos: 1 },
+        { categoria: "tecnologia", moneda: "USD", total: "999999.00", pedidos: 9 },
+        { categoria: "belleza", moneda: "COP", total: "90000.00", pedidos: 1 },
+      ],
+      "COP"
+    );
+    expect(r.porCategoria).toEqual([
+      { categoria: "mascotas", total: "150000.50", pedidos: 3 },
+      { categoria: "belleza", total: "90000.00", pedidos: 1 },
+      { categoria: "hogar", total: "90000.00", pedidos: 2 },
+    ]);
+    expect(r.sinCategoria).toBe(1);
+  });
+
+  it("sin ventas: lista vacía y cero sin categoría", () => {
+    expect(rankingCategorias([], "COP")).toEqual({ porCategoria: [], sinCategoria: 0 });
+  });
+});
+
+describe("agruparLineasCategoria", () => {
+  it("suma por categoría y moneda, y cuenta pedidos distintos (no líneas)", () => {
+    const filas = agruparLineasCategoria([
+      { pedido: "ml-1", moneda: "COP", categoria: "Hogar, Muebles y Jardín", monto: "30000.00" },
+      { pedido: "ml-1", moneda: "COP", categoria: "Hogar, Muebles y Jardín", monto: "5000.50" },
+      { pedido: "falabella-9", moneda: "COP", categoria: "hogar", monto: "45000.00" },
+      { pedido: "ml-2", moneda: "COP", categoria: null, monto: "7000.00" },
+      { pedido: "ml-3", moneda: "COP", categoria: null, monto: "1000.00" },
+      { pedido: "ml-4", moneda: "USD", categoria: "Hogar, Muebles y Jardín", monto: "10.00" },
+    ]);
+    const buscar = (categoria: string | null, moneda: string) => filas.find((f) => f.categoria === categoria && f.moneda === moneda);
+    expect(buscar("Hogar, Muebles y Jardín", "COP")).toEqual({ categoria: "Hogar, Muebles y Jardín", moneda: "COP", total: "35000.50", pedidos: 1 });
+    // La clave del SKU y el nombre de ML son filas distintas (decisión del usuario).
+    expect(buscar("hogar", "COP")?.pedidos).toBe(1);
+    expect(buscar(null, "COP")).toEqual({ categoria: null, moneda: "COP", total: "8000.00", pedidos: 2 });
+    expect(buscar("Hogar, Muebles y Jardín", "USD")?.total).toBe("10.00");
+    expect(filas).toHaveLength(4);
   });
 });

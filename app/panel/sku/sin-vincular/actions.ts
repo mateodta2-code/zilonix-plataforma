@@ -63,7 +63,8 @@ const PATRON_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 // Issue #128 — «Vincular combos»: aplica las filas marcadas de la vista
 // previa. aplicarCombos vuelve a clasificar cada una dentro de su
-// transacción (solo «listo» y «ya existe»): el formulario no decide nada.
+// transacción (solo «listo», «ya existe» y «falta en inventario»): el
+// formulario no decide nada.
 export async function aplicarCombosAction(formData: FormData) {
   const usuario = await obtenerOCrearUsuarioActual();
   if (!usuario) redirect("/sign-in");
@@ -82,6 +83,7 @@ export async function aplicarCombosAction(formData: FormData) {
 
   const r = await aplicarCombos(empresa.id, usuario.id, ids);
   const partes = [`${r.creados} combo(s) creados y enlazados`, `${r.enlazados} enlazado(s) a un SKU que ya existía`];
+  if (r.basesCreadas > 0) partes.push(`${r.basesCreadas} SKU base creado(s) desde la tabla maestra`);
   if (r.omitidos > 0) partes.push(`${r.omitidos} omitido(s) (ya enlazados o sin base completa)`);
   const mensaje = r.errores > 0
     ? { clave: "error", texto: `${partes.join(", ")}. ${r.errores} no se pudieron aplicar: vuelve a intentar.` }

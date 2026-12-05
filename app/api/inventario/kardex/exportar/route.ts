@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   const { filas, recortado } = await listarTrazabilidadParaExportar(empresa.id, filtro);
 
   // Las columnas las arma una función pura (lib/inventario/exportar-kardex.ts):
-  // las mismas 11, en el mismo orden, en CSV y en Excel.
+  // las mismas 13, en el mismo orden, en CSV y en Excel.
   const { encabezados, cuerpo } = armarDescargaKardex(filas, { recortado, tope: TOPE_EXPORTAR_TRAZABILIDAD });
 
   return respuestaArchivo(formato, "kardex", "Trazabilidad", encabezados, cuerpo);

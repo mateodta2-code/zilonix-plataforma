@@ -437,10 +437,27 @@ describe("leerReglasFrescasCuenta / leerPisosYCostosFrescos / leerPisoYCostoFres
     expect(mapa.get("VITALAIRIX3")).toEqual({ precioMinimo: null, costo: 45780 });
   });
 
-  it("X1, X4 y SKU sin X no son combo: no usan la base", async () => {
+  it("X1 y SKU sin X no son combo: no usan la base", async () => {
     filasPorTabla.set(costosSku, [base]);
-    const mapa = await leerPisosYCostosFrescos("empresa-1", ["VITALAIRIX1", "VITALAIRIX4", "VITALAIRI2"]);
+    const mapa = await leerPisosYCostosFrescos("empresa-1", ["VITALAIRIX1", "VITALAIRIX01", "VITALAIRI2"]);
     expect(mapa.size).toBe(0);
+  });
+
+  // 3-dic-2026: X4 … X99 toman el costo de la base (misma regla que
+  // Finanzas), pero NUNCA un piso inventado: la maestra solo trae mínimo
+  // combo para X2/X3.
+  it("X4, X25 y X99: costo base × N, sin precio mínimo", async () => {
+    filasPorTabla.set(costosSku, [base]);
+    const mapa = await leerPisosYCostosFrescos("empresa-1", ["VITALAIRIX4", "VITALAIRIX25", "VITALAIRIX99"]);
+    expect(mapa.get("VITALAIRIX4")).toEqual({ precioMinimo: null, costo: 61040 });
+    expect(mapa.get("VITALAIRIX25")).toEqual({ precioMinimo: null, costo: 381500 });
+    expect(mapa.get("VITALAIRIX99")).toEqual({ precioMinimo: null, costo: 1510740 });
+  });
+
+  it("X25 con base sin costo: sin fila (no se inventa nada)", async () => {
+    filasPorTabla.set(costosSku, [{ ...base, costo: null }]);
+    const mapa = await leerPisosYCostosFrescos("empresa-1", ["VITALAIRIX25"]);
+    expect(mapa.has("VITALAIRIX25")).toBe(false);
   });
 
   it("leerPisosYCostosFrescos — lista vacía: mapa vacío, nunca consulta la base", async () => {

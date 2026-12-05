@@ -158,3 +158,67 @@
   font-size: 14px;
   color: var(--texto-suave);
 }
+
+/* Dic-2026 (portada tecnológica) — etiqueta de sección en fuente de
+   máquina, tarjetas con resplandor al pasar el mouse y fondo con rejilla. */
+.eyebrow {
+  margin: 0 0 10px;
+  text-align: center;
+  font-family: var(--fuente-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--acento-fuerte);
+}
+
+.tarjetaTec {
+  transition: var(--transicion-color), var(--transicion-transform);
+}
+.tarjetaTec:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 1px var(--acento-resplandor), 0 16px 40px -18px var(--acento-resplandor);
+}
+
+.chipMono {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: var(--radio-chip);
+  border: 1px solid var(--acento-resplandor);
+  background: var(--acento-suave);
+  font-family: var(--fuente-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--acento-fuerte);
+}
+
+/* La rejilla vive en un pseudo con máscara (no tapa el fondo degradado
+   del body) y se desvanece hacia los bordes de la sección. */
+.seccionRejilla {
+  position: relative;
+}
+.seccionRejilla::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--borde) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--borde) 1px, transparent 1px);
+  background-size: 44px 44px;
+  background-position: center top;
+  opacity: 0.5;
+  -webkit-mask-image: radial-gradient(70% 70% at 50% 50%, #000 0%, transparent 85%);
+  mask-image: radial-gradient(70% 70% at 50% 50%, #000 0%, transparent 85%);
+}
+.seccionRejilla > * {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tarjetaTec,
+  .tarjetaTec:hover {
+    transition: none;
+    transform: none;
+  }
+}

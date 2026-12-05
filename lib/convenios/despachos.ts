@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, skus } from "@/db/schema";
+import { conveniosBodega, cuentasMl, despachoConvenioItems, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas, skus } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { requierePermiso } from "@/lib/permisos";
 import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
@@ -27,6 +27,9 @@ export type DespachoConvenio = {
   numeroPedido: string;
   tipoEnvio: string | null;
   estado: "pendiente" | "despachado" | "cancelado";
+  // sin_reserva | reservado | confirmado | liberado (Refs #855). Lo usa el
+  // aviso «Sin stock, escalar a la tienda» (alertas-stock.ts).
+  stockReserva: string;
   guia: string | null;
   // true si lo creó el sistema al confirmarse la venta (creado_por nulo).
   automatico: boolean;
@@ -46,11 +49,6 @@ export type DespachoConvenio = {
 // Dos entradas, una sola lógica (Refs #849): la persona (botón manual: usuarioId
 // y error si ya se envió) y el sistema (despacho automático al confirmarse la
 // venta: usuarioId null, actor «sistema», y «ya existía» en vez de error).
-class SinStockConvenio extends Error {
-  constructor(public motivo: string) {
-    super("Sin stock para el despacho automático.");
-  }
-}
 
 export async function enviarPedidoAConvenio(
   empresaId: string,
@@ -86,6 +84,19 @@ export async function enviarPedidoAConvenio(
     for (const i of items) detalle.set((i.sku ?? "").trim().toUpperCase(), { titulo: i.titulo, precio: i.precio });
     const [envio] = await tx.select({ tipo: despachosMl.logisticType }).from(despachosMl).where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.pedidoId, pedido.id))).limit(1);
 
+    // Full lo despacha Mercado Libre desde su bodega: nunca va a un convenio ni
+    // aparta stock de la dueña. forma_entrega existe aunque despachos_ml aún no.
+    const [finanzas] = await tx
+      .select({ forma: pedidosFinanzas.formaEntrega })
+      .from(pedidosFinanzas)
+      .where(and(eq(pedidosFinanzas.empresaId, empresaId), eq(pedidosFinanzas.pedidoId, pedido.id)))
+      .limit(1);
+    const esFull = envio?.tipo === "fulfillment" || finanzas?.forma === "full_ml";
+    if (esFull) {
+      if (opciones.automatico) return { despachoId: null, yaExistia: false, sinStock: "full" };
+      throw new ConvenioError("Un pedido Full lo despacha Mercado Libre: no se envía a una bodega.");
+    }
+
     const insertado = await tx
       .insert(despachosConvenio)
       .values({
@@ -120,13 +131,13 @@ export async function enviarPedidoAConvenio(
     // Apartar el stock de la dueña AL ENTRAR la orden (Refs #855), en la misma
     // transacción. reservar_stock_convenio bloquea (FOR UPDATE) el saldo antes de
     // leer el disponible, así dos órdenes simultáneas por la última unidad se
-    // serializan y solo una reserva. En el camino AUTOMÁTICO, si no reservó por
-    // falta de stock no se crea el despacho (se revierte solo esta transacción;
-    // la venta ya está guardada aparte). En el manual el despacho queda sin
-    // reserva y la salida se descuenta al marcar despachado. Cualquier otro
-    // error SQL se propaga: no se esconde.
-    const [{ reservar }] = (await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`)) as unknown as { reservar: string }[];
-    if (opciones.automatico && reservar !== "reservado" && reservar !== "ya_reservado") throw new SinStockConvenio(reservar);
+    // serializan. Regla de Sharel (4-dic, orden 2000019990142964): el despacho
+    // se crea SIEMPRE, también en el camino automático; la falta de stock ya
+    // no lo revierte. La reserva deja el saldo en negativo y la tarjeta avisa
+    // «Sin stock, escalar a la tienda». Solo queda sin reserva si algún SKU no
+    // existe (o es kit) en la dueña: la salida se descuenta al marcar
+    // despachado. Cualquier error SQL se propaga: no se esconde.
+    await tx.execute(sql`select reservar_stock_convenio(${despachoId}::uuid) as reservar`);
     await registrarAuditoria(tx, {
       empresaId,
       usuarioId,
@@ -139,9 +150,6 @@ export async function enviarPedidoAConvenio(
         : `Pedido ${numero} enviado al convenio con ${convenio.duenaNombre} (${convenio.bodegaNombre}).`,
     });
     return { despachoId, yaExistia: false };
-  }).catch((error): { despachoId: null; yaExistia: false; sinStock: string } => {
-    if (error instanceof SinStockConvenio) return { despachoId: null, yaExistia: false, sinStock: error.motivo };
-    throw error;
   });
 }
 
@@ -169,6 +177,7 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
     numeroPedido: c.numeroPedido,
     tipoEnvio: c.tipoEnvio,
     estado: c.estado as "pendiente" | "despachado" | "cancelado",
+    stockReserva: c.stockReserva,
     guia: c.guia,
     automatico: c.creadoPor === null,
     creadoTs: c.creadoTs,
@@ -178,16 +187,18 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
 }
 
 // DUEÑA: las ventas de otros vendedores que salen de sus bodegas.
-export async function listarDespachosConvenioComoDuena(empresaId: string, filtro: { estado?: "pendiente" | "despachado" } = {}, limite = 200): Promise<DespachoConvenio[]> {
+export async function listarDespachosConvenioComoDuena(empresaId: string, filtro: { estado?: "pendiente" | "despachado" } = {}, limite = 200, desde = 0): Promise<DespachoConvenio[]> {
   return dbComoEmpresa(empresaId, async (tx) => {
-    const condiciones = [eq(despachosConvenio.empresaDuenaId, empresaId)];
+    // Full nunca llega a la dueña (los ya creados se ocultan aquí, sin escribir).
+    const condiciones = [eq(despachosConvenio.empresaDuenaId, empresaId), or(isNull(despachosConvenio.tipoEnvio), ne(despachosConvenio.tipoEnvio, "fulfillment"))!];
     if (filtro.estado) condiciones.push(eq(despachosConvenio.estado, filtro.estado));
     const cabeceras = await tx
       .select()
       .from(despachosConvenio)
       .where(and(...condiciones))
       .orderBy(asc(despachosConvenio.estado), desc(despachosConvenio.creadoTs))
-      .limit(limite);
+      .limit(limite)
+      .offset(desde);
     return armarDespachos(tx, cabeceras);
   });
 }
@@ -216,7 +227,25 @@ export async function listarDespachosConvenioComoDuenaConContexto(
   filtro: { estado?: "pendiente" | "despachado" } = {}
 ): Promise<{ despacho: DespachoConvenio; contexto: ContextoVentaConvenio | null }[]> {
   await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
-  const despachos = await listarDespachosConvenioComoDuena(empresaId, filtro);
+  // Se leen tandas de 200 y se descartan los Full (tipo_envio nulo pero logística
+  // fulfillment en la fila de la vendedora) para que no se coman el cupo; tope de
+  // 10 tandas para no leer sin fin.
+  const LIMITE = 200;
+  const despachos: DespachoConvenio[] = [];
+  const contextos = new Map<string, ContextoVentaConvenio>();
+  for (let tanda = 0; tanda < 10 && despachos.length < LIMITE; tanda++) {
+    const lote = await listarDespachosConvenioComoDuena(empresaId, filtro, LIMITE, tanda * LIMITE);
+    await cargarContextos(empresaId, lote, contextos);
+    for (const d of lote) {
+      if (contextos.get(`${d.empresaVendedoraId}:${d.pedidoId}`)?.logisticType === "fulfillment") continue;
+      if (despachos.length < LIMITE) despachos.push(d);
+    }
+    if (lote.length < LIMITE) break;
+  }
+  return despachos.map((d) => ({ despacho: d, contexto: contextos.get(`${d.empresaVendedoraId}:${d.pedidoId}`) ?? null }));
+}
+
+async function cargarContextos(empresaId: string, despachos: DespachoConvenio[], contextos: Map<string, ContextoVentaConvenio>): Promise<void> {
   const pedidosPorVendedora = new Map<string, string[]>();
   const skusPorPedido = new Map<string, Set<string>>();
   for (const d of despachos) {
@@ -226,7 +255,6 @@ export async function listarDespachosConvenioComoDuenaConContexto(
     lista.push(d.pedidoId);
     pedidosPorVendedora.set(d.empresaVendedoraId, lista);
   }
-  const contextos = new Map<string, ContextoVentaConvenio>();
   for (const [vendedoraId, pedidoIds] of pedidosPorVendedora) {
     await dbComoEmpresa(vendedoraId, async (tx) => {
       const cabeceras = await tx
@@ -264,7 +292,6 @@ export async function listarDespachosConvenioComoDuenaConContexto(
       }
     });
   }
-  return despachos.map((d) => ({ despacho: d, contexto: contextos.get(`${d.empresaVendedoraId}:${d.pedidoId}`) ?? null }));
 }
 
 // DUEÑA: lo mínimo para imprimir la guía de Mercado Libre de UN despacho de

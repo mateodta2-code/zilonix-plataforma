@@ -789,6 +789,11 @@ describe("construirEstadoInicialDesdeImportacion — Parte 3, punto A (precargar
   it("sin ninguna cuenta: datosPorCuenta vacío, nunca lanza", () => {
     expect(construirEstadoInicialDesdeImportacion([], item).datosPorCuenta).toEqual({});
   });
+
+  it("modo prueba: desmarcado por defecto (producción); marcado si se pide (staging)", () => {
+    expect(construirEstadoInicialDesdeImportacion(["c1"], item).modoPrueba).toBe(false);
+    expect(construirEstadoInicialDesdeImportacion(["c1"], item, true).modoPrueba).toBe(true);
+  });
 });
 
 describe("tituloInicialPublicacion", () => {
@@ -842,5 +847,26 @@ describe("construirEstadoInicialFalabella", () => {
     expect(e.sku).toBe("FUL1234");
     expect(e.datosPorCuenta.cf1).toEqual({ titulo: "Bomba", descripcion: "desc", portadaUrl: "https://a/1.jpg" });
     expect(e.falabella?.categoriaId).toBe(3073);
+  });
+  it("modo prueba: desmarcado por defecto; marcado si se pide (staging)", () => {
+    expect(construirEstadoInicialFalabella(fila, "duplicar").modoPrueba).toBe(false);
+    expect(construirEstadoInicialFalabella(fila, "duplicar", true).modoPrueba).toBe(true);
+  });
+});
+
+import { categoriasPorCuentaDesdeOverride, serializarCategoriasPorCuenta } from "./formulario-logica";
+
+describe("categoría por cuenta (issue #913)", () => {
+  it("serializa una línea por cuenta marcada más la línea de compatibilidad", () => {
+    const texto = serializarCategoriasPorCuenta({ c1: "MCO1", c2: "MCO2", c3: "MCO3" }, ["c1", "c2"], "MCO::T=MCO1");
+    expect(texto).toBe("cuenta::c1=MCO1\ncuenta::c2=MCO2\nMCO::T=MCO1");
+  });
+
+  it("omite cuentas sin categoría", () => {
+    expect(serializarCategoriasPorCuenta({ c1: "" }, ["c1", "c2"])).toBe("");
+  });
+
+  it("el inverso recupera solo las claves cuenta:: e ignora las viejas", () => {
+    expect(categoriasPorCuentaDesdeOverride({ "cuenta::c1": "MCO1", "MCO::T": "MCO9" })).toEqual({ c1: "MCO1" });
   });
 });

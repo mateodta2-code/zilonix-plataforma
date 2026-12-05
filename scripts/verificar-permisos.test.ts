@@ -241,6 +241,7 @@ const RUTAS_PROTEGIDAS = new Set([
   // ("inventario","crear"): estas 3 solo AYUDAN a elegir categoría/
   // atributos, nunca publican nada.
   "app/api/ml/publicar/categorias/buscar/route.ts",
+  "app/api/ml/publicar/categorias/calentar/route.ts",
   "app/api/ml/publicar/categorias/arbol/route.ts",
   "app/api/ml/publicar/caracteristicas/route.ts",
   // Parte 3, punto C — sube una foto (de la PC o una URL de Canva ya
