@@ -4,7 +4,8 @@ import { publicacionesFalabella } from "@/db/schema";
 import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { consultarProducto, type ProductoFalabella } from "@/lib/falabella/producto";
 import { consultarFeed, enviarImagenes, enviarProductCreate } from "@/lib/falabella/publicar";
-import { normalizarImagenUrl, type BorradorFalabella } from "@/lib/falabella/publicar-reglas";
+import { nivelProductoDe, obtenerAtributosCategoria } from "@/lib/falabella/catalogo";
+import { aplicarCorreccion, normalizarImagenUrl, type BorradorFalabella } from "@/lib/falabella/publicar-reglas";
 
 // Historial de publicaciones de Falabella (igual idea que productos_ml).
 // Cada transición de estado es un UPDATE condicionado al estado anterior
@@ -126,13 +127,10 @@ export async function descartar(empresaId: string, id: string): Promise<void> {
 export async function corregirRechazado(empresaId: string, id: string, atributos: Record<string, string>): Promise<void> {
   const fila = await obtener(empresaId, id);
   if (!fila) throw new Error("No se encontró esa publicación.");
-  const atributosNuevos = { ...fila.borrador.atributos, ...atributos };
-  // «X is/are not applicable to <categoría>»: Falabella no quiere ese atributo.
-  for (const e of fila.errores ?? []) {
-    const m = String(e).match(/^(\w+) is\/are not applicable to /i);
-    if (m) delete atributosNuevos[m[1]];
-  }
-  const borrador = { ...fila.borrador, atributos: atributosNuevos };
+  // Los de variación/system van a nivel producto: se saben por la categoría.
+  const cred = await obtenerCredenciales(empresaId, fila.cuentaFalabellaId);
+  const nivelProducto = nivelProductoDe(await obtenerAtributosCategoria(cred, fila.borrador.categoriaId));
+  const borrador = aplicarCorreccion(fila.borrador, atributos, fila.errores ?? [], nivelProducto);
   if (!(await transicion(empresaId, id, "rechazado", { estado: "borrador", borrador, errores: [] }))) {
     throw new Error("Esta publicación ya no está rechazada.");
   }

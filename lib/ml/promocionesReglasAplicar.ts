@@ -1,6 +1,7 @@
 import { formatearMoneda } from "@/lib/ml/sitios";
 import {
   aplicaToleranciaCompartida,
+  netoVendedorCompartida,
   describirExclusion,
   describirMaximoGlobal,
   describirMaximoSku,
@@ -41,6 +42,8 @@ export type PromocionParaReglas = {
   precioSugerido: number | null;
   precioMinimo: number | null;
   maxDiscountedPrice: number | null;
+  // Aporte de Mercado Libre en pesos (compartidas), o null si no se sabe.
+  aporteMeli?: number | null;
   // Sitio de la cuenta, solo para mostrar montos con su moneda.
   siteId?: string;
 };
@@ -68,10 +71,15 @@ export function evaluarReglasAdicionales(reglas: ReglasAdicionales | null, promo
   // guardada, diferencia <= monto y precio = max_discounted_price.)
   const monto = reglas.toleranciaCompartidaBajoPiso?.monto ?? null;
   const usoTolerancia = promo.precioSugerido != null && promo.precioSugerido === promo.maxDiscountedPrice && aplicaToleranciaCompartida(promo, monto);
+  // Lo que se muestra es lo que recibe el vendedor (precio + aporte de ML),
+  // no el precio que paga el comprador.
+  const faltante = usoTolerancia && promo.precioMinimo != null && promo.precioSugerido != null ? promo.precioMinimo - netoVendedorCompartida(promo.precioSugerido, promo.aporteMeli) : null;
   const motivoTolerancia =
-    usoTolerancia && monto != null && promo.precioMinimo != null && promo.precioSugerido != null
-      ? `Compartida: participa ${formatearMoneda(promo.precioMinimo - promo.precioSugerido, promo.siteId)} por debajo del piso (tolerancia ${formatearMoneda(monto, promo.siteId)}, ML aporta la diferencia)`
-      : null;
+    faltante == null || monto == null
+      ? null
+      : faltante > 0
+        ? `Compartida: recibes ${formatearMoneda(faltante, promo.siteId)} menos que el piso (tolerancia ${formatearMoneda(monto, promo.siteId)})`
+        : "Compartida: con el aporte de Mercado Libre recibes al menos el piso";
   const sinCambios: EvaluacionReglasAdicionales = { excluida: false, maxPctEfectivo: null, precioFinal: promo.precioSugerido, motivos: motivoTolerancia ? [motivoTolerancia] : [], motivoVisible: motivoTolerancia };
 
   const excluidaPor = (motivo: string): EvaluacionReglasAdicionales => ({
