@@ -29,9 +29,10 @@ describe("decidirDespachoAutomatico", () => {
     expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 6 }] }))).toEqual({ despachar: true, convenioId: "c1" });
     expect(decidirDespachoAutomatico(entrada({ convenios: [convenio({ stock: new Map([["REF-1", -3]]) })] }))).toEqual({ despachar: true, convenioId: "c1" });
   });
-  it("SKU que no existe en la dueña (o una línea sí y otra no) → despacha igual, sin reserva", () => {
-    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: true, convenioId: "c1" });
-    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 1 }, { sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: true, convenioId: "c1" });
+  // Regla de Sharel (5-dic, Refs #855) reemplaza el despacho de respaldo del #928.
+  it("SKU que no existe en la dueña (o una línea sí y otra no) → no va, sku_otro_proveedor", () => {
+    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: false, motivo: "sku_otro_proveedor" });
+    expect(decidirDespachoAutomatico(entrada({ lineas: [{ sku: "REF-1", cantidad: 1 }, { sku: "OTRO", cantidad: 1 }] }))).toEqual({ despachar: false, motivo: "sku_otro_proveedor" });
   });
   it("con varios convenios de bodega, prefiere el que tiene todos los SKU aunque sea más nuevo", () => {
     const sinSku = convenio({ id: "c1", stock: new Map() });
