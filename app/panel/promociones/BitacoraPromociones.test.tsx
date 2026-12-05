@@ -87,6 +87,21 @@ describe("BitacoraPromociones", () => {
     expect(screen.getByText(/Quedó por debajo del piso actual \(piso .*111.*000.*precio .*99.*900.*diferencia .*11.*100/)).toBeTruthy();
   });
 
+  // 5-dic-2026 — Mateo: «si detecta que alguna no cumplió la regla de
+  // tolerancia, debe avisar a la tienda» → alerta en Auditar.
+  it("alerta: la compartida que no cumplió la tolerancia sale destacada, con el motivo, y se cuenta en la tanda", async () => {
+    const motivo = "No cumple tu regla de tolerancia: recibirías 81.000, 8.900 menos que el piso (89.900); tu tolerancia es 5.000.";
+    mockFetch(
+      [tanda({ total: 1, conError: 0, omitidas: 1, tolerancia: 1, regla: "tabla-maestra" })],
+      [fila({ estado: "rechazada", precioDespues: null, detalle: { ...DETALLE, regla: "tabla-maestra", limite: "piso", motivo, alerta: "tolerancia" } })]
+    );
+    render(<BitacoraPromociones cuentas={CUENTAS} />);
+    await waitFor(() => expect(screen.getByText(/1 por revisar: 1 omitidas, ⚠ 1 no cumplieron tu regla de tolerancia/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    await waitFor(() => expect(screen.getByText("No cumplió la tolerancia", { selector: "span,div,small,td" })).toBeTruthy());
+    expect(screen.getByText(/recibirías 81\.000, 8\.900 menos que el piso/)).toBeTruthy();
+  });
+
   it("sin nada que auditar muestra un mensaje claro", async () => {
     mockFetch([]);
     render(<BitacoraPromociones cuentas={CUENTAS} />);
@@ -98,7 +113,7 @@ describe("BitacoraPromociones", () => {
     render(<BitacoraPromociones cuentas={CUENTAS} />);
     await waitFor(() => expect(screen.getByText("Ana", { exact: false })).toBeTruthy());
     const opciones = Array.from((screen.getByLabelText("Resultado") as HTMLSelectElement).options).map((o) => o.textContent);
-    expect(opciones).toEqual(["Todos", "No aplicada", "Error", "Por debajo del piso"]);
+    expect(opciones).toEqual(["Todos", "No aplicada", "Error", "Por debajo del piso", "No cumplió la tolerancia"]);
   });
 
   it("distingue las tandas simuladas", async () => {

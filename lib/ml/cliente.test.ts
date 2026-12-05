@@ -22,6 +22,7 @@ import {
   modificarPromocionMl,
   motivoErrorEscrituraMl,
   participarPromocionMl,
+  aceptarOfertaPromocionMl,
   pedirLecturaMl,
   linkPublicacion,
   MlNoAutorizadoError,
@@ -1218,6 +1219,26 @@ describe("participarPromocionMl/modificarPromocionMl — rama feat-promociones",
     const bodyEnviado = JSON.parse(init?.body as string);
     expect(bodyEnviado).not.toHaveProperty("top_deal_price");
     expect(bodyEnviado).toEqual(body);
+  });
+
+  // 5-dic-2026 — SMART: body de la doc oficial («smart-campaigns»), sin precio ni fechas.
+  it("aceptar oferta (SMART) — POST con promotion_id, promotion_type y offer_id, sin deal_price", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => respuestaJson({ offer_id: "OFFER-MCO111-1", price: 87203 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const body = { promotion_id: "P-MCO1", promotion_type: "SMART", offer_id: "CANDIDATE-MCO111-1" };
+    const resultado = await aceptarOfertaPromocionMl("MCO111", "token", body);
+    expect(resultado.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain("/seller-promotions/items/MCO111?app_version=v2");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual(body);
+  });
+
+  it("aceptar oferta con offer_id inválido: nunca llama a fetch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(aceptarOfertaPromocionMl("MCO111", "token", { promotion_id: "P", promotion_type: "SMART", offer_id: "no/válido" })).rejects.toThrow(/inválido/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("modificar — PUT real, mismo endpoint", async () => {
