@@ -67,6 +67,7 @@ export function PaginaPublicar({
   itemImportado,
   importarOrigen,
   importarSkuNoEncontrado,
+  errorImportacion,
   cloudinaryConfigurado,
   canva,
   canvaCodigo,
@@ -81,6 +82,7 @@ export function PaginaPublicar({
   itemImportado: ItemImportado | null;
   importarOrigen: string;
   importarSkuNoEncontrado: string;
+  errorImportacion?: string;
   cloudinaryConfigurado: boolean;
   canva: string;
   canvaCodigo: string;
@@ -176,6 +178,7 @@ export function PaginaPublicar({
           itemImportado={itemImportado}
           importarOrigen={importarOrigen}
           skuNoEncontrado={importarSkuNoEncontrado}
+          errorImportacion={errorImportacion}
           onImportarBookmarklet={importarEnFormulario}
         />
       </Tarjeta>
