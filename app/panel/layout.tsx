@@ -8,6 +8,8 @@ import { SECCIONES_PRODUCTOS } from "@/components/productos/secciones";
 import { seccionesFinanzas } from "@/components/finanzas/secciones";
 import { GuiaModulo } from "@/components/guia/GuiaModulo";
 import { BandaAnuncios } from "@/components/anuncios/BandaAnuncios";
+import { AvisoReconexionMl } from "@/components/anuncios/AvisoReconexionMl";
+import { listarCuentasMlPorReconectar } from "@/lib/ml/cuentas";
 import { anunciosVigentes } from "@/lib/anuncios";
 import { registrarIngresoEmpresa } from "@/lib/ingresos";
 
@@ -121,7 +123,12 @@ export default async function PanelLayout({ children }: { children: React.ReactN
 
   // El layout se pinta al entrar o recargar el panel (no en cada clic del
   // menú): basta para saber cuándo fue el último ingreso de la empresa.
-  const [anuncios] = await Promise.all([anunciosVigentes(), registrarIngresoEmpresa(activa.id)]);
+  // 4-dic: también las cuentas de Mercado Libre caídas, para avisar arriba.
+  const [anuncios, , cuentasPorReconectar] = await Promise.all([
+    anunciosVigentes(),
+    registrarIngresoEmpresa(activa.id),
+    listarCuentasMlPorReconectar(activa.id),
+  ]);
 
   return (
     <MarcoApp
@@ -134,6 +141,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       mostrarCampana={esDueno}
       mostrarNotificaciones={vePedidosYDespachos}
     >
+      {/* 4-dic: cuenta de Mercado Libre caída → aviso fijo hasta reconectarla. */}
+      <AvisoReconexionMl cuentas={cuentasPorReconectar} puedeReconectar={tienePermiso(permisos, "configuracion", "consultar")} />
       {/* Anuncios de la plataforma (25-nov): los vigentes que publicó el superadmin. */}
       <BandaAnuncios anuncios={anuncios} />
       {/* 28-nov: con la app abierta, suena «caching» con cada venta nueva. */}
