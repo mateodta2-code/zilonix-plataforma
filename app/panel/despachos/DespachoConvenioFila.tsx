@@ -6,11 +6,12 @@ import { Boton } from "@/components/marco/Boton";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { Chip, type EstadoChip } from "@/components/marco/Chip";
 import type { EstadoPlazo } from "@/lib/ml/despachos";
-import { marcarDespachadoConvenioAction } from "./actions";
+import { ETIQUETA_MOTIVO_DEVOLUCION, LARGO_MAXIMO_NOTA_DEVOLUCION, validarDevolucion, type MotivoDevolucionConvenio } from "@/lib/convenios/reglas";
+import { devolverDespachoConvenioAction, marcarDespachadoConvenioAction } from "./actions";
 import { FilaItemDespacho, formatoFechaColombia, type FilaItemDespachoProps } from "./PiezasTarjetaDespacho";
 import styles from "./page.module.css";
 
-export type EstadoDespachoConvenioVista = "pendiente" | "listo" | "despachado";
+export type EstadoDespachoConvenioVista = "pendiente" | "listo" | "despachado" | "devuelto";
 
 export type DespachoConvenioVista = {
   id: string;
@@ -30,6 +31,9 @@ export type DespachoConvenioVista = {
   // «Sin stock, escalar a la tienda» / «SKU no existe en la bodega»: se calcula
   // al mostrar (lib/convenios/alertas-stock.ts); null si no aplica.
   alertaStock?: string | null;
+  // «No puedo despachar» (Refs #855): solo con estado «devuelto».
+  motivoDevolucion?: MotivoDevolucionConvenio | null;
+  notaDevolucion?: string | null;
   lineas: (FilaItemDespachoProps & { clave: string })[];
 };
 
@@ -37,6 +41,7 @@ const ESTADO: Record<EstadoDespachoConvenioVista, { texto: string; chip: EstadoC
   pendiente: { texto: "Pendiente", chip: "aviso" },
   listo: { texto: "Listo para despachar", chip: "exito" },
   despachado: { texto: "Despachado", chip: "neutro" },
+  devuelto: { texto: "Devuelto a la tienda", chip: "peligro" },
 };
 
 // Despachos → «Ventas de otros vendedores» (Refs #830): la venta de otra
@@ -50,6 +55,22 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
   const [guia, setGuia] = useState("");
   const [enCurso, setEnCurso] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // «No puedo despachar» (Refs #855): formulario corto, solo con pendiente.
+  const [devolviendo, setDevolviendo] = useState(false);
+  const [motivo, setMotivo] = useState<MotivoDevolucionConvenio | "">("");
+  const [nota, setNota] = useState("");
+
+  async function devolver() {
+    const invalido = validarDevolucion(motivo, nota);
+    if (invalido) return setError(invalido);
+    setEnCurso(true);
+    setError(null);
+    const r = await devolverDespachoConvenioAction(d.id, motivo, nota);
+    setEnCurso(false);
+    if (!r.ok) return setError(r.error);
+    setDevolviendo(false);
+    router.refresh();
+  }
 
   async function despachar() {
     setEnCurso(true);
@@ -99,15 +120,50 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
         <div className={styles.columnaAcciones}>
           {d.estado === "despachado" ? (
             <p className={styles.notaDespachado}>Despachado{d.guia ? ` — guía: ${d.guia}` : "."}</p>
+          ) : d.estado === "devuelto" ? (
+            <p className={styles.notaDespachado}>
+              Devuelto a la tienda: {d.motivoDevolucion ? ETIQUETA_MOTIVO_DEVOLUCION[d.motivoDevolucion] : "—"}
+              {d.notaDevolucion ? ` — ${d.notaDevolucion}` : ""}.
+            </p>
           ) : (
-            puedeModificar && (
+            puedeModificar &&
+            (devolviendo ? (
+              <>
+                <select value={motivo} onChange={(e) => setMotivo(e.target.value as MotivoDevolucionConvenio)} className="zx-control" aria-label="Motivo">
+                  <option value="">Motivo…</option>
+                  {(Object.keys(ETIQUETA_MOTIVO_DEVOLUCION) as MotivoDevolucionConvenio[]).map((m) => (
+                    <option key={m} value={m}>
+                      {ETIQUETA_MOTIVO_DEVOLUCION[m]}
+                    </option>
+                  ))}
+                </select>
+                <textarea
+                  value={nota}
+                  onChange={(e) => setNota(e.target.value)}
+                  maxLength={LARGO_MAXIMO_NOTA_DEVOLUCION}
+                  rows={2}
+                  placeholder={motivo === "otro" ? "Nota (obligatoria)" : "Nota (opcional)"}
+                  className="zx-control"
+                  aria-label="Nota para la tienda"
+                />
+                <Boton type="button" variante="peligro" onClick={devolver} disabled={enCurso || !motivo}>
+                  {enCurso ? "Devolviendo…" : "Devolver a la tienda"}
+                </Boton>
+                <Boton type="button" variante="fantasma" onClick={() => (setDevolviendo(false), setError(null))} disabled={enCurso}>
+                  Cancelar
+                </Boton>
+              </>
+            ) : (
               <>
                 <input value={guia} onChange={(e) => setGuia(e.target.value)} maxLength={120} placeholder="Guía o referencia (opcional)" className="zx-control" aria-label="Guía o referencia" />
                 <Boton type="button" onClick={despachar} disabled={enCurso}>
                   {enCurso ? "Despachando…" : "Marcar despachado"}
                 </Boton>
+                <Boton type="button" variante="fantasma" onClick={() => setDevolviendo(true)} disabled={enCurso}>
+                  No puedo despachar
+                </Boton>
               </>
-            )
+            ))
           )}
           {error && <p className={styles.errorTarjeta}>{error}</p>}
         </div>

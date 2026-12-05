@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agruparLineasConvenio, esEstadoConvenio, puedeSerPublica, puedeTransicionar, transicionesPermitidas } from "./reglas";
+import { agruparLineasConvenio, esEstadoConvenio, puedeSerPublica, puedeTransicionar, transicionesPermitidas, validarDevolucion } from "./reglas";
 
 describe("transiciones de un convenio", () => {
   it("la dueña aprueba o rechaza una solicitud pendiente", () => {
@@ -39,5 +39,19 @@ describe("agruparLineasConvenio", () => {
     expect(() => agruparLineasConvenio([{ sku: " ", cantidad: 1 }])).toThrow(/sin SKU/);
     expect(() => agruparLineasConvenio([{ sku: "A", cantidad: 0 }])).toThrow(/enteros/);
     expect(() => agruparLineasConvenio([])).toThrow(/no tiene productos/);
+  });
+});
+
+describe("validarDevolucion (Refs #855)", () => {
+  it("exige un motivo válido", () => {
+    expect(validarDevolucion("", null)).toBe("Elige el motivo.");
+    expect(validarDevolucion("robo", null)).toBe("Elige el motivo.");
+    expect(validarDevolucion("sin_stock", null)).toBeNull();
+    expect(validarDevolucion("producto_danado", "  ")).toBeNull();
+  });
+  it("la nota es obligatoria solo con «Otro» y tiene tope de 300", () => {
+    expect(validarDevolucion("otro", "  ")).toMatch(/nota/);
+    expect(validarDevolucion("otro", "La caja llegó abierta")).toBeNull();
+    expect(validarDevolucion("sin_stock", "x".repeat(301))).toMatch(/300/);
   });
 });

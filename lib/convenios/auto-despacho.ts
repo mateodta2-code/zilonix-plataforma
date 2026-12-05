@@ -107,7 +107,9 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
   });
 }
 
-// Gancho de guardarOrdenMl. Idempotente: un pedido ya enviado devuelve «ya
+// Gancho de guardarOrdenMl. Un despacho que la tienda canceló con «Lo
+// despacho yo» (Refs #855) sigue existiendo, así que cuenta como
+// conDespacho y nunca se reenvía. Idempotente: un pedido ya enviado devuelve «ya
 // existía» (UNIQUE despachos_convenio_pedido_unico + onConflictDoNothing).
 export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: string, ahora = new Date()): Promise<{ creado: boolean; motivo?: string }> {
   const [evaluado] = await dbComoEmpresa(empresaId, (tx) => evaluar(tx, empresaId, eq(pedidos.id, pedidoId), ahora));
@@ -147,7 +149,8 @@ export async function liberarConvenioDePedidoCancelado(empresaId: string, pedido
       .select({ id: despachosConvenio.id, estado: despachosConvenio.estado })
       .from(despachosConvenio)
       .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.pedidoId, pedidoId)));
-    if (!despacho || despacho.estado !== "pendiente") return { liberado: false };
+    // Devuelto por la dueña (Refs #855): ya no tiene reserva, pero se cierra igual.
+    if (!despacho || (despacho.estado !== "pendiente" && despacho.estado !== "devuelto")) return { liberado: false };
     const [{ liberar }] = (await tx.execute(sql`select liberar_stock_convenio(${despacho.id}::uuid) as liberar`)) as unknown as { liberar: string }[];
     return { liberado: liberar === "cancelado" };
   });

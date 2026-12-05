@@ -7,7 +7,7 @@ import { claveSkuFoto, fotosPorCodigoSku } from "@/lib/pedidos/fotos-sku";
 import { esUuid } from "@/lib/inventario/calculos";
 import { aplicarMovimientosTx } from "@/lib/inventario/movimientos";
 import { ConvenioError } from "./bodegas";
-import { agruparLineasConvenio } from "./reglas";
+import { agruparLineasConvenio, validarDevolucion, type MotivoDevolucionConvenio } from "./reglas";
 
 // Convenios entre empresas (28-nov) — despachar la venta de una empresa
 // vendedora desde la bodega de la dueña. Decisión de Mateo: las dos partes
@@ -15,6 +15,7 @@ import { agruparLineasConvenio } from "./reglas";
 // a las demás ventas de la otra empresa.
 
 export type LineaDespachoConvenio = { sku: string; titulo: string | null; cantidad: number; precioUnitario: string | null };
+export type EstadoDespachoConvenio = "pendiente" | "despachado" | "cancelado" | "devuelto";
 export type DespachoConvenio = {
   id: string;
   convenioId: string;
@@ -25,7 +26,8 @@ export type DespachoConvenio = {
   pedidoId: string;
   numeroPedido: string;
   tipoEnvio: string | null;
-  estado: "pendiente" | "despachado" | "cancelado";
+  // devuelto (Refs #855): la dueña no pudo despacharlo y lo devolvió a la tienda.
+  estado: EstadoDespachoConvenio;
   // sin_reserva | reservado | confirmado | liberado (Refs #855). Lo usa el
   // aviso «Sin stock, escalar a la tienda» (alertas-stock.ts).
   stockReserva: string;
@@ -34,6 +36,11 @@ export type DespachoConvenio = {
   automatico: boolean;
   creadoTs: Date;
   despachadoTs: Date | null;
+  // «No puedo despachar» (Refs #855). Con estado 'cancelado' y motivo no
+  // nulo = la tienda eligió «Lo despacho yo».
+  motivoDevolucion: MotivoDevolucionConvenio | null;
+  notaDevolucion: string | null;
+  devueltoTs: Date | null;
   lineas: LineaDespachoConvenio[];
 };
 
@@ -175,18 +182,21 @@ async function armarDespachos(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]
     pedidoId: c.pedidoId,
     numeroPedido: c.numeroPedido,
     tipoEnvio: c.tipoEnvio,
-    estado: c.estado as "pendiente" | "despachado" | "cancelado",
+    estado: c.estado as EstadoDespachoConvenio,
     stockReserva: c.stockReserva,
     guia: c.guia,
     automatico: c.creadoPor === null,
     creadoTs: c.creadoTs,
     despachadoTs: c.despachadoTs,
+    motivoDevolucion: (c.motivoDevolucion as MotivoDevolucionConvenio | null) ?? null,
+    notaDevolucion: c.notaDevolucion,
+    devueltoTs: c.devueltoTs,
     lineas: porDespacho.get(c.id) ?? [],
   }));
 }
 
 // DUEÑA: las ventas de otros vendedores que salen de sus bodegas.
-export async function listarDespachosConvenioComoDuena(empresaId: string, filtro: { estado?: "pendiente" | "despachado" } = {}, limite = 200, desde = 0): Promise<DespachoConvenio[]> {
+export async function listarDespachosConvenioComoDuena(empresaId: string, filtro: { estado?: "pendiente" | "despachado" | "devuelto" } = {}, limite = 200, desde = 0): Promise<DespachoConvenio[]> {
   return dbComoEmpresa(empresaId, async (tx) => {
     // Full nunca llega a la dueña (los ya creados se ocultan aquí, sin escribir).
     const condiciones = [eq(despachosConvenio.empresaDuenaId, empresaId), or(isNull(despachosConvenio.tipoEnvio), ne(despachosConvenio.tipoEnvio, "fulfillment"))!];
@@ -223,7 +233,7 @@ export type ContextoVentaConvenio = {
 export async function listarDespachosConvenioComoDuenaConContexto(
   usuarioId: string,
   empresaId: string,
-  filtro: { estado?: "pendiente" | "despachado" } = {}
+  filtro: { estado?: "pendiente" | "despachado" | "devuelto" } = {}
 ): Promise<{ despacho: DespachoConvenio; contexto: ContextoVentaConvenio | null }[]> {
   await requierePermiso(usuarioId, empresaId, "ventas", "consultar");
   // Se leen tandas de 200 y se descartan los Full (tipo_envio nulo pero logística
@@ -333,6 +343,7 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
     if (!despacho) throw new ConvenioError("Ese despacho no existe.");
     if (despacho.estado === "despachado") throw new ConvenioError("Ese despacho ya está marcado como despachado.");
     if (despacho.estado === "cancelado") throw new ConvenioError("Ese despacho se canceló: la venta se cayó.");
+    if (despacho.estado === "devuelto") throw new ConvenioError("Ese despacho ya se devolvió a la tienda.");
     const [convenio] = await tx
       .select({ modo: conveniosBodega.modo })
       .from(conveniosBodega)
@@ -380,5 +391,110 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
       entidadId: despachoId,
       detalle: `Pedido ${despacho.numeroPedido} de ${despacho.vendedoraNombre} despachado.`,
     });
+  });
+}
+
+type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
+
+// Pasa un error de una función de base (RAISE EXCEPTION con mensaje para la
+// persona) a ConvenioError; cualquier otro error se propaga tal cual.
+const MENSAJES_SQL = ["Ese despacho no existe.", "Ese despacho ya no está pendiente.", "Ese despacho no está devuelto.", "Ese convenio ya no está activo.", "Elige el motivo.", "Escribe una nota para el motivo «Otro»."];
+async function llamarFuncion(tx: Tx, consulta: ReturnType<typeof sql>): Promise<string> {
+  try {
+    const [fila] = (await tx.execute(consulta)) as unknown as { r: string }[];
+    return fila.r;
+  } catch (error) {
+    const texto = `${(error as Error).message ?? ""} ${((error as { cause?: Error }).cause?.message ?? "")}`;
+    const conocido = MENSAJES_SQL.find((m) => texto.includes(m));
+    if (conocido) throw new ConvenioError(conocido);
+    throw error;
+  }
+}
+
+// DUEÑA: «No puedo despachar» (Refs #855). Devuelve a la tienda un despacho
+// pendiente: libera lo apartado (el negativo desaparece) y guarda motivo,
+// nota, quién y cuándo, todo en la función de base (una transacción).
+// Idempotente: uno ya devuelto no hace nada. El permiso lo exige la acción.
+export async function devolverDespachoConvenio(
+  empresaId: string,
+  usuarioId: string,
+  despachoId: string,
+  motivo: string,
+  nota: string | null
+): Promise<{ devuelto: boolean }> {
+  if (!esUuid(despachoId)) throw new ConvenioError("Ese despacho no existe.");
+  const invalido = validarDevolucion(motivo, nota);
+  if (invalido) throw new ConvenioError(invalido);
+  const notaLimpia = nota?.trim() ? nota.trim() : null;
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const [despacho] = await tx
+      .select({ numero: despachosConvenio.numeroPedido, vendedora: despachosConvenio.vendedoraNombre })
+      .from(despachosConvenio)
+      .where(and(eq(despachosConvenio.id, despachoId), eq(despachosConvenio.empresaDuenaId, empresaId)));
+    if (!despacho) throw new ConvenioError("Ese despacho no existe.");
+    const r = await llamarFuncion(tx, sql`select devolver_despacho_convenio(${despachoId}::uuid, ${motivo}, ${notaLimpia}, ${usuarioId}::uuid) as r`);
+    if (r !== "devuelto") return { devuelto: false };
+    await registrarAuditoria(tx, {
+      empresaId,
+      usuarioId,
+      actorTipo: "persona",
+      accion: "convenio.no_despachado",
+      entidad: "despachos_convenio",
+      entidadId: despachoId,
+      detalle: `Pedido ${despacho.numero} de ${despacho.vendedora} devuelto a la tienda (${motivo}).`,
+    });
+    return { devuelto: true };
+  });
+}
+
+// VENDEDORA: decide qué hacer con un despacho devuelto por la dueña.
+// «reenviar»: el MISMO registro vuelve a 'pendiente' y se reserva otra vez.
+// «despachar_yo»: queda 'cancelado' (sin tocar stock); vuelve a sus
+// Pendientes propios y el automático no lo reenvía (el registro sigue).
+export async function resolverDevolucionConvenio(empresaId: string, usuarioId: string, despachoId: string, decision: "reenviar" | "despachar_yo"): Promise<{ cambiado: boolean }> {
+  if (!esUuid(despachoId)) throw new ConvenioError("Ese despacho no existe.");
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const [despacho] = await tx
+      .select({ numero: despachosConvenio.numeroPedido })
+      .from(despachosConvenio)
+      .where(and(eq(despachosConvenio.id, despachoId), eq(despachosConvenio.empresaVendedoraId, empresaId)));
+    if (!despacho) throw new ConvenioError("Ese despacho no existe.");
+    const r =
+      decision === "reenviar"
+        ? await llamarFuncion(tx, sql`select reenviar_despacho_convenio(${despachoId}::uuid) as r`)
+        : await llamarFuncion(tx, sql`select despachar_yo_convenio(${despachoId}::uuid) as r`);
+    const cambiado = r === (decision === "reenviar" ? "pendiente" : "cancelado");
+    if (cambiado) {
+      await registrarAuditoria(tx, {
+        empresaId,
+        usuarioId,
+        actorTipo: "persona",
+        accion: decision === "reenviar" ? "convenio.reenviado" : "convenio.despacho_propio",
+        entidad: "despachos_convenio",
+        entidadId: despachoId,
+        detalle: decision === "reenviar" ? `Pedido ${despacho.numero} enviado otra vez al convenio.` : `Pedido ${despacho.numero}: la tienda lo despacha ella misma.`,
+      });
+    }
+    return { cambiado };
+  });
+}
+
+// VENDEDORA: los despachos que la dueña devolvió y esperan su decisión, con
+// el plazo de envío de ML (despachos_ml de la propia vendedora, su RLS).
+export async function listarDevueltosComoVendedora(empresaId: string): Promise<{ despacho: DespachoConvenio; slaExpectedDate: Date | null }[]> {
+  return dbComoEmpresa(empresaId, async (tx) => {
+    const cabeceras = await tx
+      .select()
+      .from(despachosConvenio)
+      .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.estado, "devuelto")))
+      .orderBy(asc(despachosConvenio.devueltoTs))
+      .limit(100);
+    const lista = await armarDespachos(tx, cabeceras);
+    if (lista.length === 0) return [];
+    const envios = await tx
+      .select({ pedidoId: despachosMl.pedidoId, sla: despachosMl.slaExpectedDate })
+      .from(despachosMl)
+      .where(and(eq(despachosMl.empresaId, empresaId), inArray(despachosMl.pedidoId, lista.map((d) => d.pedidoId))));
+    return lista.map((d) => ({ despacho: d, slaExpectedDate: envios.find((e) => e.pedidoId === d.pedidoId)?.sla ?? null }));
   });
 }

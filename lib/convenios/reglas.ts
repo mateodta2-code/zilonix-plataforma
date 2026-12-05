@@ -141,3 +141,30 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
   if (bodegaDeRespaldo) return { despachar: true, convenioId: bodegaDeRespaldo };
   return no(hayReciente ? peor : "venta_vieja");
 }
+
+// «No puedo despachar» (Refs #855): la dueña devuelve el pedido a la tienda.
+// Pura: la usan el servidor (validación) y los formularios (etiquetas). El
+// CHECK de despachos_convenio y devolver_despacho_convenio validan lo mismo.
+export type MotivoDevolucionConvenio = "sin_stock" | "producto_danado" | "otro";
+
+export const ETIQUETA_MOTIVO_DEVOLUCION: Record<MotivoDevolucionConvenio, string> = {
+  sin_stock: "Sin stock",
+  producto_danado: "Producto dañado",
+  otro: "Otro",
+};
+
+export const LARGO_MAXIMO_NOTA_DEVOLUCION = 300;
+
+export function esMotivoDevolucion(valor: string): valor is MotivoDevolucionConvenio {
+  return valor in ETIQUETA_MOTIVO_DEVOLUCION;
+}
+
+// Devuelve el error para mostrar, o null si la devolución es válida. La
+// nota es obligatoria solo con «Otro».
+export function validarDevolucion(motivo: string, nota: string | null): string | null {
+  if (!esMotivoDevolucion(motivo)) return "Elige el motivo.";
+  const limpia = (nota ?? "").trim();
+  if (motivo === "otro" && !limpia) return "Escribe una nota para el motivo «Otro».";
+  if (limpia.length > LARGO_MAXIMO_NOTA_DEVOLUCION) return `La nota admite máximo ${LARGO_MAXIMO_NOTA_DEVOLUCION} caracteres.`;
+  return null;
+}

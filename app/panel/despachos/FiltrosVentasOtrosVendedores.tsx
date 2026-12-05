@@ -10,12 +10,14 @@ export type ItemVentaOtroVendedor = {
   id: string;
   tiendaId: string;
   tienda: string;
-  estado: "pendiente" | "despachado" | "cancelado";
+  estado: "pendiente" | "despachado" | "cancelado" | "devuelto";
   textoBusqueda: string;
   nodo: React.ReactNode;
 };
 
-type FiltroEstado = "pendiente" | "despachado" | "todos";
+// «Devueltas» (Refs #855): las que la dueña no pudo despachar. No salen en
+// «No despachados» ni suman a sus contadores (el filtro es por estado exacto).
+type FiltroEstado = "pendiente" | "despachado" | "devuelto" | "todos";
 
 // Misma normalización que el servidor usa para armar textoBusqueda:
 // minúsculas y sin tildes.
@@ -78,6 +80,7 @@ export function FiltrosVentasOtrosVendedores({
           <select value={estado} onChange={(e) => setEstado(e.target.value as FiltroEstado)} className="zx-control">
             <option value="pendiente">No despachados</option>
             <option value="despachado">Despachados</option>
+            <option value="devuelto">Devueltas</option>
             <option value="todos">Todos</option>
           </select>
         </Campo>

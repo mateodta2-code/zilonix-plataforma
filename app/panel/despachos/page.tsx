@@ -44,7 +44,9 @@ import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
-import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
+import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos, listarDevueltosComoVendedora } from "@/lib/convenios/despachos";
+import { ETIQUETA_MOTIVO_DEVOLUCION, type MotivoDevolucionConvenio } from "@/lib/convenios/reglas";
+import { DevueltosConvenio } from "./DevueltosConvenio";
 import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestraPorDespacho } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
@@ -199,6 +201,10 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
       : new Map<string, string>();
   const convenioNombrePorId = new Map(convenios.comoVendedora.map((c) => [c.id, c.bodegaNombre]));
+  const duenaPorConvenio = new Map(convenios.comoVendedora.map((c) => [c.id, c.duenaNombre]));
+  // «<Dueña> no pudo despachar» (Refs #855): como vendedora, los despachos que
+  // la bodega devolvió; van arriba de todo en todas las pestañas propias.
+  const devueltos = convenios.comoVendedora.length > 0 && pestañaFiltro !== "convenios" ? await listarDevueltosComoVendedora(empresa.id) : [];
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
   const filtrosBase = { cuenta: cuentaFiltro, tipo: tipoFiltro };
@@ -237,6 +243,20 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
         ]}
       />
 
+      <DevueltosConvenio
+        puedeModificar={puedeModificar}
+        devueltos={devueltos.map(({ despacho: d, slaExpectedDate }) => ({
+          id: d.id,
+          duena: duenaPorConvenio.get(d.convenioId) ?? "La bodega",
+          numeroPedido: d.numeroPedido,
+          motivo: d.motivoDevolucion,
+          nota: d.notaDevolucion,
+          chipPlazo: formatoPlazoChip(slaExpectedDate),
+          estadoPlazo: estadoPlazo(slaExpectedDate, ahora),
+          lineas: d.lineas.map((l) => ({ sku: l.sku, cantidad: l.cantidad, titulo: l.titulo })),
+        }))}
+      />
+
       {pestañaFiltro === "convenios" ? (
         despachosConvenioDuena.length === 0 && tiendasConvenio.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
@@ -258,7 +278,9 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                     numeroPedido: d.numeroPedido,
                     comprador: null,
                     fecha: c?.fechaPedido ?? d.creadoTs,
-                    estado: d.estado === "despachado" ? "despachado" : c?.status === "ready_to_ship" ? "listo" : "pendiente",
+                    estado: d.estado === "despachado" || d.estado === "devuelto" ? d.estado : c?.status === "ready_to_ship" ? "listo" : "pendiente",
+                    motivoDevolucion: d.motivoDevolucion,
+                    notaDevolucion: d.notaDevolucion,
                     etiquetaTipo: logistica ? (ETIQUETA_TIPO_TARJETA[logistica] ?? ETIQUETA_TIPO_TARJETA.otro) : null,
                     esFlex: esFlex(logistica),
                     chipPlazo: formatoPlazoChip(c?.slaExpectedDate ?? null),
@@ -407,6 +429,10 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                   ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id)!]
                                   : null,
                                 skusSinMaestra: skusSinMaestraVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id) ?? [],
+                                motivoDevolucion: convenioPorPedido.get(d.pedidoIdExterno)!.motivoDevolucion
+                                  ? ETIQUETA_MOTIVO_DEVOLUCION[convenioPorPedido.get(d.pedidoIdExterno)!.motivoDevolucion as MotivoDevolucionConvenio]
+                                  : null,
+                                duena: duenaPorConvenio.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId),
                               }
                             : null
                         }
