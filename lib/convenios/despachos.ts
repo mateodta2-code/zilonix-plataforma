@@ -19,7 +19,8 @@ import { imagenesFalabellaPorSku, lineasFalabellaConvenio, plazoFalabella, type 
 // Kits (Refs #855, 5-dic): en la vista de la DUEÑA una línea kit trae sus
 // piezas (cantidad ya multiplicada por las unidades del pedido) para que la
 // bodega sepa qué empacar; kitSinComponentes = kit sin piezas en la dueña
-// (aviso «Kit sin componentes en la bodega»).
+// (aviso «Kit sin componentes en la bodega»); kitAnidado = kit con otro kit
+// adentro, que no se despieza.
 export type PiezaKitConvenio = { sku: string; nombre: string; cantidad: number };
 export type LineaDespachoConvenio = {
   sku: string;
@@ -28,6 +29,7 @@ export type LineaDespachoConvenio = {
   precioUnitario: string | null;
   piezas?: PiezaKitConvenio[];
   kitSinComponentes?: boolean;
+  kitAnidado?: boolean;
 };
 export type EstadoDespachoConvenio = "pendiente" | "despachado" | "cancelado" | "devuelto";
 export type DespachoConvenio = {
@@ -308,8 +310,9 @@ export async function listarDespachosConvenioComoDuena(empresaId: string, filtro
       for (const l of d.lineas) {
         const kit = kits.get(l.sku.toUpperCase());
         if (!kit) continue;
-        if (kit.length === 0) l.kitSinComponentes = true;
-        else l.piezas = kit.map((p) => ({ sku: p.sku, nombre: p.nombre, cantidad: p.cantidad * l.cantidad }));
+        if (kit.anidado) l.kitAnidado = true;
+        else if (kit.piezas.length === 0) l.kitSinComponentes = true;
+        else l.piezas = kit.piezas.map((p) => ({ sku: p.sku, nombre: p.nombre, cantidad: p.cantidad * l.cantidad }));
       }
     }
     return despachos;
@@ -317,10 +320,15 @@ export async function listarDespachosConvenioComoDuena(empresaId: string, filtro
 }
 
 // Kits (no archivados) de la empresa entre esos códigos, con sus
-// componentes por unidad de kit. Un kit sin componentes queda con lista
-// vacía. Se lee bajo la RLS de la empresa (la dueña).
-async function despiezarKits(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]>[0], empresaId: string, codigos: string[]): Promise<Map<string, PiezaKitConvenio[]>> {
-  const resultado = new Map<string, PiezaKitConvenio[]>();
+// componentes por unidad de kit (filas con cantidad > 0, como en la base).
+// Un kit sin componentes queda con lista vacía; uno con otro kit adentro,
+// anidado. Se lee bajo la RLS de la empresa (la dueña).
+async function despiezarKits(
+  tx: Parameters<Parameters<typeof dbComoEmpresa>[1]>[0],
+  empresaId: string,
+  codigos: string[]
+): Promise<Map<string, { piezas: PiezaKitConvenio[]; anidado: boolean }>> {
+  const resultado = new Map<string, { piezas: PiezaKitConvenio[]; anidado: boolean }>();
   if (codigos.length === 0) return resultado;
   const kits = await tx
     .select({ id: skus.id, codigo: skus.codigo })
@@ -330,20 +338,20 @@ async function despiezarKits(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]>
   const componentes = await tx
     .select({ kitId: kitComponentes.skuKitId, skuId: kitComponentes.skuComponenteId, cantidad: kitComponentes.cantidad })
     .from(kitComponentes)
-    .where(and(eq(kitComponentes.empresaId, empresaId), inArray(kitComponentes.skuKitId, kits.map((k) => k.id))));
+    .where(and(eq(kitComponentes.empresaId, empresaId), inArray(kitComponentes.skuKitId, kits.map((k) => k.id)), sql`${kitComponentes.cantidad} > 0`));
   const datos = componentes.length
     ? await tx
-        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre })
+        .select({ id: skus.id, codigo: skus.codigo, nombre: skus.nombre, esKit: skus.esKit })
         .from(skus)
         .where(and(eq(skus.empresaId, empresaId), inArray(skus.id, [...new Set(componentes.map((c) => c.skuId))])))
     : [];
   const porId = new Map(datos.map((d) => [d.id, d]));
   for (const k of kits) {
-    const piezas = componentes
-      .filter((c) => c.kitId === k.id && porId.has(c.skuId))
+    const propios = componentes.filter((c) => c.kitId === k.id && porId.has(c.skuId));
+    const piezas = propios
       .map((c) => ({ sku: porId.get(c.skuId)!.codigo, nombre: porId.get(c.skuId)!.nombre, cantidad: c.cantidad }))
       .sort((a, b) => a.sku.localeCompare(b.sku));
-    resultado.set(k.codigo.toUpperCase(), piezas);
+    resultado.set(k.codigo.toUpperCase(), { piezas, anidado: propios.some((c) => porId.get(c.skuId)!.esKit) });
   }
   return resultado;
 }
@@ -593,8 +601,16 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
         ? await tx
             .select({ kitId: kitComponentes.skuKitId, skuId: kitComponentes.skuComponenteId, cantidad: kitComponentes.cantidad })
             .from(kitComponentes)
-            .where(and(eq(kitComponentes.empresaId, empresaId), inArray(kitComponentes.skuKitId, kitIds)))
+            .where(and(eq(kitComponentes.empresaId, empresaId), inArray(kitComponentes.skuKitId, kitIds), sql`${kitComponentes.cantidad} > 0`))
         : [];
+      // Un solo nivel, como en la base: un kit con otro kit adentro no se despieza.
+      const piezasKit = componentes.length
+        ? await tx
+            .select({ id: skus.id, esKit: skus.esKit })
+            .from(skus)
+            .where(and(eq(skus.empresaId, empresaId), inArray(skus.id, [...new Set(componentes.map((c) => c.skuId))])))
+        : [];
+      const piezaEsKit = new Set(piezasKit.filter((p) => p.esKit).map((p) => p.id));
       const salida = new Map<string, number>();
       for (const i of items) {
         const sku = porCodigo.get(i.sku)!;
@@ -604,6 +620,7 @@ export async function marcarDespachadoConvenio(empresaId: string, usuarioId: str
         }
         const piezas = componentes.filter((c) => c.kitId === sku.id);
         if (piezas.length === 0) throw new ConvenioError(`Kit sin componentes en la bodega: ${i.sku}. Agrégale sus componentes antes de despachar.`);
+        if (piezas.some((p) => piezaEsKit.has(p.skuId))) throw new ConvenioError(`Kit con otro kit adentro: ${i.sku}. Pon sus piezas sueltas en el kit antes de despachar.`);
         for (const p of piezas) salida.set(p.skuId, (salida.get(p.skuId) ?? 0) + p.cantidad * i.cantidad);
       }
 

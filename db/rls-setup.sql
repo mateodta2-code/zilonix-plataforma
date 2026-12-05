@@ -2184,13 +2184,16 @@ AS $fn$
   -- Kits (Refs #855, regla de Sharel 5-dic): un kit no archivado de la
   -- dueña cuenta como existente; el convenio lo despieza con sus
   -- kit_componentes. Su disponible es cuántos kits alcanzan a armarse con
-  -- las piezas de la bodega (0 si no tiene componentes).
+  -- las piezas de la bodega (0 si no tiene componentes). Una fila con
+  -- cantidad <= 0 se ignora (nunca divide por cero); un kit con otro kit
+  -- adentro no se despieza (disponible 0, la tarjeta avisa).
   SELECT DISTINCT ON (p.codigo) cv.bodega_id, p.codigo,
     CASE WHEN k.es_kit THEN COALESCE((
-      SELECT min(floor(COALESCE(sc.disponible, 0)::numeric / kc.cantidad))::integer
+      SELECT CASE WHEN bool_or(kk.es_kit) THEN 0 ELSE min(floor(COALESCE(sc.disponible, 0)::numeric / kc.cantidad))::integer END
       FROM kit_componentes kc
+      JOIN skus kk ON kk.id = kc.sku_componente_id AND kk.empresa_id = cv.empresa_duena_id
       LEFT JOIN stock_bodega sc ON sc.empresa_id = cv.empresa_duena_id AND sc.bodega_id = cv.bodega_id AND sc.sku_id = kc.sku_componente_id
-      WHERE kc.empresa_id = cv.empresa_duena_id AND kc.sku_kit_id = k.id
+      WHERE kc.empresa_id = cv.empresa_duena_id AND kc.sku_kit_id = k.id AND kc.cantidad > 0
     ), 0) ELSE COALESCE(s.disponible, 0) END
   FROM conv cv
   JOIN bodegas b ON b.id = cv.bodega_id AND b.empresa_id = cv.empresa_duena_id
@@ -2325,6 +2328,10 @@ REVOKE ALL ON FUNCTION _clave_ronda_convenio(uuid, uuid, text) FROM PUBLIC;
 -- línea normal es su propio SKU; una línea kit (no archivado) se despieza
 -- con kit_componentes de la dueña: componente × cantidad en el kit ×
 -- unidades del pedido. Un componente repetido en varias líneas se suma.
+-- Filas con cantidad <= 0 se ignoran. Un componente archivado cuenta (es la
+-- pieza física; archivar el SKU no cambia la receta del kit). Un solo
+-- nivel: un componente que es kit no se despieza (_reservar_stock_convenio
+-- devuelve antes 'kit_anidado'), así nunca hay bucle.
 -- Interna: no se concede a nadie.
 CREATE OR REPLACE FUNCTION _componentes_convenio(p_duena uuid, p_despacho_id uuid)
 RETURNS TABLE (sku_id uuid, cantidad integer)
@@ -2340,7 +2347,8 @@ AS $fn$
     SELECT kc.sku_componente_id, kc.cantidad * i.cantidad
     FROM despacho_convenio_items i
     JOIN skus k ON k.empresa_id = p_duena AND upper(k.codigo) = i.sku AND k.es_kit AND k.archivado_en IS NULL
-    JOIN kit_componentes kc ON kc.empresa_id = p_duena AND kc.sku_kit_id = k.id
+    JOIN kit_componentes kc ON kc.empresa_id = p_duena AND kc.sku_kit_id = k.id AND kc.cantidad > 0
+    JOIN skus kk ON kk.id = kc.sku_componente_id AND kk.empresa_id = p_duena AND NOT kk.es_kit
     WHERE i.despacho_id = p_despacho_id
   ) x
   GROUP BY x.sku_id
@@ -2405,8 +2413,17 @@ BEGIN
     SELECT 1 FROM despacho_convenio_items i
     JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku AND k.es_kit AND k.archivado_en IS NULL
     WHERE i.despacho_id = d.id
-      AND NOT EXISTS (SELECT 1 FROM kit_componentes kc WHERE kc.empresa_id = d.empresa_duena_id AND kc.sku_kit_id = k.id)
+      AND NOT EXISTS (SELECT 1 FROM kit_componentes kc WHERE kc.empresa_id = d.empresa_duena_id AND kc.sku_kit_id = k.id AND kc.cantidad > 0)
   ) THEN RETURN 'kit_sin_componentes'; END IF;
+  -- Kit con otro kit adentro: no se despieza en cadena (sin bucles). Queda
+  -- 'sin_reserva' y la tarjeta avisa «Kit con otro kit adentro».
+  IF EXISTS (
+    SELECT 1 FROM despacho_convenio_items i
+    JOIN skus k ON k.empresa_id = d.empresa_duena_id AND upper(k.codigo) = i.sku AND k.es_kit AND k.archivado_en IS NULL
+    JOIN kit_componentes kc ON kc.empresa_id = d.empresa_duena_id AND kc.sku_kit_id = k.id AND kc.cantidad > 0
+    JOIN skus kk ON kk.id = kc.sku_componente_id AND kk.empresa_id = d.empresa_duena_id AND kk.es_kit
+    WHERE i.despacho_id = d.id
+  ) THEN RETURN 'kit_anidado'; END IF;
   -- Un despacho devuelto por la dueña y reenviado por la tienda (Refs #855)
   -- se reserva otra vez: la clave del kardex es única por (empresa, clave,
   -- línea), así que la 2.ª reserva lleva sufijo de ronda. La idempotencia

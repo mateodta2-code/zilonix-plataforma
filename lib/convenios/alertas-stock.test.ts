@@ -62,3 +62,11 @@ describe("alertaStockConvenio — kits", () => {
     expect(ETIQUETA_ALERTA_STOCK_CONVENIO.kit_sin_componentes).toBe("Kit sin componentes en la bodega");
   });
 });
+
+describe("alertaStockConvenio — kit con otro kit adentro", () => {
+  it("avisa «Kit con otro kit adentro»", () => {
+    const d = { estado: "pendiente" as const, stockReserva: "sin_reserva", lineas: [{ sku: "K", titulo: null, cantidad: 1, precioUnitario: null, kitAnidado: true }] };
+    expect(alertaStockConvenio(d, () => undefined)).toBe("kit_anidado");
+    expect(ETIQUETA_ALERTA_STOCK_CONVENIO.kit_anidado).toBe("Kit con otro kit adentro: no se puede despiezar");
+  });
+});

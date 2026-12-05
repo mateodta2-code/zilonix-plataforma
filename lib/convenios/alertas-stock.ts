@@ -12,7 +12,7 @@ type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 // hay columna nueva): así refleja el saldo de hoy, no el del momento en que
 // entró la orden — una entrada posterior que neutraliza el negativo apaga
 // el aviso sola.
-export type AlertaStockConvenio = "sin_stock" | "sku_no_existe" | "kit_sin_componentes";
+export type AlertaStockConvenio = "sin_stock" | "sku_no_existe" | "kit_sin_componentes" | "kit_anidado";
 
 export const ETIQUETA_ALERTA_STOCK_CONVENIO: Record<AlertaStockConvenio, string> = {
   sin_stock: "Sin stock, escalar a la tienda",
@@ -20,6 +20,8 @@ export const ETIQUETA_ALERTA_STOCK_CONVENIO: Record<AlertaStockConvenio, string>
   // Kits (Refs #855, 5-dic): el despacho quedó sin reserva porque el kit no
   // tiene kit_componentes en la dueña.
   kit_sin_componentes: "Kit sin componentes en la bodega",
+  // Kit con otro kit adentro: no se despieza en cadena; va sin reserva.
+  kit_anidado: "Kit con otro kit adentro: no se puede despiezar",
 };
 
 type DespachoParaAlerta = Pick<DespachoConvenio, "estado" | "stockReserva" | "lineas">;
@@ -33,9 +35,11 @@ export function alertaStockConvenio(d: DespachoParaAlerta, disponible: (sku: str
   if (d.estado !== "pendiente") return null;
   const porSku = new Map<string, number>();
   let kitSinComponentes = false;
+  let kitAnidado = false;
   for (const l of d.lineas) {
     if (l.kitSinComponentes) kitSinComponentes = true;
-    for (const p of l.piezas ?? (l.kitSinComponentes ? [] : [{ sku: l.sku, cantidad: l.cantidad }])) {
+    if (l.kitAnidado) kitAnidado = true;
+    for (const p of l.piezas ?? (l.kitSinComponentes || l.kitAnidado ? [] : [{ sku: l.sku, cantidad: l.cantidad }])) {
       const sku = p.sku.trim().toUpperCase();
       porSku.set(sku, (porSku.get(sku) ?? 0) + p.cantidad);
     }
@@ -43,6 +47,7 @@ export function alertaStockConvenio(d: DespachoParaAlerta, disponible: (sku: str
   const saldos = [...porSku].map(([sku, cantidad]) => ({ cantidad, disponible: disponible(sku) }));
   if (saldos.some((s) => s.disponible === undefined)) return "sku_no_existe";
   if (kitSinComponentes) return "kit_sin_componentes";
+  if (kitAnidado) return "kit_anidado";
   // Reservado: lo apartado ya bajó el disponible; negativo = faltan unidades.
   if (d.stockReserva === "reservado") return saldos.some((s) => s.disponible! < 0) ? "sin_stock" : null;
   // Sin reserva (despacho anterior a la reserva, o mientras la base aún

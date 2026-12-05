@@ -186,6 +186,76 @@ describe("convenio de bodega: kits", () => {
     await expect(marcarDespachadoConvenio(A, usuarioA, d.id, null)).rejects.toThrow(/Kit sin componentes en la bodega/);
   });
 
+  // Decisión: un componente ARCHIVADO cuenta. Es la pieza física; archivar el
+  // SKU no cambia la receta del kit (y la FK no deja borrarlo).
+  it("un kit con un componente archivado aparta igual esa pieza", async () => {
+    await crearSku("ARCH");
+    await aplicarMovimientos(A, { claveIdempotencia: `arch-${sufijo}`, origen: "manual", actor: { tipo: "persona", usuarioId: usuarioA }, lineas: [{ tipo: "entrada", bodegaId: bodegaA, skuId: ids.ARCH, cantidad: 10 }] });
+    await crearSku("KARCH", true, "Kit con archivado");
+    await componente("KARCH", "ARCH", 2);
+    await dbComoEmpresa(A, (tx) => tx.update(skus).set({ archivadoEn: new Date() }).where(eq(skus.id, ids.ARCH)));
+    const antes = await saldos("ARCH");
+    const pedidoId = await ventaDeB([["KARCH", 1]]);
+    expect((await despacharAutomaticoAConvenio(B, pedidoId)).creado).toBe(true);
+    expect((await despachoDe(pedidoId)).stockReserva).toBe("reservado");
+    expect(await saldos("ARCH")).toEqual({ ARCH: { d: antes.ARCH.d - 2, r: antes.ARCH.r + 2 } });
+  });
+
+  // Una fila con cantidad 0 se ignora: no divide por cero en
+  // stock_convenio_para_lineas ni aparta 0. Si no queda ninguna fila
+  // válida, el kit es «sin componentes».
+  it("un componente con cantidad 0 no divide por cero ni aparta 0", async () => {
+    await crearSku("KCERO", true, "Kit con cero");
+    await componente("KCERO", "P1", 0);
+    await componente("KCERO", "P2", 1);
+    await crearSku("KSOLOCERO", true, "Kit solo con cero");
+    await componente("KSOLOCERO", "P1", 0);
+    const filas = (await dbComoEmpresa(B, (tx) =>
+      tx.execute(sql`select sku, disponible from stock_convenio_para_lineas(${convenioId}::uuid, array[${cod("KCERO")}, ${cod("KSOLOCERO")}]::text[])`)
+    )) as unknown as { sku: string; disponible: number }[];
+    const disp = new Map(filas.map((f) => [f.sku, Number(f.disponible)]));
+    expect(disp.get(cod("KCERO"))).toBe((await saldos("P2")).P2.d);
+    expect(disp.get(cod("KSOLOCERO"))).toBe(0);
+
+    const antes = await saldos("P1", "P2");
+    const pedidoId = await ventaDeB([["KCERO", 2]]);
+    await despacharAutomaticoAConvenio(B, pedidoId);
+    const d = await despachoDe(pedidoId);
+    expect(d.stockReserva).toBe("reservado");
+    const despues = await saldos("P1", "P2");
+    expect(despues.P1).toEqual(antes.P1);
+    expect(despues.P2.r - antes.P2.r).toBe(2);
+    expect((await salidasDe(d.id)).filter((m) => m.skuId === ids.P1)).toHaveLength(0);
+
+    const soloCero = await ventaDeB([["KSOLOCERO", 1]]);
+    await despacharAutomaticoAConvenio(B, soloCero);
+    const dc = await despachoDe(soloCero);
+    expect(dc.stockReserva).toBe("sin_reserva");
+    expect((await listarDespachosConvenioComoDuena(A, { estado: "pendiente" })).find((x) => x.id === dc.id)!.lineas[0].kitSinComponentes).toBe(true);
+  });
+
+  // Decisión: un kit con otro kit adentro NO se despieza (un solo nivel, sin
+  // recursión, así no hay bucle). Va sin reserva, la tarjeta avisa y no se
+  // puede marcar despachado hasta dejar sus piezas sueltas.
+  it("un kit que contiene otro kit va sin reserva, con aviso claro y sin bucle", async () => {
+    await crearSku("KANID", true, "Kit anidado");
+    await componente("KANID", "KIT3", 1);
+    await componente("KANID", "P1", 1);
+    // Ciclo a propósito (KANID ↔ KCICLO): la reserva no se cuelga.
+    await crearSku("KCICLO", true, "Kit en ciclo");
+    await componente("KCICLO", "KANID", 1);
+    await componente("KANID", "KCICLO", 1);
+    const antes = await saldos("P1", "P2", "P3");
+    const pedidoId = await ventaDeB([["KANID", 1]]);
+    expect((await despacharAutomaticoAConvenio(B, pedidoId)).creado).toBe(true);
+    const d = await despachoDe(pedidoId);
+    expect(d.stockReserva).toBe("sin_reserva");
+    expect(await saldos("P1", "P2", "P3")).toEqual(antes);
+    const vista = (await listarDespachosConvenioComoDuena(A, { estado: "pendiente" })).find((x) => x.id === d.id)!;
+    expect(vista.lineas[0].kitAnidado).toBe(true);
+    await expect(marcarDespachadoConvenio(A, usuarioA, d.id, null)).rejects.toThrow(/Kit con otro kit adentro/);
+  });
+
   it("la tarjeta de la dueña trae las piezas del kit multiplicadas por las unidades", async () => {
     const pedidoId = await ventaDeB([["KIT3", 2]]);
     await despacharAutomaticoAConvenio(B, pedidoId);
