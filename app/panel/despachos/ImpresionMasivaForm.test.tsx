@@ -99,3 +99,21 @@ describe("ImpresionMasivaForm — estado traducido", () => {
     expect(screen.queryByText("ready_to_ship")).toBeNull();
   });
 });
+
+describe("ImpresionMasivaForm — convenio (#879)", () => {
+  it("postea despachoId (id del despacho de convenio, nunca el shipmentId) a /etiquetas-convenio", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: "x" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const filas: FilaImpresionMasiva[] = [{ ...FILAS[0], id: "dc-1", shipmentIdExterno: "", referencia: "2000123" }];
+
+    render(<ImpresionMasivaForm convenio filas={filas} etiquetaTipo={{ self_service: "Flex" }} />);
+    fireEvent.click(screen.getByText("Imprimir en sticker 10x15"));
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/ml/despachos/etiquetas-convenio");
+    const cuerpo = fetchMock.mock.calls[0][1].body as FormData;
+    expect(cuerpo.getAll("despachoId")).toEqual(["dc-1"]);
+    expect(cuerpo.getAll("shipmentId")).toEqual([]);
+    expect(cuerpo.get("formato")).toBe("sticker");
+  });
+});
