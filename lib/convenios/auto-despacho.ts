@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { conveniosBodega, costosSku, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
-import { decidirDespachoAutomatico, MENSAJE_SIN_DESPACHO_AUTOMATICO, type ConvenioParaDecision, type DecisionAutomatica } from "./reglas";
+import { decidirDespachoAutomatico, mensajeSinDespachoAutomatico, type ConvenioParaDecision, type DecisionAutomatica } from "./reglas";
 import { enviarPedidoAConvenio } from "./despachos";
 import { stockConvenioParaLineas } from "./stock-lineas";
 
@@ -36,6 +36,7 @@ export async function conveniosParaDecision(tx: Tx, empresaId: string, skusPedid
       creadoTs: c.creadoTs,
       decididoTs: c.decididoTs,
       terceroId: c.terceroId,
+      duenaNombre: c.duenaNombre,
       stock: c.modo === "bodega" ? await stockConvenioParaLineas(tx, c.id, skusPedidos) : new Map(),
     });
   }
@@ -138,7 +139,7 @@ export async function motivosSinDespachoAutomatico(empresaId: string, numerosPed
   if (numerosPedido.length === 0) return salida;
   const evaluados = await dbComoEmpresa(empresaId, (tx) => evaluar(tx, empresaId, inArray(pedidos.pedidoIdExterno, numerosPedido), ahora));
   for (const e of evaluados) {
-    if (!e.conDespacho && !e.decision.despachar) salida.set(e.numero, MENSAJE_SIN_DESPACHO_AUTOMATICO[e.decision.motivo]);
+    if (!e.conDespacho && !e.decision.despachar) salida.set(e.numero, mensajeSinDespachoAutomatico(e.decision));
   }
   return salida;
 }
