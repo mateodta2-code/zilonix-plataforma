@@ -45,7 +45,7 @@ import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
 import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
-import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO } from "@/lib/convenios/alertas-stock";
+import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestraPorDespacho } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
 import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
@@ -192,6 +192,8 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
       ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
       : new Map();
   const alertasStockVendedora = await alertasStockConvenioComoVendedora(empresa.id, [...convenioPorPedido.values()]);
+  // SKU que la dueña tiene pero que faltan en la maestra de esta empresa (Refs #855).
+  const skusSinMaestraVendedora = await skusSinMaestraPorDespacho(empresa.id, [...convenioPorPedido.values()]);
   const motivoNoAutomatico =
     pestañaFiltro === "pendientes" && conveniosActivos.length > 0
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
@@ -404,6 +406,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                 alertaStock: alertasStockVendedora.has(convenioPorPedido.get(d.pedidoIdExterno)!.id)
                                   ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id)!]
                                   : null,
+                                skusSinMaestra: skusSinMaestraVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id) ?? [],
                               }
                             : null
                         }

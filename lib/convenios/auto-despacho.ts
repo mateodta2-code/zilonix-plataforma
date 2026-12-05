@@ -3,6 +3,7 @@ import { dbComoEmpresa } from "@/db/empresa-context";
 import { conveniosBodega, costosSku, despachosConvenio, despachosMl, pedidoItems, pedidos, pedidosFinanzas } from "@/db/schema";
 import { decidirDespachoAutomatico, MENSAJE_SIN_DESPACHO_AUTOMATICO, type ConvenioParaDecision, type DecisionAutomatica } from "./reglas";
 import { enviarPedidoAConvenio } from "./despachos";
+import { stockConvenioParaLineas } from "./stock-lineas";
 
 // Despacho automático al convenio (2-dic, Refs #849). Cuando se confirma una
 // venta de ML de la vendedora y todos sus SKU salen de un convenio activo, el
@@ -18,7 +19,6 @@ import { enviarPedidoAConvenio } from "./despachos";
 // salida sin descontar dos veces (marcarDespachadoConvenio).
 
 type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
-type FilaStock = { bodega_id: string; sku: string; disponible: number | string };
 
 type PedidoEvaluado = { numero: string; pedidoId: string; decision: DecisionAutomatica; conDespacho: boolean };
 
@@ -34,23 +34,27 @@ async function evaluar(tx: Tx, empresaId: string, filtro: ReturnType<typeof and>
     .select()
     .from(conveniosBodega)
     .where(and(eq(conveniosBodega.empresaVendedoraId, empresaId), eq(conveniosBodega.estado, "activo")));
-  const stockFilas = conveniosActivos.some((c) => c.modo === "bodega")
-    ? ((await tx.execute(sql`select bodega_id, sku, disponible from stock_bodega_convenio()`)) as unknown as FilaStock[])
-    : [];
-  const convenios: ConvenioParaDecision[] = conveniosActivos.map((c) => ({
-    id: c.id,
-    estado: c.estado,
-    modo: c.modo,
-    creadoTs: c.creadoTs,
-    decididoTs: c.decididoTs,
-    terceroId: c.terceroId,
-    stock: new Map(stockFilas.filter((s) => s.bodega_id === c.bodegaId).map((s) => [s.sku.trim().toUpperCase(), Number(s.disponible)])),
-  }));
-
   const items = await tx
     .select({ pedidoId: pedidoItems.pedidoId, sku: pedidoItems.skuCodigo, cantidad: pedidoItems.cantidad })
     .from(pedidoItems)
     .where(and(eq(pedidoItems.empresaId, empresaId), inArray(pedidoItems.pedidoId, ids)));
+
+  // Refs #855 (orden 2000019998006962): el stock se busca por los SKU del
+  // pedido directo en los skus de la dueña, no por stock_bodega_convenio()
+  // (que solo trae lo que está en la maestra de la vendedora).
+  const skusPedidos = items.map((i) => i.sku ?? "");
+  const convenios: ConvenioParaDecision[] = [];
+  for (const c of conveniosActivos) {
+    convenios.push({
+      id: c.id,
+      estado: c.estado,
+      modo: c.modo,
+      creadoTs: c.creadoTs,
+      decididoTs: c.decididoTs,
+      terceroId: c.terceroId,
+      stock: c.modo === "bodega" ? await stockConvenioParaLineas(tx, c.id, skusPedidos) : new Map(),
+    });
+  }
   const envios = await tx
     .select({ pedidoId: despachosMl.pedidoId, tipo: despachosMl.logisticType, status: despachosMl.status, despachadoTs: despachosMl.despachadoTs })
     .from(despachosMl)

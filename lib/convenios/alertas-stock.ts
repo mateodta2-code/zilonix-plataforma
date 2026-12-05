@@ -1,7 +1,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { conveniosBodega, skus, stockBodega } from "@/db/schema";
+import { conveniosBodega, costosSku, skus, stockBodega } from "@/db/schema";
 import type { DespachoConvenio } from "./despachos";
+import { stockConvenioParaLineas } from "./stock-lineas";
+
+type Tx = Parameters<Parameters<typeof dbComoEmpresa>[1]>[0];
 
 // Regla de Sharel (4-dic, orden 2000019990142964): todo pedido de una
 // vendedora con convenio de bodega activo llega a la dueña aunque no haya
@@ -74,28 +77,117 @@ export async function alertasStockConvenioComoDuena(empresaId: string, despachos
   });
 }
 
+// Saldo de HOY de los SKU de varios despachos, por convenio, leído por la
+// VENDEDORA con stock_convenio_para_lineas() (busca en los skus de la dueña,
+// no en la maestra: Refs #855, orden 2000019998006962). Clave «convenio:SKU».
+async function saldosComoVendedora(tx: Tx, despachos: DespachoConvenio[]): Promise<Map<string, number>> {
+  const porConvenio = new Map<string, string[]>();
+  for (const d of despachos) porConvenio.set(d.convenioId, [...(porConvenio.get(d.convenioId) ?? []), ...d.lineas.map((l) => l.sku)]);
+  const saldos = new Map<string, number>();
+  for (const [convenioId, codigos] of porConvenio) {
+    for (const [sku, disponible] of await stockConvenioParaLineas(tx, convenioId, codigos)) saldos.set(`${convenioId}:${sku}`, disponible);
+  }
+  return saldos;
+}
+
+async function conveniosBodegaActivos(tx: Tx, empresaId: string): Promise<Set<string>> {
+  const activos = await tx
+    .select({ id: conveniosBodega.id })
+    .from(conveniosBodega)
+    .where(and(eq(conveniosBodega.empresaVendedoraId, empresaId), eq(conveniosBodega.estado, "activo"), eq(conveniosBodega.modo, "bodega")));
+  return new Set(activos.map((c) => c.id));
+}
+
 // VENDEDORA: no ve el inventario de la dueña; lo lee por
-// stock_bodega_convenio() (SECURITY DEFINER, solo convenios de bodega
-// ACTIVOS de la sesión, y ya incluye los SKU de sus despachos). Un convenio
-// pausado o de proveedor no se evalúa: no hay saldo que mostrar.
+// stock_convenio_para_lineas() (SECURITY DEFINER, solo convenios de bodega
+// ACTIVOS de la sesión y solo los SKU del despacho). Un convenio pausado o de
+// proveedor no se evalúa: no hay saldo que mostrar. «SKU no existe en la
+// bodega» sale solo si la DUEÑA no tiene el código (no si falta en la maestra
+// de la vendedora: eso es «Agrega este SKU a tu tabla maestra»).
 export async function alertasStockConvenioComoVendedora(empresaId: string, despachos: DespachoConvenio[]): Promise<Map<string, AlertaStockConvenio>> {
   const salida = new Map<string, AlertaStockConvenio>();
   const pendientes = despachos.filter((d) => d.estado === "pendiente" && d.empresaVendedoraId === empresaId);
   if (pendientes.length === 0) return salida;
   return dbComoEmpresa(empresaId, async (tx) => {
-    const activos = await tx
-      .select({ id: conveniosBodega.id })
-      .from(conveniosBodega)
-      .where(and(eq(conveniosBodega.empresaVendedoraId, empresaId), eq(conveniosBodega.estado, "activo"), eq(conveniosBodega.modo, "bodega")));
-    const deBodega = new Set(activos.map((c) => c.id));
+    const deBodega = await conveniosBodegaActivos(tx, empresaId);
     const aRevisar = pendientes.filter((d) => deBodega.has(d.convenioId));
     if (aRevisar.length === 0) return salida;
-    const filas = (await tx.execute(sql`select bodega_id, sku, disponible from stock_bodega_convenio()`)) as unknown as { bodega_id: string; sku: string; disponible: number | string }[];
-    const saldoPor = new Map(filas.map((f) => [`${f.bodega_id}:${f.sku.trim().toUpperCase()}`, Number(f.disponible)]));
+    const saldoPor = await saldosComoVendedora(tx, aRevisar);
     for (const d of aRevisar) {
-      const alerta = alertaStockConvenio(d, (sku) => saldoPor.get(`${d.bodegaId}:${sku}`));
+      const alerta = alertaStockConvenio(d, (sku) => saldoPor.get(`${d.convenioId}:${sku}`));
       if (alerta) salida.set(d.id, alerta);
     }
     return salida;
   });
+}
+
+// ---------------------------------------------------------------------------
+// SKU que la dueña SÍ tiene pero que no están en la maestra de la vendedora
+// (Refs #855, orden 2000019998006962 de Mango, SKU FULFAR6020). El pedido se
+// despacha y reserva igual; a la vendedora se le pide organizar su maestra
+// (costos_sku) para ver ese SKU en «Stock en bodegas con convenio» y en la
+// publicación. Se calcula al mostrar: sin columna nueva. La dueña no lo ve.
+// ---------------------------------------------------------------------------
+export const ETIQUETA_SKU_SIN_MAESTRA = "Agrega este SKU a tu tabla maestra";
+
+export type SkuSinMaestra = { sku: string; nombre: string | null; numeroPedido: string };
+
+// Pura: SKU de los despachos (de convenios de bodega activos) que la dueña
+// tiene (`existeEnDuena`) y que no están en la maestra. Uno por código, con el
+// pedido más reciente donde apareció (los despachos llegan del más nuevo al
+// más viejo).
+export function skusSinMaestra(
+  despachos: Pick<DespachoConvenio, "convenioId" | "numeroPedido" | "lineas">[],
+  enMaestra: Set<string>,
+  existeEnDuena: (convenioId: string, sku: string) => boolean
+): SkuSinMaestra[] {
+  const vistos = new Map<string, SkuSinMaestra>();
+  for (const d of despachos) {
+    for (const l of d.lineas) {
+      const sku = l.sku.trim().toUpperCase();
+      if (!sku || vistos.has(sku) || enMaestra.has(sku) || !existeEnDuena(d.convenioId, sku)) continue;
+      vistos.set(sku, { sku, nombre: l.titulo, numeroPedido: d.numeroPedido });
+    }
+  }
+  return [...vistos.values()];
+}
+
+async function analizarSinMaestra(tx: Tx, empresaId: string, despachos: DespachoConvenio[]): Promise<Map<string, SkuSinMaestra[]>> {
+  const salida = new Map<string, SkuSinMaestra[]>();
+  const deBodega = await conveniosBodegaActivos(tx, empresaId);
+  const aRevisar = despachos.filter((d) => d.empresaVendedoraId === empresaId && d.estado !== "cancelado" && deBodega.has(d.convenioId));
+  if (aRevisar.length === 0) return salida;
+  const codigos = [...new Set(aRevisar.flatMap((d) => d.lineas.map((l) => l.sku.trim().toUpperCase())).filter(Boolean))];
+  const maestra = await tx
+    .select({ sku: costosSku.skuCodigo })
+    .from(costosSku)
+    .where(and(eq(costosSku.empresaId, empresaId), inArray(costosSku.skuCodigo, codigos)));
+  const enMaestra = new Set(maestra.map((m) => m.sku.trim().toUpperCase()));
+  const faltantes = aRevisar.filter((d) => d.lineas.some((l) => !enMaestra.has(l.sku.trim().toUpperCase())));
+  if (faltantes.length === 0) return salida;
+  const saldos = await saldosComoVendedora(tx, faltantes);
+  for (const d of faltantes) {
+    const lista = skusSinMaestra([d], enMaestra, (convenioId, sku) => saldos.has(`${convenioId}:${sku}`));
+    if (lista.length > 0) salida.set(d.id, lista);
+  }
+  return salida;
+}
+
+// Tarjeta de la vendedora en Despachos: por despacho, los códigos a agregar.
+export async function skusSinMaestraPorDespacho(empresaId: string, despachos: DespachoConvenio[]): Promise<Map<string, string[]>> {
+  if (despachos.length === 0) return new Map();
+  const porDespacho = await dbComoEmpresa(empresaId, (tx) => analizarSinMaestra(tx, empresaId, despachos));
+  return new Map([...porDespacho].map(([id, lista]) => [id, lista.map((s) => s.sku)]));
+}
+
+// Configuración → Bodegas (vendedora): lista de SKU pendientes por organizar,
+// sobre sus despachos de convenio más recientes.
+export async function skusPendientesDeMaestra(empresaId: string, despachos: DespachoConvenio[]): Promise<SkuSinMaestra[]> {
+  if (despachos.length === 0) return [];
+  const porDespacho = await dbComoEmpresa(empresaId, (tx) => analizarSinMaestra(tx, empresaId, despachos));
+  // Uno por código, con el pedido más reciente donde apareció.
+  const ordenados = despachos.filter((d) => porDespacho.has(d.id)).sort((a, b) => b.creadoTs.getTime() - a.creadoTs.getTime());
+  const vistos = new Map<string, SkuSinMaestra>();
+  for (const d of ordenados) for (const s of porDespacho.get(d.id)!) if (!vistos.has(s.sku)) vistos.set(s.sku, s);
+  return [...vistos.values()];
 }
