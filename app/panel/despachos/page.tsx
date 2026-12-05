@@ -291,6 +291,9 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
         ) : (
           <FiltrosVentasOtrosVendedores
             tiendas={tiendasConvenio}
+            // Rango de fechas en la URL para que sobreviva a una recarga (el cliente lo valida).
+            desdeInicial={normalizarParametro(searchParams.desde)}
+            hastaInicial={normalizarParametro(searchParams.hasta)}
             items={despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
               // Logística: la del envío vivo de la vendedora; si no hay, la
               // que se copió al enviar el pedido (despachos_convenio.tipo_envio).
@@ -339,7 +342,9 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                 .normalize("NFD")
                 .replace(/[\u0300-\u036f]/g, "")
                 .toLowerCase();
-              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, textoBusqueda, nodo };
+              // Misma fecha que muestra la fila (pedido, o creación del despacho).
+              const fecha = new Date(c?.fechaPedido ?? d.creadoTs).toISOString();
+              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, fecha, textoBusqueda, nodo };
             })}
           />
         )
