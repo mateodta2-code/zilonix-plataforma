@@ -123,3 +123,11 @@ describe("GaleriaFotos — subida en lote (ALTO 1, review PR #372)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("GaleriaFotos — etiqueta de la primera foto (#933)", () => {
+  it("la primera foto dice «foto principal», no «portada»", () => {
+    render(<GaleriaFotos urls={["https://cdn/a.jpg", "https://cdn/b.jpg"]} onChange={vi.fn()} cloudinaryConfigurado limiteFotos={null} />);
+    expect(screen.getAllByText("foto principal")).toHaveLength(1);
+    expect(screen.queryByText(/portada/i)).toBeNull();
+  });
+});

@@ -2,6 +2,18 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.24 — 2026-12-04
+
+Release solo de Mateo: Publicar (#932, #933) — Importar por SKU ya no tira la página ni borra el formulario y muestra el motivo si Mercado Libre falla; la búsqueda de categoría se calienta en segundo plano para que la primera no tarde y la primera foto de la galería se llama «foto principal». Sin migraciones.
+
+### fix-importar-sku-no-borra-formulario
+
+- Publicar → «Importar publicación por SKU»: ya no tira la página con error del servidor ni borra el formulario. Si el SKU no existe o Mercado Libre falla (403/401/429/5xx, cuenta desconectada), se muestra un mensaje en español dentro de la sección y se conserva lo escrito; si una cuenta falla se prueba la siguiente.
+
+### fix-publicar-categoria-calentar-galeria
+
+- **2026-12-04** — Refs #933 (reporte de Débora sobre #913): Publicar ahora calienta el árbol de categorías de Mercado Libre en segundo plano al elegir cuenta (`GET /api/ml/publicar/categorias/calentar`, 204, mismo permiso que buscar), así la primera búsqueda a mano no paga la descarga; el buscador avisa «la primera búsqueda puede tardar unos segundos» mientras carga, y el árbol guarda el nombre ya normalizado para no normalizar ~12 k nombres en cada búsqueda. En la galería, la primera foto pasa de «portada» a «foto principal» (la portada de cada cuenta sigue aparte). Sin migración; no se tocó `lib/ml/cliente.ts`.
+
 ## v0.5.23 — 2026-12-04
 
 Release del arreglo de chips de Ventas de otros vendedores (#923). Sin migraciones.
