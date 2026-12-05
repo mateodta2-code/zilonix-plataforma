@@ -1,0 +1,1 @@
+- Panel: aviso rojo arriba de todas las pantallas cuando una cuenta de Mercado Libre de la empresa perdió la conexión (llave sin renovarse hace más de 24 h, mismo criterio que «ML por revisar» del superadmin). Nombra la cuenta, lleva a Conectar marketplaces (o dice a quién pedírselo si el rol no puede) y desaparece solo al reconectarla.

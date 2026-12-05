@@ -3562,7 +3562,11 @@ export const despachosConvenio = pgTable(
     bodegaId: uuid("bodega_id").notNull().references(() => bodegas.id, { onDelete: "restrict" }),
     empresaDuenaId: uuid("empresa_duena_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
     empresaVendedoraId: uuid("empresa_vendedora_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    // Refs #855: de qué marketplace es la venta. pedido_id no es FK, así que
+    // con 'falabella' guarda el id de pedidos_falabella (no de pedidos).
+    marketplace: text("marketplace").notNull().default("ml"),
     pedidoId: uuid("pedido_id").notNull(),
+    // Con Falabella, el OrderNumber que ve el cliente (no el OrderId interno).
     numeroPedido: text("numero_pedido").notNull(),
     tipoEnvio: text("tipo_envio"),
     vendedoraNombre: text("vendedora_nombre").notNull(),
@@ -3576,12 +3580,26 @@ export const despachosConvenio = pgTable(
     despachadoPor: uuid("despachado_por").references(() => usuarios.id, { onDelete: "set null" }),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
     despachadoTs: timestamp("despachado_ts", { withTimezone: true }),
+    // «No puedo despachar» (Refs #855): la dueña devuelve el pedido a la
+    // tienda. Solo los escribe devolver_despacho_convenio (rls-setup.sql).
+    // Se conservan si la tienda luego elige «Lo despacho yo» (estado
+    // 'cancelado' + motivo no nulo = cancelado por la tienda, no por ML).
+    motivoDevolucion: text("motivo_devolucion"),
+    notaDevolucion: text("nota_devolucion"),
+    devueltoPor: uuid("devuelto_por").references(() => usuarios.id, { onDelete: "set null" }),
+    devueltoTs: timestamp("devuelto_ts", { withTimezone: true }),
   },
   (t) => ({
-    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.pedidoId),
+    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.marketplace, t.pedidoId),
+    marketplaceValido: check("despachos_convenio_marketplace_valido", sql`${t.marketplace} in ('ml', 'falabella')`),
     porDuena: index("despachos_convenio_duena_idx").on(t.empresaDuenaId, t.estado, t.creadoTs),
     porVendedora: index("despachos_convenio_vendedora_idx").on(t.empresaVendedoraId, t.creadoTs),
-    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado')`),
+    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado', 'devuelto')`),
+    motivoDevolucionValido: check(
+      "despachos_convenio_motivo_devolucion_valido",
+      sql`${t.motivoDevolucion} is null or ${t.motivoDevolucion} in ('sin_stock', 'producto_danado', 'otro')`
+    ),
+    notaDevolucionLargo: check("despachos_convenio_nota_devolucion_largo", sql`${t.notaDevolucion} is null or char_length(${t.notaDevolucion}) <= 300`),
     reservaValida: check("despachos_convenio_stock_reserva_valida", sql`${t.stockReserva} in ('sin_reserva', 'reservado', 'confirmado', 'liberado')`),
   })
 );
@@ -3630,3 +3648,177 @@ export const suscripcionesPush = pgTable(
   })
 );
 
+
+// ---------------------------------------------------------------------
+// Consejo Zilonix, Agentes y Oficina (5-dic, superadmin) — PR 1: tablas.
+// Todas SIN empresa_id: son de la plataforma, no de un cliente. Solo
+// superadmin_user las toca (db/rls-setup.sql); app_user no tiene ningún
+// permiso sobre ellas. Nada se borra: un agente se apaga (activo = false),
+// y el historial, el log de herramientas y los mensajes son solo de
+// agregar. Los enums van como texto con CHECK (no pgEnum) para poder
+// sumar un área o un proveedor sin una migración de ALTER TYPE.
+// ---------------------------------------------------------------------
+
+// Un agente de IA = una fila (no una API nueva). `modelo` es texto editable:
+// nunca se fijan nombres de modelo en el código. `claveIaId` queda nulo y
+// SIN llave foránea hasta el PR 7 (claves personales, tabla claves_ia);
+// mientras tanto todos los agentes usan la clave de la empresa.
+export const agentes = pgTable(
+  "agentes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    nombre: text("nombre").notNull(),
+    rol: text("rol").notNull(),
+    area: text("area").notNull(),
+    proveedor: text("proveedor").notNull(),
+    modelo: text("modelo").notNull(),
+    promptSistema: text("prompt_sistema").notNull(),
+    // Lista de nombres de herramientas permitidas (lib/agentes, PR 5).
+    herramientas: jsonb("herramientas").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    permisos: text("permisos").notNull().default("lectura"),
+    activo: boolean("activo").notNull().default(true),
+    origenClave: text("origen_clave").notNull().default("empresa"),
+    claveIaId: uuid("clave_ia_id"),
+    creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+    actualizadoTs: timestamp("actualizado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    nombreUnico: uniqueIndex("agentes_nombre_unico").on(sql`lower(${t.nombre})`),
+    nombreValido: check("agentes_nombre_valido", sql`length(trim(${t.nombre})) between 1 and 80`),
+    areaValida: check(
+      "agentes_area_valida",
+      sql`${t.area} in ('consejo', 'bodega', 'finanzas', 'comunidad', 'operacion', 'plataforma', 'calidad', 'seguridad', 'alianzas')`
+    ),
+    proveedorValido: check("agentes_proveedor_valido", sql`${t.proveedor} in ('anthropic', 'xai', 'openai')`),
+    permisosValidos: check("agentes_permisos_validos", sql`${t.permisos} in ('lectura', 'lectura_escritura')`),
+    origenClaveValido: check("agentes_origen_clave_valido", sql`${t.origenClave} in ('empresa', 'personal')`),
+    // Una clave personal siempre trae su clave; una de la empresa nunca.
+    claveCoherente: check(
+      "agentes_clave_coherente",
+      sql`(${t.origenClave} = 'personal') = (${t.claveIaId} is not null)`
+    ),
+    herramientasEsLista: check("agentes_herramientas_lista", sql`jsonb_typeof(${t.herramientas}) = 'array'`),
+    promptLargo: check("agentes_prompt_largo", sql`char_length(${t.promptSistema}) <= 50000`),
+  })
+);
+
+// Cada versión del prompt, para volver atrás. Solo se agrega.
+export const agentesPromptHistorial = pgTable(
+  "agentes_prompt_historial",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agenteId: uuid("agente_id").notNull().references(() => agentes.id),
+    promptSistema: text("prompt_sistema").notNull(),
+    creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    porAgente: index("agentes_prompt_historial_agente_idx").on(t.agenteId, t.creadoTs),
+  })
+);
+
+export const consejoSesiones = pgTable(
+  "consejo_sesiones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tema: text("tema").notNull(),
+    estado: text("estado").notNull().default("abierta"),
+    resumenFinal: text("resumen_final"),
+    creadoPor: uuid("creado_por").references(() => usuarios.id, { onDelete: "set null" }),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    estadoValido: check(
+      "consejo_sesiones_estado_valido",
+      sql`${t.estado} in ('abierta', 'ronda_1', 'ronda_2', 'cierre', 'cerrada', 'error')`
+    ),
+    temaValido: check("consejo_sesiones_tema_valido", sql`length(trim(${t.tema})) between 1 and 2000`),
+    porFecha: index("consejo_sesiones_creado_idx").on(t.creadoTs),
+  })
+);
+
+// Ronda 0 = mensaje humano; 1 y 2 = rondas del debate; 3 = cierre.
+// Los costos se guardan por mensaje; el gasto del mes se suma de acá.
+export const consejoMensajes = pgTable(
+  "consejo_mensajes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sesionId: uuid("sesion_id").notNull().references(() => consejoSesiones.id),
+    autorTipo: text("autor_tipo").notNull(),
+    agenteId: uuid("agente_id").references(() => agentes.id),
+    usuarioId: uuid("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
+    ronda: integer("ronda").notNull(),
+    contenido: text("contenido").notNull(),
+    tokensEntrada: integer("tokens_entrada"),
+    tokensSalida: integer("tokens_salida"),
+    costoUsd: numeric("costo_usd", { precision: 12, scale: 6 }),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    autorValido: check("consejo_mensajes_autor_valido", sql`${t.autorTipo} in ('humano', 'agente')`),
+    autorCoherente: check(
+      "consejo_mensajes_autor_coherente",
+      sql`(${t.autorTipo} = 'agente' and ${t.agenteId} is not null) or (${t.autorTipo} = 'humano' and ${t.agenteId} is null)`
+    ),
+    rondaValida: check("consejo_mensajes_ronda_valida", sql`${t.ronda} between 0 and 3`),
+    costoNoNegativo: check("consejo_mensajes_costo_valido", sql`${t.costoUsd} is null or ${t.costoUsd} >= 0`),
+    porSesion: index("consejo_mensajes_sesion_idx").on(t.sesionId, t.creadoTs),
+    porAgente: index("consejo_mensajes_agente_idx").on(t.agenteId, t.creadoTs),
+  })
+);
+
+// Alimenta la Oficina: qué está haciendo cada agente ahora.
+export const agentesEjecuciones = pgTable(
+  "agentes_ejecuciones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agenteId: uuid("agente_id").notNull().references(() => agentes.id),
+    estado: text("estado").notNull(),
+    descripcion: text("descripcion").notNull(),
+    sesionId: uuid("sesion_id").references(() => consejoSesiones.id),
+    inicioTs: timestamp("inicio_ts", { withTimezone: true }).notNull().defaultNow(),
+    finTs: timestamp("fin_ts", { withTimezone: true }),
+    resultadoResumen: text("resultado_resumen"),
+    error: text("error"),
+  },
+  (t) => ({
+    estadoValido: check(
+      "agentes_ejecuciones_estado_valido",
+      sql`${t.estado} in ('trabajando', 'esperando_respuesta', 'en_reunion', 'terminado', 'error')`
+    ),
+    porAgente: index("agentes_ejecuciones_agente_idx").on(t.agenteId, t.inicioTs),
+  })
+);
+
+// Auditoría de cada llamada a una herramienta. Solo se agrega.
+export const agentesHerramientasLog = pgTable(
+  "agentes_herramientas_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agenteId: uuid("agente_id").notNull().references(() => agentes.id),
+    herramienta: text("herramienta").notNull(),
+    parametros: jsonb("parametros"),
+    resultadoResumen: text("resultado_resumen"),
+    ok: boolean("ok").notNull(),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    porAgente: index("agentes_herramientas_log_agente_idx").on(t.agenteId, t.creadoTs),
+  })
+);
+
+// agente_id nulo = memoria compartida del consejo.
+export const agentesMemoria = pgTable(
+  "agentes_memoria",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agenteId: uuid("agente_id").references(() => agentes.id),
+    contenido: text("contenido").notNull(),
+    fuente: text("fuente").notNull(),
+    creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    porAgente: index("agentes_memoria_agente_idx").on(t.agenteId, t.creadoTs),
+  })
+);

@@ -255,6 +255,44 @@
   color: var(--peligro-texto);
 }
 
+/* «<Dueña> no pudo despachar» (Refs #855): mismo rojo que
+   .alertaStockConvenio («Sin stock, escalar a la tienda»). */
+.bloqueDevueltos {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--peligro);
+  border-radius: 12px;
+}
+
+.tituloDevueltos {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--peligro-texto);
+}
+
+.listaDevueltos {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filaDevuelto {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--borde-plata);
+}
+
+.filaDevuelto:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
 .etiquetaFlex {
   margin: 0 0 10px;
   font-weight: 600;
@@ -266,6 +304,16 @@
   flex-direction: column;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+/* Kits del convenio (Refs #855): piezas a empacar debajo de la línea. */
+.piezasKit {
+  margin: 6px 0 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--borde-plata);
+  list-style: none;
+  font-size: 13px;
+  color: var(--texto-suave);
 }
 
 .filaItem {

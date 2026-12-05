@@ -12,7 +12,7 @@ import { aplicarMovimientos } from "../lib/inventario/movimientos";
 import { StockInsuficienteError } from "../lib/inventario/calculos";
 import { cambiarVisibilidadBodega, decidirConvenio, listarConvenios, solicitarConvenio } from "../lib/convenios/bodegas";
 import { despacharAutomaticoAConvenio, liberarConvenioDePedidoCancelado } from "../lib/convenios/auto-despacho";
-import { marcarDespachadoConvenio } from "../lib/convenios/despachos";
+import { enviarPedidoAConvenio, marcarDespachadoConvenio } from "../lib/convenios/despachos";
 import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora } from "../lib/convenios/alertas-stock";
 import { listarDespachosConvenioComoDuena, listarDespachosConvenioComoVendedora } from "../lib/convenios/despachos";
 
@@ -120,9 +120,12 @@ describe("convenio con stock en negativo", () => {
     expect((await alertasStockConvenioComoDuena(A, await listarDespachosConvenioComoDuena(A))).size).toBe(0);
   });
 
-  it("SKU que no existe en la dueña: entra sin reserva, sin crear SKU, con su aviso", async () => {
+  // Desde el 5-dic (Refs #855) solo por el envío MANUAL desde el convenio.
+  it("SKU que no existe en la dueña (envío manual): entra sin reserva, sin crear SKU, con su aviso", async () => {
     const p = await ventaDeB(1, `NOEXISTE-${sufijo}`.toUpperCase());
-    expect((await despacharAutomaticoAConvenio(B, p)).creado).toBe(true);
+    const [{ numero }] = await dbComoEmpresa(B, (tx) => tx.select({ numero: pedidos.pedidoIdExterno }).from(pedidos).where(eq(pedidos.id, p)));
+    const convenioId = (await listarConvenios(B)).comoVendedora[0].id;
+    expect((await enviarPedidoAConvenio(B, usuarioB, numero, convenioId)).despachoId).toBeTruthy();
     const d = await despachoDe(p);
     expect(d.stockReserva).toBe("sin_reserva");
     const creados = await dbComoEmpresa(A, (tx) => tx.select().from(skus).where(and(eq(skus.empresaId, A), eq(skus.codigo, `NOEXISTE-${sufijo}`.toUpperCase()))));

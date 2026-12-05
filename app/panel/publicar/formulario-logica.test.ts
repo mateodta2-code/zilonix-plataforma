@@ -835,7 +835,7 @@ import { construirEstadoInicialFalabella } from "./formulario-logica";
 describe("construirEstadoInicialFalabella", () => {
   const fila = {
     cuentaId: "cf1",
-    borrador: { sku: "FUL1234", titulo: "Bomba", descripcion: "desc", precioOferta: 37900, stock: 3, imagenes: ["https://a/1.jpg", "https://a/2.jpg"], categoriaId: 3073, atributos: { Modelo: "X" }, medidas: { largo: 20, ancho: 15, alto: 20, peso: 1 } },
+    borrador: { sku: "FUL1234", titulo: "Bomba", descripcion: "desc", precioNormal: 59900, precioOferta: 37900, ofertaDesde: "2026-12-05 00:00:00", ofertaHasta: "2027-01-04 23:59:59", stock: 3, imagenes: ["https://a/1.jpg", "https://a/2.jpg"], categoriaId: 3073, atributos: { Modelo: "X" }, medidas: { largo: 20, ancho: 15, alto: 20, peso: 1 } },
   };
   it("reintentar deja marcada la cuenta; duplicar la deja desmarcada", () => {
     expect(construirEstadoInicialFalabella(fila, "reintentar").cuentasIncluidas).toEqual(["cf1"]);
@@ -847,6 +847,10 @@ describe("construirEstadoInicialFalabella", () => {
     expect(e.sku).toBe("FUL1234");
     expect(e.datosPorCuenta.cf1).toEqual({ titulo: "Bomba", descripcion: "desc", portadaUrl: "https://a/1.jpg" });
     expect(e.falabella?.categoriaId).toBe(3073);
+  });
+  it("precarga precio normal, oferta y fechas guardadas (fechas como YYYY-MM-DD)", () => {
+    const f = construirEstadoInicialFalabella(fila, "reintentar").falabella;
+    expect(f).toMatchObject({ precioNormal: 59900, precioOferta: 37900, ofertaDesde: "2026-12-05", ofertaHasta: "2027-01-04" });
   });
   it("modo prueba: desmarcado por defecto; marcado si se pide (staging)", () => {
     expect(construirEstadoInicialFalabella(fila, "duplicar").modoPrueba).toBe(false);

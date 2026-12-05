@@ -1,0 +1,50 @@
+- **feat/publicaciones-generador-ia · PR1 (textos, sin migración)** — **Publicar → «Crear con IA»**: con las fotos del borrador (hasta 5) y lo que escribe el vendedor, la IA de TEXTO de la empresa arma la ficha del producto, propone títulos SEO y escribe la descripción. Usa el módulo «publicaciones» de Conectar IA (`obtenerConexionIAParaModulo`); Zilonix no pone IA y nunca usa `ANTHROPIC_API_KEY`. Mismo permiso que publicar (`inventario/crear`). Nada se publica: «Usar en la publicación» solo llena el título o la descripción de la cuenta elegida.
+  - **Ficha** (`lib/publicaciones/ficha.ts`, `analisis.ts`):
+    - Lee las fotos con `llamarIAConImagenes`; si el modelo no lee imágenes, usa solo el texto y lo avisa.
+    - JSON estricto validado a mano (zod no está en el proyecto, no se agregó).
+    - Cada campo lleva su origen (foto, vendedor o supuesto); un origen inválido cuenta como «supuesto».
+    - «N/A», «desconocido» y similares quedan en null.
+    - Un «supuesto» con valor bloquea «Confirmar ficha»; el servidor lo vuelve a revisar.
+    - La categoría sale de Mercado Libre (`resolverCategoria`, domain_discovery), nunca de la IA.
+    - El idioma sale del país de la cuenta (`datosSitioMl`).
+  - **Títulos** (`lib/publicaciones/titulos.ts`):
+    - Tendencias de la categoría con `tendenciasCategoriaMl` (`GET /trends/{SITE_ID}/{CATEGORY_ID}`, documentado; **falta confirmarlo en staging**, y si falla sigue sin tendencias y lo dice).
+    - Las reglas se aplican en código: 60 caracteres (120 en catálogo) recortando por palabra, sin Mayúscula En Cada Palabra (respeta siglas, unidades y marca), sin promoción, precios ni símbolos.
+    - Se descarta cualquier título con una cifra que no esté en la ficha ni en el texto del vendedor.
+    - El origen de cada palabra clave (tendencia, vendedor o sugerida por la IA) lo calcula el código.
+  - **Descripción** (`lib/publicaciones/descripcion.ts`):
+    - La IA redacta solo con la ficha confirmada. El código arma el texto plano (sin HTML ni emojis) con encabezados en español o portugués.
+    - «Se entrega con» sale solo de «Qué incluye» confirmado; «Garantía» solo si el vendedor la escribió.
+    - Se quitan las líneas con días de prueba, garantías o devoluciones inventadas, palabras prohibidas o cifras que no están en la ficha.
+  - **Errores y freno:**
+    - Mensajes fijos (`lib/publicaciones/errores.ts`): nunca el texto del proveedor ni la llave, tampoco en los logs.
+    - Sin IA, se muestra el enlace a Administración → Conectar IA.
+    - Sin límite de uso (decisión de Mateo, 19-nov). Solo hay un freno de concurrencia: máximo 4 llamadas de texto al mismo tiempo por empresa; las demás esperan en fila y arrancan solas, nunca se rechazan (`lib/publicaciones/freno.ts`, en memoria).
+  - **Guía:** la de Publicar explica «Crear con IA» paso a paso, y «Cómo conectar la IA» incluye asignar la IA al módulo.
+- **feat/publicaciones-generador-ia · PR2 (imágenes, migración 0034 aprobada por Mateo el 19-nov-2026)** — **Publicar → zona de fotos → «Generar con IA»**, junto a «Subir mis fotos», que sigue igual. Las imágenes usan la IA del módulo «generacion_imagenes» de Conectar IA, que deja de estar «próximamente». Solo OpenAI y Google generan imágenes; con Claude sale el aviso claro.
+  - **Tres estilos** (`lib/ia/prompts/`):
+    - **«Portadas Zilonix»** y **«Contenido Zilonix»** usan los textos de Mateo copiados TAL CUAL. Una prueba los compara con sus fixtures, y los ajustes de Zilonix Seller van al final, nunca editando el texto.
+    - **«Estilo experto ML»** usa texto propio y un catálogo de 11 tipos, con 6 marcados por defecto.
+    - **Foto sobre blanco:** opcional, apagada por defecto.
+  - **Portadas:**
+    - Una por cada cuenta destino, todas distintas: 14 composiciones × 8 escenas (`asignarComposiciones`, `otraComposicion`).
+    - Cada una queda como portada de su cuenta.
+  - **Contenido:**
+    - Los 10 tipos, en el orden de su texto.
+    - **Imagen 9 = «Opiniones reales» (decisión de Mateo):** solo usa opiniones verdaderas que pega el vendedor; la IA nunca escribe reseñas, y sin opiniones esa imagen se salta.
+    - El prompt final copiable es la plantilla del punto 6 del texto de Mateo.
+    - El copy se revisa con `revisarCopySeguro` en pantalla y en el servidor; la regla de «curar» ahora cubre conjugaciones como «curó».
+  - **Flujo:**
+    - Propuestas sin costo («Preparar»), y luego «Crear», «Ajustar», «Regenerar» o «Crear todas las aprobadas».
+    - Las elegidas pasan a la misma galería con «Agregar a mis fotos», respetando el máximo de fotos de la categoría.
+    - Se pueden descargar.
+  - **Tamaño:** 500 × 500 con Cloudinary al subir (`TRANSFORMACION_500`, `c_pad`), sin librería nueva. La carpeta es `zilonix-publicaciones-ia`.
+  - **Diagnóstico de Mercado Libre** (`diagnosticarImagenMl`, `thumbnail` para la foto 1 y `other` para las demás): solo informa. En staging respondió 429, así que hoy sale «No se pudo validar la imagen» y nunca bloquea.
+  - **Historial y cola** (`lib/publicaciones/cola.ts`, migración `0034_slim_hiroim`):
+    - Tablas `publicaciones_ia_trabajos` y `publicaciones_ia_imagenes`, con RLS por empresa y sin DELETE.
+    - Máximo 2 imágenes «generando» por empresa, con candado por empresa; la tercera queda en cola y la pantalla la vuelve a pedir sola.
+    - Una imagen atascada más de 5 minutos pasa a «error».
+    - Sin límite por hora, día ni mes. Nunca se guarda la llave ni el prompt completo.
+  - **Staging:** la migración se aplica sola al desplegar. **Producción:** Mateo aplica la 0034 y `db/rls-setup.sql` a mano en el release.
+  - **Guía:** la de Publicar explica «Generar imágenes con IA».
+- **PR3 (después, no ahora):** manual de marca guardado por empresa y quitar fondo con la llave propia de la empresa (sin servicio pago de plataforma sin el sí de Mateo).

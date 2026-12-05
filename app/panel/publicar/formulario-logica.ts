@@ -179,17 +179,17 @@ export type EstadoInicialFormulario = {
   modoPrueba: boolean;
   // Solo al cargar una publicación de Falabella desde el historial: lo propio
   // de Falabella (categoría, atributos, medidas) para precargar su sección.
-  falabella?: { categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
+  falabella?: { categoriaId: number; atributos: Record<string, string>; precioNormal: number; precioOferta: number; ofertaDesde: string; ofertaHasta: string; medidas: { largo: number; ancho: number; alto: number; peso: number } };
 };
 
 // Cargar/Reintentar y Duplicar de una fila de FALABELLA: mismo criterio que el
 // de Mercado Libre — Reintentar deja marcada la cuenta de Falabella, Duplicar
 // la deja desmarcada; todo lo demás se copia igual. El precio de «Datos
-// generales» es la oferta (el precio normal se vuelve a calcular).
+// generales» solo precarga; el precio normal y la promo vuelven como se guardaron.
 export function construirEstadoInicialFalabella(
   p: {
     cuentaId: string;
-    borrador: { sku: string; titulo: string; descripcion: string; precioOferta: number; stock: number; imagenes: string[]; categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
+    borrador: { sku: string; titulo: string; descripcion: string; precioNormal: number; precioOferta: number; ofertaDesde: string; ofertaHasta: string; stock: number; imagenes: string[]; categoriaId: number; atributos: Record<string, string>; medidas: { largo: number; ancho: number; alto: number; peso: number } };
   },
   modo: "reintentar" | "duplicar",
   modoPruebaPorDefecto = false
@@ -199,11 +199,19 @@ export function construirEstadoInicialFalabella(
     ...estadoInicialVacioBase(modoPruebaPorDefecto),
     cuentasIncluidas: modo === "reintentar" ? [p.cuentaId] : [],
     datosPorCuenta: { [p.cuentaId]: { titulo: b.titulo, descripcion: b.descripcion, portadaUrl: b.imagenes[0] ?? "" } },
-    precio: String(b.precioOferta),
+    precio: String(b.precioOferta || b.precioNormal),
     stock: String(b.stock),
     sku: b.sku,
     imagenes: b.imagenes,
-    falabella: { categoriaId: b.categoriaId, atributos: b.atributos, medidas: b.medidas },
+    falabella: {
+      categoriaId: b.categoriaId,
+      atributos: b.atributos,
+      precioNormal: b.precioNormal,
+      precioOferta: b.precioOferta,
+      ofertaDesde: (b.ofertaDesde ?? "").slice(0, 10),
+      ofertaHasta: (b.ofertaHasta ?? "").slice(0, 10),
+      medidas: b.medidas,
+    },
   };
 }
 

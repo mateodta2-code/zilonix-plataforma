@@ -228,16 +228,23 @@ export async function leerTableroMes(empresaId: string, usuarioId: string, ahora
 // Utilidad del mes antes de publicidad (#143)
 // ---------------------------------------------------------------------------
 
-// Utilidad de Falabella dentro de Inicio (issue #809). Solo cuenta la
-// plata confirmada por el reporte (utilidadPeriodo): las estimadas, sin
-// reporte, sin costo y en conflicto NUNCA suman; se cuentan para la nota.
+// Utilidad de Falabella dentro de Inicio (issue #809). Suma lo confirmado
+// por el reporte de transacciones (utilidadPeriodo) MÁS las órdenes
+// estimadas (utilidadPeriodoConEstimadas): decisión de Sharel (4-dic), para
+// que un período sin reporte todavía no deje a Falabella en 0 — la nota
+// aclara qué parte es estimada. Sin reporte, sin costo y en conflicto
+// siguen SIN sumar; se cuentan para la nota.
 export type FalabellaUtilidad = {
-  // true = su utilidadPeriodo está sumada en `utilidad`.
+  // true = hay órdenes calculadas o estimadas y su utilidad está sumada.
   incluida: boolean;
-  // utilidadPeriodo de Falabella; null si no está incluida.
+  // utilidadPeriodoConEstimadas de Falabella; null si no está incluida.
   utilidad: string | null;
-  // Ventas de las órdenes calculadas (denominador del margen).
+  // Parte confirmada por el reporte (utilidadPeriodo); null sin calculadas.
+  utilidadConfirmada: string | null;
+  // Ventas de las órdenes calculadas y de las estimadas: juntas son el
+  // denominador del margen.
   ventasCalculadas: string;
+  ventasEstimadas: string;
   ordenesCalculadas: number;
   ordenesSinReporte: number;
   ordenesFaltaCosto: number;
@@ -273,15 +280,18 @@ export type UtilidadMes = {
 // (sin órdenes en el tramo): la empresa se ve exactamente como antes.
 export function resumirFalabellaInicio(res: ResultadoConsultaUtilidadFalabella | null): FalabellaUtilidad | null {
   if (res === null) return null;
-  const vacio = { ventasCalculadas: "0.00", ordenesCalculadas: 0, ordenesSinReporte: 0, ordenesFaltaCosto: 0, ordenesConflicto: 0, ordenesEstimadas: 0, utilidadEstimadas: "0.00", recortado: false };
+  const vacio = { utilidadConfirmada: null, ventasCalculadas: "0.00", ventasEstimadas: "0.00", ordenesCalculadas: 0, ordenesSinReporte: 0, ordenesFaltaCosto: 0, ordenesConflicto: 0, ordenesEstimadas: 0, utilidadEstimadas: "0.00", recortado: false };
   if (!res.ok) return { ...vacio, incluida: false, utilidad: null, error: res.error };
   const t = res.resultado.totales;
   if (t.ordenes === 0) return null;
-  const ventasCalculadas = res.resultado.ordenes.filter((o) => o.estado === "calculada").reduce((s, o) => s + aCentavos(o.ventas), CERO);
+  const ventasDe = (estado: string) => res.resultado.ordenes.filter((o) => o.estado === estado).reduce((s, o) => s + aCentavos(o.ventas), CERO);
+  const incluida = t.ordenesCalculadas + t.ordenesEstimadas > 0;
   return {
-    incluida: t.ordenesCalculadas > 0,
-    utilidad: t.ordenesCalculadas > 0 ? desdeCentavos(aCentavos(t.utilidadPeriodo)) : null,
-    ventasCalculadas: desdeCentavos(ventasCalculadas),
+    incluida,
+    utilidad: incluida ? desdeCentavos(aCentavos(t.utilidadPeriodoConEstimadas)) : null,
+    utilidadConfirmada: t.ordenesCalculadas > 0 ? desdeCentavos(aCentavos(t.utilidadPeriodo)) : null,
+    ventasCalculadas: desdeCentavos(ventasDe("calculada")),
+    ventasEstimadas: desdeCentavos(ventasDe("estimada")),
     ordenesCalculadas: t.ordenesCalculadas,
     ordenesSinReporte: t.ordenesSinReporte,
     ordenesFaltaCosto: t.ordenesFaltaCosto,
@@ -296,7 +306,8 @@ export function resumirFalabellaInicio(res: ResultadoConsultaUtilidadFalabella |
 // El motor y el detalle no separan por moneda: con más de una, la
 // utilidad no se suma (sería mezclar pesos con dólares). Sin costos no
 // es 0 sino "—" (#143); sin ventas sí es "0.00". Con Falabella (#809) se
-// suma su utilidadPeriodo solo si hay órdenes calculadas.
+// suma su utilidad (confirmada + estimadas) si hay órdenes calculadas o
+// estimadas.
 export function resumirUtilidadMes(total: TotalesDetalle, rechazadas: number, monedas: string[], falabella: FalabellaUtilidad | null = null): UtilidadMes {
   const ventasConCosto = total.ventas - total.ventas_sin_costo;
   const variasMonedas = new Set(monedas).size > 1;
@@ -326,20 +337,20 @@ export async function leerUtilidadMes(empresaId: string, usuarioId: string, ahor
 }
 
 // Margen = utilidad ÷ recaudo de lo que SÍ entró: ML con costo + ventas de
-// las órdenes Falabella calculadas. Sin Falabella incluida es el «% util»
+// las órdenes Falabella calculadas y estimadas. Sin Falabella incluida es el «% util»
 // de ML tal cual (porcentaje_utilidad del detalle).
 export function margenCombinado(total: TotalesDetalle, resumen: UtilidadMes): string | null {
   if (resumen.utilidad === null) return null;
   const fal = resumen.falabella;
   if (!fal?.incluida) return total.porcentaje_utilidad;
   const recaudoMl = resumen.ventas > 0 && resumen.ventasConCosto === 0 ? CERO : aCentavos(total.recaudo) - aCentavos(total.recaudo_sin_costo);
-  return porcentaje(aCentavos(resumen.utilidad), recaudoMl + aCentavos(fal.ventasCalculadas));
+  return porcentaje(aCentavos(resumen.utilidad), recaudoMl + aCentavos(fal.ventasCalculadas) + aCentavos(fal.ventasEstimadas));
 }
 
 // Inicio (13-nov): la misma lectura para cualquier tramo (hoy, el mes o
 // el rango del filtro; hasta 366 días, el tope de listarVentasUtilidad).
 // `margen` = utilidad ÷ recaudo de las ventas CON costo (ML) más las
-// órdenes calculadas de Falabella (#809).
+// órdenes calculadas y estimadas de Falabella (#809).
 export async function leerUtilidadTramo(
   empresaId: string,
   usuarioId: string,

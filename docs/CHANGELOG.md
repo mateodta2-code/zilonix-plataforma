@@ -2,6 +2,23 @@
 
 Registro de cada entrega a producción, con la versión y qué tarea del plan técnico (`zilonix-os-web/docs/plan-tecnico.md`) la generó. Nada pasa a producción sin pasar por staging primero.
 
+## v0.5.28 — 2026-12-05
+
+Release grande (Sharel, Santiago y Mateo): convenios de bodega (#855), promociones de Mercado Libre, Falabella, finanzas y el Consejo Zilonix. **Con 3 migraciones (0079, 0080, 0081) y cambios en `db/rls-setup.sql`: los aplica Mateo a mano en producción, por túnel, ANTES del deploy** — el código nuevo usa las columnas y tablas nuevas. Las tres son aditivas (no borran datos).
+
+- **Convenios · Falabella (#948, migración 0079):** las órdenes de Falabella entran al convenio de bodega. Columna `marketplace` en `despachos_convenio` y la unicidad pasa a (vendedora, marketplace, pedido).
+- **Convenios · «No puedo despachar» (#950, migración 0080):** la dueña devuelve el pedido a la tienda con motivo (sin stock, producto dañado, otro) y nota; estado nuevo `devuelto`.
+- **Convenios · SKU de otro proveedor (#951):** un pedido con SKU de otro proveedor ya no va a la bodega del convenio.
+- **Convenios · filtro de fecha (#947):** filtro de fecha en «Ventas de otros vendedores».
+- **Convenios · kits (#952):** el convenio de bodega despieza los kits con `kit_componentes` de la dueña (reserva, liberación y confirmación sobre lo realmente apartado). Un kit sin componentes o con otro kit adentro queda sin reserva y la tarjeta avisa. Cambia funciones SQL de `db/rls-setup.sql`. Punto de auditoría: **2 (RLS / aislamiento entre empresas)**.
+- **Inventario · guía de ML en el kardex (#955, Refs #954):** la trazabilidad muestra la guía de Mercado Libre.
+- **Finanzas · cargos de ML no contados (#894, Refs #422):** vista previa de solo lectura de los cargos de facturación de Mercado Libre que aún no se cuentan.
+- **Inicio · utilidad con Falabella (#904, Refs #809):** la utilidad incluye las órdenes estimadas de Falabella.
+- **Falabella · publicar (#953):** precio normal y promo a mano, colores a nivel producto, sin TaxClass/ShipmentType.
+- **Promociones (#940, #931, #910):** contadores del lote, compartidas con aporte de ML, SMART y alerta de tolerancia; aviso cuando ML vuelve a inscribir el producto solo; se manda `offer_id` al dejar «Precio inteligente».
+- **Panel · reconexión (#936):** aviso arriba cuando una cuenta de Mercado Libre pierde la conexión.
+- **Superadmin · Consejo Zilonix (#956, migración 0081):** tablas y permisos del Consejo y los agentes (7 tablas nuevas, con RLS en `db/rls-setup.sql`). Solo base de datos, sin pantallas todavía.
+
 ## v0.5.27 — 2026-12-05
 
 Release solo de guías de convenios (#880, Refs #879): la dueña imprime la guía (PDF y sticker, individual y masiva) en «Ventas de otros vendedores», también con alerta de stock o SKU. **Sin migración y sin cambio en `db/rls-setup.sql`.**

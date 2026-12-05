@@ -126,7 +126,7 @@ function Tarjetas({ ind, completo, tablero }: { ind: Indicadores; completo: bool
         valor={mostrarPorcentaje(ind.margen)}
         detalle={[
           ind.utilidad.falabella?.incluida
-            ? "Utilidad ÷ recaudo de las ventas con costo (Mercado Libre) y las órdenes calculadas (Falabella), antes de publicidad."
+            ? "Utilidad ÷ recaudo de las ventas con costo (Mercado Libre) y las órdenes calculadas y estimadas (Falabella), antes de publicidad."
             : "Utilidad ÷ recaudo de las ventas con costo (antes de publicidad).",
         ]}
       />

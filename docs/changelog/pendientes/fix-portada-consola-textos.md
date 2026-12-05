@@ -1,0 +1,1 @@
+- **2026-12-04** — Portada, consola de ejemplo: dos líneas exageraban lo que hace el panel y se cambiaron por hechos reales. «stock bajo, avisar compra» → «stock bajo en publicación» (Optimización avisa stock bajo, no hay aviso de compra) y «pregunta nueva · respondida en 2 min» → «respuesta sugerida · lista para enviar» (la IA solo sugiere; una persona envía). Sin migración.

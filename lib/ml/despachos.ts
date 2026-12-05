@@ -6,6 +6,7 @@ import { listarCuentasConectadas, obtenerAccessTokenVigente } from "@/lib/ml/cue
 import { obtenerEtiquetaPdfMl, obtenerShipmentMl, obtenerSlaEnvioMl } from "@/lib/ml/cliente";
 import { acotarPagina, limitesDiaBogota, parsearPagina, patronBusquedaLike, rangoUltimosNDiasBogota } from "@/lib/filtros-listado";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
+import { registrarAuditoria } from "@/lib/auditoria";
 
 // Tarea 2.10 — formato de petición y reglas de negocio confirmados
 // contra el código real ya en producción del Zilonix OS actual
@@ -1068,15 +1069,44 @@ export async function marcarGuiaVista(empresaId: string, despachoId: string): Pr
   );
 }
 
+// Pedido de Johnny (5-dic): cada «Marcar despachado» y cada «Deshacer»
+// queda en auditoría con la guía y el número de pedido. despachos_ml
+// guarda solo el último estado (deshacer lo limpia); la auditoría es el
+// historial que no se borra. La guía nunca se digita: es la que ML ya
+// asignó al envío.
+async function datosParaAuditoriaTx(tx: Parameters<Parameters<typeof dbComoEmpresa>[1]>[0], empresaId: string, despachoId: string) {
+  const [fila] = await tx
+    .select({
+      guiaVistaTs: despachosMl.guiaVistaTs,
+      despachadoTs: despachosMl.despachadoTs,
+      guia: despachosMl.shipmentIdExterno,
+      pedidoNumero: pedidos.pedidoIdExterno,
+    })
+    .from(despachosMl)
+    .innerJoin(pedidos, and(eq(pedidos.empresaId, despachosMl.empresaId), eq(pedidos.id, despachosMl.pedidoId)))
+    .where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.id, despachoId)));
+  return fila;
+}
+
 export async function marcarDespachado(empresaId: string, despachoId: string, usuarioId: string): Promise<void> {
   await dbComoEmpresa(empresaId, async (tx) => {
-    const [fila] = await tx.select({ guiaVistaTs: despachosMl.guiaVistaTs }).from(despachosMl).where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.id, despachoId)));
+    const fila = await datosParaAuditoriaTx(tx, empresaId, despachoId);
     if (!fila) throw new DespachoNoEncontradoError();
     if (!puedeMarcarDespachado(fila.guiaVistaTs)) throw new GuiaNoVistaError();
     await tx
       .update(despachosMl)
       .set({ despachadoTs: new Date(), despachadoPor: usuarioId })
       .where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.id, despachoId)));
+    await registrarAuditoria(tx, {
+      empresaId,
+      usuarioId,
+      actorTipo: "persona",
+      accion: "despacho_ml.despachar",
+      entidad: "despacho_ml",
+      entidadId: despachoId,
+      valorNuevo: fila.guia,
+      detalle: `Pedido ${fila.pedidoNumero} despachado con la guía ${fila.guia}.`,
+    });
   });
 }
 
@@ -1089,9 +1119,9 @@ export class VentanaDeshacerVencidaError extends Error {
   }
 }
 
-export async function deshacerDespachado(empresaId: string, despachoId: string): Promise<void> {
+export async function deshacerDespachado(empresaId: string, despachoId: string, usuarioId: string): Promise<void> {
   await dbComoEmpresa(empresaId, async (tx) => {
-    const [fila] = await tx.select({ despachadoTs: despachosMl.despachadoTs }).from(despachosMl).where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.id, despachoId)));
+    const fila = await datosParaAuditoriaTx(tx, empresaId, despachoId);
     if (!fila) throw new DespachoNoEncontradoError();
     if (!fila.despachadoTs) return; // ya no estaba marcado — no-op, nunca un error
     if (Date.now() - fila.despachadoTs.getTime() > VENTANA_DESHACER_MS) throw new VentanaDeshacerVencidaError();
@@ -1099,6 +1129,16 @@ export async function deshacerDespachado(empresaId: string, despachoId: string):
       .update(despachosMl)
       .set({ despachadoTs: null, despachadoPor: null })
       .where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.id, despachoId)));
+    await registrarAuditoria(tx, {
+      empresaId,
+      usuarioId,
+      actorTipo: "persona",
+      accion: "despacho_ml.deshacer",
+      entidad: "despacho_ml",
+      entidadId: despachoId,
+      valorAnterior: fila.guia,
+      detalle: `Se deshizo el despacho del pedido ${fila.pedidoNumero} (guía ${fila.guia}).`,
+    });
   });
 }
 

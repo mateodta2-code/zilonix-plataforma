@@ -119,3 +119,12 @@ export function planAplicarPromociones<T extends PromocionMarcable>(promociones:
     .filter((p) => marcadas.has(claveMarcaPromocion(p)) && motivoNoMarcable(p) == null && motivoSinPrecioParaParticipar(p) == null)
     .map((promocion) => ({ promocion, accion: accionDePromocion(promocion) }));
 }
+
+// Resultado de «Aplicar regla»: se cuentan PROMOCIONES, no publicaciones
+// (4-dic-2026, caso SOZSTORE: «Revisadas: 4» con una sola publicación
+// confundía). Cada promoción revisada cae en participaron, fallaron u omitidas.
+export function textoResumenAplicarRegla(r: { revisadas: number; participadas: number; fallidas: number; omitidas: number; publicaciones?: number }): string {
+  const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+  const deCuantas = r.publicaciones != null ? ` de ${plural(r.publicaciones, "publicación", "publicaciones")}` : "";
+  return `${plural(r.revisadas, "promoción revisada", "promociones revisadas")}${deCuantas} · Participaron: ${r.participadas} · Fallaron: ${r.fallidas} · Omitidas: ${r.omitidas}`;
+}

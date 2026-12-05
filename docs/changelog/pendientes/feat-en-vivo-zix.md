@@ -1,0 +1,4 @@
+- **feat-en-vivo-zix** — **ZIX, la mascota de Zilonix, en el centro de la Constelación** (Inicio «En vivo»).
+  - **Imagen:** busto de ZIX en un círculo, en el lugar del núcleo «Zilonix», con aro azul. Es `public/marca/zix-busto.webp`, 320×320, ~24 KB, recortado de la lámina de la mascota que trajo el usuario.
+  - **Movimiento:** flota sin parar (sube y baja con un leve giro). Cuando salen partículas, da dos saltos y el aro se pone verde. Solo usa `transform`, así que no pesa en un TV, y queda quieto con «reducir movimiento».
+  - Debajo sigue el total de movimientos de hoy. Guía de Inicio actualizada. Sin migración.

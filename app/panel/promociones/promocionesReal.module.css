@@ -462,3 +462,54 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+/* Estado de las reglas adicionales guardadas (activa / guardada sin activar). */
+.estadoReglas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.estadoReglas ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.estadoReglasActiva {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--kpi-exito-texto);
+  border: 1px solid currentColor;
+}
+
+.estadoReglasNoActiva {
+  font-size: 12.5px;
+  color: var(--kpi-advertencia-texto);
+}
+
+/* Aviso «Mercado Libre volvió a inscribir el producto» (4-dic). */
+.avisoReinscrita {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: var(--radio-boton);
+  border: 1px solid var(--kpi-advertencia-texto);
+  background: var(--kpi-advertencia-suave);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--texto);
+}
+.avisoReinscrita p {
+  margin: 0 0 6px;
+}
+.avisoReinscrita ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.avisoReinscritaTitulo {
+  font-weight: 700;
+  color: var(--kpi-advertencia-texto);
+}

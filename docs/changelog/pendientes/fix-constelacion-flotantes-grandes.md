@@ -1,0 +1,1 @@
+- **fix-constelacion-flotantes-grandes** — **Constelación: tiendas flotantes un poco más grandes que las burbujas de estado.** Radio 22 (antes 15; las burbujas son 17), iniciales en 12 px y borde de 2 px. La rejilla de huecos pasa de 38 a 52 px para que no se monten; siguen cabiendo 30 tiendas.

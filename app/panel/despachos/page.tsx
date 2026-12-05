@@ -44,7 +44,11 @@ import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
-import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
+import { listarOrdenesFalabellaParaConvenio } from "@/lib/convenios/auto-despacho-falabella";
+import { ConvenioFalabellaVendedora, type OrdenFalabellaConvenioVista } from "./ConvenioFalabellaVendedora";
+import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos, listarDevueltosComoVendedora } from "@/lib/convenios/despachos";
+import { ETIQUETA_MOTIVO_DEVOLUCION, type MotivoDevolucionConvenio } from "@/lib/convenios/reglas";
+import { DevueltosConvenio } from "./DevueltosConvenio";
 import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestraPorDespacho } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
@@ -199,6 +203,36 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
       : new Map<string, string>();
   const convenioNombrePorId = new Map(convenios.comoVendedora.map((c) => [c.id, c.bodegaNombre]));
+  const duenaPorConvenio = new Map(convenios.comoVendedora.map((c) => [c.id, c.duenaNombre]));
+  // «<Dueña> no pudo despachar» (Refs #855): como vendedora, los despachos que
+  // la bodega devolvió; van arriba de todo en todas las pestañas propias.
+  const devueltos = convenios.comoVendedora.length > 0 && pestañaFiltro !== "convenios" ? await listarDevueltosComoVendedora(empresa.id) : [];
+  // Refs #855: las órdenes de Falabella de esta vendedora en el convenio de bodega.
+  const ordenesFalabella: OrdenFalabellaConvenioVista[] = [];
+  if (pestañaFiltro === "pendientes" && convenios.comoVendedora.length > 0) {
+    const ordenes = await listarOrdenesFalabellaParaConvenio(empresa.id, ahora);
+    const despachosFalabella = await listarDespachosConvenioDePedidos(empresa.id, ordenes.map((o) => o.numero), "falabella");
+    const [alertas, sinMaestra] = await Promise.all([
+      alertasStockConvenioComoVendedora(empresa.id, [...despachosFalabella.values()]),
+      skusSinMaestraPorDespacho(empresa.id, [...despachosFalabella.values()]),
+    ]);
+    for (const o of ordenes) {
+      const d = despachosFalabella.get(o.numero);
+      ordenesFalabella.push({
+        ...o,
+        convenio: d
+          ? {
+              estado: d.estado,
+              bodega: convenioNombrePorId.get(d.convenioId) ?? "convenio",
+              guia: d.guia,
+              alertaStock: alertas.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertas.get(d.id)!] : null,
+              skusSinMaestra: sinMaestra.get(d.id) ?? [],
+            }
+          : null,
+        motivoSinDespacho: d ? null : o.motivoSinDespacho,
+      });
+    }
+  }
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
   const filtrosBase = { cuenta: cuentaFiltro, tipo: tipoFiltro };
@@ -237,12 +271,29 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
         ]}
       />
 
+      <DevueltosConvenio
+        puedeModificar={puedeModificar}
+        devueltos={devueltos.map(({ despacho: d, slaExpectedDate }) => ({
+          id: d.id,
+          duena: duenaPorConvenio.get(d.convenioId) ?? "La bodega",
+          numeroPedido: d.numeroPedido,
+          motivo: d.motivoDevolucion,
+          nota: d.notaDevolucion,
+          chipPlazo: formatoPlazoChip(slaExpectedDate) ?? (d.marketplace === "falabella" ? "Sin plazo" : null),
+          estadoPlazo: estadoPlazo(slaExpectedDate, ahora),
+          lineas: d.lineas.map((l) => ({ sku: l.sku, cantidad: l.cantidad, titulo: l.titulo })),
+        }))}
+      />
+
       {pestañaFiltro === "convenios" ? (
         despachosConvenioDuena.length === 0 && tiendasConvenio.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
         ) : (
           <FiltrosVentasOtrosVendedores
             tiendas={tiendasConvenio}
+            // Rango de fechas en la URL para que sobreviva a una recarga (el cliente lo valida).
+            desdeInicial={normalizarParametro(searchParams.desde)}
+            hastaInicial={normalizarParametro(searchParams.hasta)}
             items={despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
               // Logística: la del envío vivo de la vendedora; si no hay, la
               // que se copió al enviar el pedido (despachos_convenio.tipo_envio).
@@ -253,16 +304,19 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                   // La guía NO depende del stock ni del SKU (la alerta se conserva en la
                   // tarjeta, #928/#943) y Flex (self_service) tampoco se excluye: igual
                   // que en Pendientes; si ML rechaza una guía, el error sale en la tarjeta.
-                  puedeImprimirGuia={c?.status === "ready_to_ship" && logistica !== "fulfillment"}
+                  puedeImprimirGuia={d.marketplace === "ml" && c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
                     id: d.id,
                     vendedora: d.vendedoraNombre,
                     automatico: d.automatico,
+                    marketplace: d.marketplace,
                     cuentaNickname: c?.cuentaNickname ?? null,
                     numeroPedido: d.numeroPedido,
                     comprador: null,
                     fecha: c?.fechaPedido ?? d.creadoTs,
-                    estado: d.estado === "despachado" ? "despachado" : c?.status === "ready_to_ship" ? "listo" : "pendiente",
+                    estado: d.estado === "pendiente" ? (c?.status === "ready_to_ship" ? "listo" : "pendiente") : d.estado,
+                    motivoDevolucion: d.motivoDevolucion,
+                    notaDevolucion: d.notaDevolucion,
                     etiquetaTipo: logistica ? (ETIQUETA_TIPO_TARJETA[logistica] ?? ETIQUETA_TIPO_TARJETA.otro) : null,
                     esFlex: esFlex(logistica),
                     chipPlazo: formatoPlazoChip(c?.slaExpectedDate ?? null),
@@ -277,18 +331,21 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                       skuCodigo: l.sku,
                       imagenUrl: c?.items.get(l.sku)?.imagenUrl ?? null,
                       precioUnitario: l.precioUnitario,
+                      piezas: l.piezas,
                     })),
                   }}
                 />
               );
               // Texto de búsqueda sin datos del comprador (la dueña nunca los ve).
-              const textoBusqueda = [d.numeroPedido, d.guia, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
+              const textoBusqueda = [d.numeroPedido, d.guia, d.marketplace === "falabella" ? "falabella" : null, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
                 .filter(Boolean)
                 .join(" ")
                 .normalize("NFD")
                 .replace(/[\u0300-\u036f]/g, "")
                 .toLowerCase();
-              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, textoBusqueda, nodo };
+              // Misma fecha que muestra la fila (pedido, o creación del despacho).
+              const fecha = new Date(c?.fechaPedido ?? d.creadoTs).toISOString();
+              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, fecha, textoBusqueda, nodo };
             })}
           />
         )
@@ -411,6 +468,10 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                   ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id)!]
                                   : null,
                                 skusSinMaestra: skusSinMaestraVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id) ?? [],
+                                motivoDevolucion: convenioPorPedido.get(d.pedidoIdExterno)!.motivoDevolucion
+                                  ? ETIQUETA_MOTIVO_DEVOLUCION[convenioPorPedido.get(d.pedidoIdExterno)!.motivoDevolucion as MotivoDevolucionConvenio]
+                                  : null,
+                                duena: duenaPorConvenio.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId),
                               }
                             : null
                         }
@@ -431,6 +492,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               </section>
             ))
           )}
+          <ConvenioFalabellaVendedora ordenes={ordenesFalabella} />
         </>
       )}
 

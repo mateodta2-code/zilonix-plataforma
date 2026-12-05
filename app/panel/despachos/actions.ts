@@ -8,7 +8,7 @@ import { requierePermiso, SinPermisoError } from "@/lib/permisos";
 import { textoResultadoCuenta, traerVentasDelMes } from "@/lib/finanzas/traer-ventas-mes";
 import { DespachoBodegaError, enviarPedidoABodega } from "@/lib/bodega/despachos";
 import { ConvenioError } from "@/lib/convenios/bodegas";
-import { enviarPedidoAConvenio, marcarDespachadoConvenio } from "@/lib/convenios/despachos";
+import { devolverDespachoConvenio, enviarPedidoAConvenio, marcarDespachadoConvenio, resolverDevolucionConvenio } from "@/lib/convenios/despachos";
 import { StockInsuficienteError } from "@/lib/inventario/calculos";
 import { asignarEntrega, EntregaInvalidaError, quitarEntrega } from "@/lib/entregas/entregas";
 import { DatosEntregaInvalidosError } from "@/lib/entregas/datos";
@@ -52,7 +52,7 @@ export async function deshacerDespachadoAction(despachoId: string): Promise<Resu
   if (!sesion) return { ok: false, error: "Sin sesión." };
   try {
     await requierePermiso(sesion.usuarioId, sesion.empresaId, "ventas", "modificar");
-    await deshacerDespachado(sesion.empresaId, despachoId);
+    await deshacerDespachado(sesion.empresaId, despachoId, sesion.usuarioId);
   } catch (error) {
     if (error instanceof VentanaDeshacerVencidaError) return { ok: false, error: error.message };
     if (error instanceof DespachoNoEncontradoError) return { ok: false, error: error.message };
@@ -182,6 +182,42 @@ export async function marcarDespachadoConvenioAction(despachoId: string, guia: s
   } catch (error) {
     if (error instanceof ConvenioError) return { ok: false, error: error.message };
     if (error instanceof StockInsuficienteError) return { ok: false, error: "No alcanza el stock de la bodega para despachar este pedido." };
+    if (error instanceof SinPermisoError) return { ok: false, error: "No tienes permiso para despachar." };
+    throw error;
+  }
+  revalidatePath("/panel/despachos");
+  return { ok: true };
+}
+
+// Convenios — «No puedo despachar» (Refs #855): la dueña devuelve el pedido
+// a la tienda. Mismo permiso que marcar despachado; la empresa sale de la
+// sesión (solo la dueña de ESE despacho pasa el filtro y la función de base).
+export async function devolverDespachoConvenioAction(despachoId: string, motivo: string, nota: string): Promise<ResultadoAccion> {
+  const sesion = await usuarioYEmpresaActiva();
+  if (!sesion) return { ok: false, error: "Sin sesión." };
+  try {
+    await requierePermiso(sesion.usuarioId, sesion.empresaId, "ventas", "modificar");
+    await devolverDespachoConvenio(sesion.empresaId, sesion.usuarioId, despachoId, motivo, nota);
+  } catch (error) {
+    if (error instanceof ConvenioError) return { ok: false, error: error.message };
+    if (error instanceof SinPermisoError) return { ok: false, error: "No tienes permiso para despachar." };
+    throw error;
+  }
+  revalidatePath("/panel/despachos");
+  return { ok: true };
+}
+
+// Convenios — la tienda decide qué hacer con un pedido que la bodega no pudo
+// despachar (Refs #855): volver a enviarlo o despacharlo ella misma.
+export async function resolverDevolucionConvenioAction(despachoId: string, decision: "reenviar" | "despachar_yo"): Promise<ResultadoAccion> {
+  if (decision !== "reenviar" && decision !== "despachar_yo") return { ok: false, error: "Acción no válida." };
+  const sesion = await usuarioYEmpresaActiva();
+  if (!sesion) return { ok: false, error: "Sin sesión." };
+  try {
+    await requierePermiso(sesion.usuarioId, sesion.empresaId, "ventas", "modificar");
+    await resolverDevolucionConvenio(sesion.empresaId, sesion.usuarioId, despachoId, decision);
+  } catch (error) {
+    if (error instanceof ConvenioError) return { ok: false, error: error.message };
     if (error instanceof SinPermisoError) return { ok: false, error: "No tienes permiso para despachar." };
     throw error;
   }
