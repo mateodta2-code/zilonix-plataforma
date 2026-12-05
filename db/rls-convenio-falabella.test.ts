@@ -8,14 +8,14 @@ import { crearBodega } from "../lib/inventario/bodegas";
 import { aplicarMovimientos } from "../lib/inventario/movimientos";
 import { cambiarVisibilidadBodega, decidirConvenio, listarConvenios, solicitarConvenio } from "../lib/convenios/bodegas";
 import { despacharAutomaticoAConvenioFalabella, listarOrdenesFalabellaParaConvenio, procesarConvenioFalabella } from "../lib/convenios/auto-despacho-falabella";
-import { listarDespachosConvenioComoDuenaConContexto, marcarDespachadoConvenio } from "../lib/convenios/despachos";
+import { devolverDespachoConvenio, listarDespachosConvenioComoDuenaConContexto, listarDevueltosComoVendedora, marcarDespachadoConvenio, resolverDevolucionConvenio } from "../lib/convenios/despachos";
 
 // Convenio de bodega con órdenes de Falabella (Refs #855) contra Postgres real.
 // A = dueña (infinity), B = vendedora con convenio y cuenta de Falabella,
 // C = otra empresa sin convenio. Nada llama a Falabella: las órdenes se
 // escriben directo en pedidos_falabella, como las dejaría importarPedidos.
 describe("convenio de bodega con Falabella", () => {
-  let A: string, B: string, C: string, usuarioA: string, bodegaA: string, cuentaB: string;
+  let A: string, B: string, C: string, usuarioA: string, usuarioB: string, bodegaA: string, cuentaB: string;
   const sufijo = Math.random().toString(36).slice(2, 8);
 
   async function ordenDeB(opciones: { skus?: string[]; estado?: string; fecha?: Date; envio?: string } = {}) {
@@ -43,6 +43,7 @@ describe("convenio de bodega con Falabella", () => {
     B = uno.empresaBId;
     C = dos.empresaAId;
     usuarioA = uno.usuarioAId;
+    usuarioB = uno.usuarioBId;
     // listarDespachosConvenioComoDuenaConContexto exige ventas.consultar: A entra como Dueño de su empresa.
     const rolId = randomUUID();
     await dbComoEmpresa(A, async (tx) => {
@@ -102,6 +103,26 @@ describe("convenio de bodega con Falabella", () => {
     const [d] = (await despachosDeB()).filter((x) => x.pedidoId === o.id);
     expect(d).toMatchObject({ estado: "cancelado", stockReserva: "liberado" });
     expect(await stockA()).toEqual({ d: -2, r: 5 });
+  });
+
+  // Refs #855: «No puedo despachar» + la orden se cancela después.
+  it("devuelta por la dueña y luego cancelada en Falabella: se cierra y la tienda ya no puede «Volver a enviar»", async () => {
+    const antes = await stockA();
+    const o = await ordenDeB();
+    await procesarConvenioFalabella(B, [o]);
+    const [d] = (await despachosDeB()).filter((x) => x.pedidoId === o.id);
+    expect(await stockA()).toEqual({ d: antes.d - 1, r: antes.r + 1 });
+    await devolverDespachoConvenio(A, usuarioA, d.id, "sin_stock", null);
+    expect(await stockA()).toEqual(antes);
+    // Sin PromisedShippingTime: el bloque rojo de la tienda la muestra sin plazo.
+    expect((await listarDevueltosComoVendedora(B)).find((x) => x.despacho.id === d.id)?.slaExpectedDate).toBeNull();
+    await dbComoEmpresa(B, (tx) => tx.update(pedidosFalabella).set({ estado: "canceled" }).where(eq(pedidosFalabella.id, o.id)));
+    expect(await procesarConvenioFalabella(B, [{ ...o, estado: "canceled" }])).toMatchObject({ liberados: 1 });
+    const [final] = (await despachosDeB()).filter((x) => x.pedidoId === o.id);
+    expect(final).toMatchObject({ estado: "cancelado", stockReserva: "liberado" });
+    expect(await stockA()).toEqual(antes);
+    await expect(resolverDevolucionConvenio(B, usuarioB, d.id, "reenviar")).rejects.toThrow("Ese despacho no está devuelto.");
+    expect(await stockA()).toEqual(antes);
   });
 
   it("ya enviada (shipped) o vieja: no entra, y la vendedora ve el motivo", async () => {

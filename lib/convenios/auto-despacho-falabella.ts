@@ -94,7 +94,9 @@ export async function liberarConvenioDePedidoFalabellaCancelado(empresaId: strin
       .select({ id: despachosConvenio.id, estado: despachosConvenio.estado })
       .from(despachosConvenio)
       .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.marketplace, "falabella"), eq(despachosConvenio.pedidoId, pedidoFalabellaId)));
-    if (!despacho || despacho.estado !== "pendiente") return { liberado: false };
+    // Devuelto por la dueña (Refs #855): ya no tiene reserva, pero se cierra
+    // igual, así la tienda ya no puede «Volver a enviar» una orden cancelada.
+    if (!despacho || (despacho.estado !== "pendiente" && despacho.estado !== "devuelto")) return { liberado: false };
     const [{ liberar }] = (await tx.execute(sql`select liberar_stock_convenio(${despacho.id}::uuid) as liberar`)) as unknown as { liberar: string }[];
     return { liberado: liberar === "cancelado" };
   });
@@ -128,7 +130,8 @@ export async function procesarConvenioFalabella(empresaId: string, ordenes: { id
         .where(and(eq(despachosConvenio.empresaVendedoraId, empresaId), eq(despachosConvenio.marketplace, "falabella"), inArray(despachosConvenio.pedidoId, ids.slice(i, i + TROZO))));
       for (const f of filas) {
         existentes.add(f.pedidoId);
-        if (f.estado === "pendiente") pendientes.add(f.pedidoId);
+        // Devuelto por la dueña (Refs #855) también se cierra si la orden se cancela.
+        if (f.estado === "pendiente" || f.estado === "devuelto") pendientes.add(f.pedidoId);
       }
     }
     return { hayConvenio: !!convenio, existentes, pendientes };

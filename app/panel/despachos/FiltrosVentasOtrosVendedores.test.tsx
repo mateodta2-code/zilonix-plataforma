@@ -70,6 +70,16 @@ describe("FiltrosVentasOtrosVendedores", () => {
     expect(screen.getByText("orden-3")).toBeTruthy();
   });
 
+  it("Devueltas (Refs #855): no salen en «No despachados» ni suman a sus contadores", () => {
+    const conDevuelta = [...ITEMS, item("6", "a", "Alfa", "devuelto", "2006 sku-fff")];
+    render(<FiltrosVentasOtrosVendedores items={conDevuelta} />);
+    expect(screen.getAllByText(/^orden-/)).toHaveLength(3);
+    expect(chipsTienda()).toEqual(["Todas las tiendas (3)", "Alfa (2)", "Beta (1)"]);
+    fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "devuelto" } });
+    expect(screen.getAllByText(/^orden-/).map((n) => n.textContent)).toEqual(["orden-6"]);
+    expect(chipsTienda()).toEqual(["Todas las tiendas (1)", "Alfa (1)", "Beta (0)"]);
+  });
+
   it("una tienda con convenio y sin ventas sale como «Nombre (0)»", () => {
     render(<FiltrosVentasOtrosVendedores items={ITEMS} tiendas={[{ id: "c", nombre: "Gamma" }]} />);
     expect(chipsTienda()).toEqual(["Todas las tiendas (3)", "Alfa (2)", "Beta (1)", "Gamma (0)"]);

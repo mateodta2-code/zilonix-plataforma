@@ -20,7 +20,17 @@ export function EnviarAConvenio({
   puedeModificar: boolean;
   convenios: { id: string; etiqueta: string }[];
   // alertaStock: «Sin stock, escalar a la tienda» / «SKU no existe en la bodega» (se calcula al mostrar).
-  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean; alertaStock?: string | null; skusSinMaestra?: string[] } | null;
+  // devuelto / motivoDevolucion / duena (Refs #855): la bodega no pudo despacharlo.
+  estado: {
+    estado: "pendiente" | "despachado" | "cancelado" | "devuelto";
+    bodega: string;
+    guia: string | null;
+    automatico: boolean;
+    alertaStock?: string | null;
+    skusSinMaestra?: string[];
+    motivoDevolucion?: string | null;
+    duena?: string;
+  } | null;
   // Por qué no se despachó solo (se calcula al mostrar); null si no aplica.
   motivoNoAutomatico?: string | null;
 }) {
@@ -42,7 +52,17 @@ export function EnviarAConvenio({
   return (
     <Tarjeta>
       <div className={styles.accionesFiltro}>
-        {estado ? (
+        {estado && estado.motivoDevolucion ? (
+          // Devuelto por la bodega, o cancelado por la tienda con «Lo despacho yo».
+          <>
+            <p className={styles.alertaStockConvenio} role="alert">
+              {estado.duena ?? "La bodega"} no pudo despachar: {estado.motivoDevolucion}
+            </p>
+            <p className={styles.notaDespachado}>
+              {estado.estado === "devuelto" ? "Decide arriba, en el bloque rojo, si lo vuelves a enviar o lo despachas tú." : "Lo despachas tú: este pedido ya no va al convenio."}
+            </p>
+          </>
+        ) : estado ? (
           <>
           {estado.alertaStock && (
             <p className={styles.alertaStockConvenio} role="alert">
