@@ -25,4 +25,8 @@ describe("promocionesBitacora (Promo-E)", () => {
     expect(d.maximoPct).toBe(10);
     expect(JSON.stringify(d)).not.toContain("SECRETO");
   });
+  it("resumirResultadoMl expone la alerta de tolerancia y descarta valores desconocidos", () => {
+    expect(resumirResultadoMl(resultadoMlOmitida("tabla-maestra", "lote", "No cumple", { alerta: "tolerancia" })).alerta).toBe("tolerancia");
+    expect(resumirResultadoMl({ alerta: "otra" }).alerta).toBeNull();
+  });
 });

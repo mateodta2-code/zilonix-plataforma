@@ -4,7 +4,7 @@ import { promocionesReglas } from "@/db/schema";
 import { leerNombrePromocionMl, type PromocionCrudaMl } from "@/lib/ml/cliente";
 import type { CandidatoCalculado } from "@/lib/ml/promociones";
 import { evaluarReglasAdicionales, type EvaluacionReglasAdicionales } from "@/lib/ml/promocionesReglasAplicar";
-import { validarReglasAdicionales, type ReglasAdicionales } from "@/lib/ml/promocionesReglasTexto";
+import { describirReglas, tieneReglasAplicables, validarReglasAdicionales, type ReglasAdicionales } from "@/lib/ml/promocionesReglasTexto";
 
 // PR 2 de Promociones — la parte con base de datos / Mercado Libre de las
 // «Reglas adicionales». La lógica de decisión vive en funciones puras
@@ -24,6 +24,36 @@ export async function leerReglasAdicionalesCuentas(empresaId: string, cuentaIds:
     if (v.ok) mapa.set(fila.cuentaMlId, v.reglas);
   }
   return mapa;
+}
+
+// Para el lote de «Aplicar regla»: las reglas que se aplican (solo si
+// validan) y, si hay texto guardado que NO quedó activo, el motivo — para
+// avisarlo en el resultado en vez de ignorarlo en silencio.
+export async function leerReglasAdicionalesConEstado(empresaId: string, cuentaMlId: string): Promise<{ reglas: ReglasAdicionales | null; motivoNoActiva: string | null }> {
+  const filas = await dbComoEmpresa(empresaId, (tx) => tx.select().from(promocionesReglas).where(inArray(promocionesReglas.cuentaMlId, [cuentaMlId])));
+  const fila = filas[0];
+  if (!fila) return { reglas: null, motivoNoActiva: null };
+  const estado = estadoReglasAdicionalesGuardadas(fila.reglasAdicionalesTexto, fila.reglasAdicionalesJson);
+  const v = fila.reglasAdicionalesJson != null ? validarReglasAdicionales(fila.reglasAdicionalesJson) : null;
+  return { reglas: v?.ok ? v.reglas : null, motivoNoActiva: estado?.estado === "no_activa" ? estado.motivo : null };
+}
+
+// Estado visible de las reglas guardadas de una cuenta (4-dic-2026, caso
+// SOZSTORE: la pantalla mostraba el texto guardado pero nunca si el JSON
+// que de verdad se aplica existía y validaba). Misma validación que
+// leerReglasAdicionalesCuentas: lo que sale «activa» es exactamente lo que
+// se aplica; «no_activa» trae el motivo y NUNCA se aplica.
+export type EstadoReglasAdicionales = { estado: "activa"; lineas: string[] } | { estado: "no_activa"; motivo: string };
+
+export const MOTIVO_REGLAS_SIN_INTERPRETAR = "Guardada pero NO activa — pulsa Interpretar y confirma.";
+
+export function estadoReglasAdicionalesGuardadas(texto: string | null, json: unknown, siteId?: string): EstadoReglasAdicionales | null {
+  const hayTexto = typeof texto === "string" && texto.trim() !== "";
+  if (json == null) return hayTexto ? { estado: "no_activa", motivo: MOTIVO_REGLAS_SIN_INTERPRETAR } : null;
+  const v = validarReglasAdicionales(json);
+  if (!v.ok) return { estado: "no_activa", motivo: `${MOTIVO_REGLAS_SIN_INTERPRETAR} (${v.error})` };
+  if (!tieneReglasAplicables(v.reglas)) return hayTexto ? { estado: "no_activa", motivo: MOTIVO_REGLAS_SIN_INTERPRETAR } : null;
+  return { estado: "activa", lineas: describirReglas(v.reglas, siteId) };
 }
 
 // Monto de la tolerancia en promociones compartidas guardada para la cuenta
@@ -80,6 +110,7 @@ export async function evaluarCandidatoConReglas(
     precioSugerido: c.precioSugerido,
     precioMinimo: c.precioMinimo,
     maxDiscountedPrice: c.maxDiscountedPrice,
+    aporteMeli: c.aporteMeli,
     siteId,
   });
 }

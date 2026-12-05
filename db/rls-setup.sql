@@ -2734,3 +2734,51 @@ BEGIN
     PERFORM _reservar_stock_convenio(x.id);
   END LOOP;
 END $$;
+
+-- ---------------------------------------------------------------------
+-- Consejo Zilonix, Agentes y Oficina (5-dic, migración 0081).
+-- Tablas de la plataforma (sin empresa_id), SOLO del superadmin:
+-- · app_user NO recibe ningún permiso — ningún módulo de clientes las ve.
+-- · superadmin_user: nunca DELETE. Un agente se apaga (activo = false);
+--   el historial de prompts, el log de herramientas, los mensajes y la
+--   memoria son solo de agregar (sin UPDATE).
+-- La política es FOR ALL con USING (true): lo que limita cada comando es
+-- el GRANT de abajo, no la política.
+-- ---------------------------------------------------------------------
+ALTER TABLE agentes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agentes FORCE ROW LEVEL SECURITY;
+ALTER TABLE agentes_prompt_historial ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agentes_prompt_historial FORCE ROW LEVEL SECURITY;
+ALTER TABLE consejo_sesiones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE consejo_sesiones FORCE ROW LEVEL SECURITY;
+ALTER TABLE consejo_mensajes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE consejo_mensajes FORCE ROW LEVEL SECURITY;
+ALTER TABLE agentes_ejecuciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agentes_ejecuciones FORCE ROW LEVEL SECURITY;
+ALTER TABLE agentes_herramientas_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agentes_herramientas_log FORCE ROW LEVEL SECURITY;
+ALTER TABLE agentes_memoria ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agentes_memoria FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON agentes, agentes_prompt_historial, consejo_sesiones, consejo_mensajes,
+  agentes_ejecuciones, agentes_herramientas_log, agentes_memoria FROM PUBLIC;
+REVOKE ALL ON agentes, agentes_prompt_historial, consejo_sesiones, consejo_mensajes,
+  agentes_ejecuciones, agentes_herramientas_log, agentes_memoria FROM app_user;
+
+GRANT SELECT, INSERT, UPDATE ON agentes, consejo_sesiones, agentes_ejecuciones TO superadmin_user;
+GRANT SELECT, INSERT ON agentes_prompt_historial, consejo_mensajes, agentes_herramientas_log, agentes_memoria TO superadmin_user;
+
+DROP POLICY IF EXISTS agentes_superadmin ON agentes;
+CREATE POLICY agentes_superadmin ON agentes FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS agentes_prompt_historial_superadmin ON agentes_prompt_historial;
+CREATE POLICY agentes_prompt_historial_superadmin ON agentes_prompt_historial FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS consejo_sesiones_superadmin ON consejo_sesiones;
+CREATE POLICY consejo_sesiones_superadmin ON consejo_sesiones FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS consejo_mensajes_superadmin ON consejo_mensajes;
+CREATE POLICY consejo_mensajes_superadmin ON consejo_mensajes FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS agentes_ejecuciones_superadmin ON agentes_ejecuciones;
+CREATE POLICY agentes_ejecuciones_superadmin ON agentes_ejecuciones FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS agentes_herramientas_log_superadmin ON agentes_herramientas_log;
+CREATE POLICY agentes_herramientas_log_superadmin ON agentes_herramientas_log FOR ALL TO superadmin_user USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS agentes_memoria_superadmin ON agentes_memoria;
+CREATE POLICY agentes_memoria_superadmin ON agentes_memoria FOR ALL TO superadmin_user USING (true) WITH CHECK (true);

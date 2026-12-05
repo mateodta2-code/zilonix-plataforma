@@ -171,8 +171,8 @@ async function publicarEnMercadoLibre(
 
 }
 
-// Datos generales (precio = el de Asana = precio de oferta, stock, SKU, fotos)
-// vienen del formulario; lo propio de Falabella (título ≤ 60, descripción,
+// Datos generales (stock, SKU, fotos) vienen del formulario; el precio normal y
+// la promo (oferta + fechas) los escribe la persona en la tarjeta de Falabella; lo propio de Falabella (título ≤ 60, descripción,
 // marca real en Modelo, categoría, medidas reales opcionales) de sus campos;
 // título, descripción y portada son por cuenta, igual que en Mercado Libre.
 async function guardarBorradoresFalabella(formData: FormData, empresaId: string, usuarioId: string, cuentaIds: string[]): Promise<void> {
@@ -202,6 +202,13 @@ async function guardarBorradoresFalabella(formData: FormData, empresaId: string,
   } catch {
     atributosSistema = [];
   }
+  let atributosForzados: string[] = [];
+  try {
+    const crudo = JSON.parse(String(formData.get("falabella_forzados") ?? "[]"));
+    if (Array.isArray(crudo)) atributosForzados = crudo.filter((n): n is string => typeof n === "string");
+  } catch {
+    atributosForzados = [];
+  }
   const { Modelo: modelo = "", ...otrosAtributos } = atributos;
   const galeria = String(formData.get("imagenes") ?? "").split("\n");
   // Un borrador por cuenta: cada una tiene su título, descripción y portada
@@ -213,13 +220,17 @@ async function guardarBorradoresFalabella(formData: FormData, empresaId: string,
       titulo: String(formData.get(`titulo_${cuentaFalabellaId}`) ?? ""),
       descripcion: String(formData.get(`descripcion_${cuentaFalabellaId}`) ?? ""),
       modelo,
-      precioOferta: Number(formData.get("precio") ?? 0),
+      precioNormal: Number(formData.get("falabella_precio_normal") ?? 0),
+      precioOferta: Number(formData.get("falabella_precio_oferta") ?? 0) || undefined,
+      ofertaDesde: String(formData.get("falabella_oferta_desde") ?? ""),
+      ofertaHasta: String(formData.get("falabella_oferta_hasta") ?? ""),
       stock: Number(formData.get("stock") ?? 1),
       categoriaId: Number(formData.get("falabella_categoria") ?? 0),
       imagenes: portada ? [portada, ...galeria] : galeria,
       medidas,
       atributos: otrosAtributos,
       atributosSistema,
+      atributosForzados,
     });
     await guardarBorradorFalabella(empresaId, { cuentaFalabellaId, borrador, usuarioId });
   }

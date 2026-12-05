@@ -135,6 +135,7 @@ export type AccionHistorialCliente = {
     sku: string | null;
     nombrePromocion: string | null;
     motivo: string | null;
+    alerta?: "tolerancia" | null;
   };
   error: string | null;
   creadoTs: string;
@@ -154,6 +155,8 @@ export type TandaBitacoraCliente = {
   noApi: number;
   bajoPiso?: number;
   pendientes?: number;
+  // Compartidas que no cumplieron la regla de tolerancia de la tienda.
+  tolerancia?: number;
   simulada: boolean;
   regla: string | null;
   usuarioNombre: string | null;

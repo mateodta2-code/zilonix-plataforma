@@ -128,7 +128,7 @@ describe("evaluarReglasAdicionales — tolerancia en compartidas (Promo-Toleranc
   it("usó la tolerancia: motivo claro con la moneda del sitio y el precio no vuelve al piso", () => {
     const e = evaluarReglasAdicionales(reglas({ toleranciaCompartidaBajoPiso: { monto: 5000 } }), COMPARTIDA);
     expect(e).toMatchObject({ excluida: false, precioFinal: 83932 });
-    expect(e.motivoVisible).toContain("Compartida: participa");
+    expect(e.motivoVisible).toContain("Compartida: recibes");
     expect(e.motivoVisible).toContain("3.068");
     expect(e.motivoVisible).toContain("tolerancia");
     expect(e.motivoVisible).toContain("5.000");
