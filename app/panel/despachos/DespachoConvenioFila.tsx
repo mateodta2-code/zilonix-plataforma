@@ -17,6 +17,8 @@ export type DespachoConvenioVista = {
   vendedora: string;
   // true si el sistema lo creó solo al confirmarse la venta (Refs #849).
   automatico?: boolean;
+  // Refs #855: de qué marketplace es la venta (ML si falta).
+  marketplace?: "ml" | "falabella";
   cuentaNickname: string | null;
   numeroPedido: string;
   comprador: string | null;
@@ -95,6 +97,7 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
           {d.esFlex && <p className={styles.etiquetaFlex}>⚡ FLEX — entregar a domiciliario</p>}
 
           <div className={styles.encabezadoTarjeta}>
+            {d.marketplace === "falabella" && <Chip estado="neutro">Falabella</Chip>}
             {d.etiquetaTipo && <Chip estado="neutro">{d.etiquetaTipo}</Chip>}
             <Chip estado={estado.chip}>{estado.texto}</Chip>
             {d.chipPlazo && d.estado !== "despachado" && (
@@ -128,7 +131,10 @@ export function DespachoConvenioFila({ d, puedeModificar, puedeImprimirGuia = fa
             </>
           )}
           {d.estado === "despachado" ? (
-            <p className={styles.notaDespachado}>Despachado{d.guia ? ` — guía: ${d.guia}` : "."}</p>
+            <p className={styles.notaDespachado}>
+              {/* Falabella: la guía la genera Seller Center (este PR no escribe en Falabella). */}
+              Despachado{d.guia ? ` — guía: ${d.guia}` : d.marketplace === "falabella" ? ". Guía de Falabella: descárgala en Seller Center." : "."}
+            </p>
           ) : (
             puedeModificar && (
               <>
