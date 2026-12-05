@@ -562,11 +562,11 @@ describe("leerTableroPorCuenta y leerPublicidadMes (#143)", () => {
   });
 });
 
-// Issue #809 — utilidad de Inicio = ML + Falabella (solo calculadas).
+// Issue #809 — utilidad de Inicio = ML + Falabella (calculadas + estimadas).
 function lecturaFalabella(totalesFal: Record<string, unknown>, ordenes: Array<{ estado: string; ventas: string }> = [], recortado = false) {
   return { ok: true as const, moneda: "COP", recortado, resultado: { ordenes, totales: totalesFal } } as unknown as Parameters<typeof resumirFalabellaInicio>[0];
 }
-const TOT_FAL = { ordenes: 3, ordenesCalculadas: 2, ordenesSinReporte: 1, ordenesFaltaCosto: 0, ordenesConflicto: 0, ordenesEstimadas: 0, utilidadPeriodo: "20000.50", utilidadEstimadas: "0.00" };
+const TOT_FAL = { ordenes: 3, ordenesCalculadas: 2, ordenesSinReporte: 1, ordenesFaltaCosto: 0, ordenesConflicto: 0, ordenesEstimadas: 0, utilidadPeriodo: "20000.50", utilidadEstimadas: "0.00", utilidadPeriodoConEstimadas: "20000.50" };
 
 describe("utilidad ML + Falabella (#809)", () => {
   const ml = totales({ ventas: 2, utilidad: "34000.00", recaudo: "100000.00" });
@@ -590,15 +590,38 @@ describe("utilidad ML + Falabella (#809)", () => {
   });
 
   it("(c) sin reporte / sin costo no entran: sin calculadas queda ML sola con nota", () => {
-    const fal = resumirFalabellaInicio(lecturaFalabella({ ...TOT_FAL, ordenesCalculadas: 0, utilidadPeriodo: "999.00" }));
-    expect(fal).toMatchObject({ incluida: false, utilidad: null, ordenesSinReporte: 1 });
+    const fal = resumirFalabellaInicio(lecturaFalabella({ ...TOT_FAL, ordenesCalculadas: 0, utilidadPeriodo: "999.00", utilidadPeriodoConEstimadas: "999.00" }));
+    expect(fal).toMatchObject({ incluida: false, utilidad: null, utilidadConfirmada: null, ordenesSinReporte: 1 });
     expect(resumirUtilidadMes(ml, 0, ["COP"], fal).utilidad).toBe("34000.00");
   });
 
-  it("(d) las estimadas no suman", () => {
-    const fal = resumirFalabellaInicio(lecturaFalabella({ ...TOT_FAL, ordenesEstimadas: 4, utilidadEstimadas: "70000.00" }, [{ estado: "calculada", ventas: "10.00" }]));
-    expect(resumirUtilidadMes(ml, 0, ["COP"], fal).utilidad).toBe("54000.50");
-    expect(fal?.utilidadEstimadas).toBe("70000.00");
+  it("(d) calculadas + estimadas: suma las dos y el margen incluye las ventas estimadas", () => {
+    const fal = resumirFalabellaInicio(
+      lecturaFalabella({ ...TOT_FAL, ordenesEstimadas: 4, utilidadEstimadas: "70000.00", utilidadPeriodoConEstimadas: "90000.50" }, [
+        { estado: "calculada", ventas: "100000.00" },
+        { estado: "estimada", ventas: "200000.00" },
+        { estado: "sin_reporte", ventas: "999999.00" },
+      ]),
+    );
+    expect(fal).toMatchObject({ incluida: true, utilidad: "90000.50", utilidadConfirmada: "20000.50", ventasCalculadas: "100000.00", ventasEstimadas: "200000.00" });
+    const r = resumirUtilidadMes(ml, 0, ["COP"], fal);
+    expect(r.utilidad).toBe("124000.50");
+    // 124000.50 ÷ (100000 ML + 100000 calculada + 200000 estimada) = 31,00 %
+    expect(margenCombinado(ml, r)).toBe("31.00");
+  });
+
+  it("(e) solo estimadas (sin reporte todavía): antes no entraba, ahora suma", () => {
+    const fal = resumirFalabellaInicio(
+      lecturaFalabella(
+        { ...TOT_FAL, ordenes: 28, ordenesCalculadas: 0, ordenesSinReporte: 0, ordenesEstimadas: 28, utilidadPeriodo: "0.00", utilidadEstimadas: "1570832.00", utilidadPeriodoConEstimadas: "1570832.00" },
+        [{ estado: "estimada", ventas: "5000000.00" }],
+      ),
+    );
+    expect(fal).toMatchObject({ incluida: true, utilidad: "1570832.00", utilidadConfirmada: null, ventasEstimadas: "5000000.00" });
+    const r = resumirUtilidadMes(ml, 0, ["COP"], fal);
+    expect(r.utilidad).toBe("1604832.00");
+    // 1604832 ÷ (100000 + 5000000) = 31,47 %
+    expect(margenCombinado(ml, r)).toBe("31.47");
   });
 
   it("ok:false → ML sola con el motivo; varias monedas → «—»", () => {
