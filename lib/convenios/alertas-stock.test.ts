@@ -2,7 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 
 // Solo la regla pura: sin Postgres (la conexión exige DATABASE_URL_APP al importar).
 vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
-import { alertaStockConvenio, ETIQUETA_ALERTA_STOCK_CONVENIO } from "./alertas-stock";
+import { alertaStockConvenio, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestra } from "./alertas-stock";
+
+// Refs #855 (orden 2000019998006962): SKU que la dueña tiene pero que faltan
+// en la maestra de la vendedora → «Agrega este SKU a tu tabla maestra».
+describe("skusSinMaestra", () => {
+  const linea = (sku: string, titulo: string | null = null) => ({ sku, titulo, cantidad: 1, precioUnitario: null });
+  const duena = new Set(["c1:FULFAR6020", "c1:REF-1"]);
+  const existe = (c: string, sku: string) => duena.has(`${c}:${sku}`);
+  it("solo los que la dueña tiene y no están en la maestra, uno por código con el pedido más reciente", () => {
+    const despachos = [
+      { convenioId: "c1", numeroPedido: "200-NUEVO", lineas: [linea(" fulfar6020 ", "Faro"), linea("REF-1"), linea("NO-ESTA")] },
+      { convenioId: "c1", numeroPedido: "200-VIEJO", lineas: [linea("FULFAR6020", "Faro viejo")] },
+    ];
+    expect(skusSinMaestra(despachos, new Set(["REF-1"]), existe)).toEqual([{ sku: "FULFAR6020", nombre: "Faro", numeroPedido: "200-NUEVO" }]);
+  });
+  it("ya en la maestra → nada pendiente", () => {
+    expect(skusSinMaestra([{ convenioId: "c1", numeroPedido: "1", lineas: [linea("FULFAR6020")] }], new Set(["FULFAR6020"]), existe)).toEqual([]);
+  });
+});
 
 const lineas = [{ sku: "ref-1", titulo: null, cantidad: 2, precioUnitario: null }];
 const saldo = (m: Record<string, number>) => (sku: string) => m[sku];

@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { listarBodegasPublicas, listarConvenios } from "@/lib/convenios/bodegas";
-import { listarDespachosConvenioComoDuena } from "@/lib/convenios/despachos";
+import { listarDespachosConvenioComoDuena, listarDespachosConvenioComoVendedora } from "@/lib/convenios/despachos";
+import { ETIQUETA_SKU_SIN_MAESTRA, skusPendientesDeMaestra } from "@/lib/convenios/alertas-stock";
+import { CeldaTabla, FilaTabla, Tabla } from "@/components/marco/Tabla";
+import { SkuCopiable } from "@/components/marco/SkuCopiable";
 import { stockEnBodegasConConvenio } from "@/lib/convenios/stock";
 import { TablaStockConvenio } from "@/components/convenios/TablaStockConvenio";
 import { listarTerceros } from "@/lib/terceros";
@@ -32,6 +35,9 @@ export async function SeccionConvenios({ empresaId, usuarioId, puedeDecidir }: {
     stockEnBodegasConConvenio(usuarioId, empresaId),
   ]);
   const hayConvenioBodega = convenios.comoVendedora.some((c) => c.estado === "activo" && c.modo === "bodega");
+  // SKU que la dueña tiene pero que faltan en mi maestra (Refs #855, orden
+  // 2000019998006962): se calcula al mostrar sobre los despachos recientes.
+  const pendientesMaestra = hayConvenioBodega ? await skusPendientesDeMaestra(empresaId, await listarDespachosConvenioComoVendedora(empresaId, 200)) : [];
   // Solo los terceros activos de tipo proveedor de producto de la maestra.
   const proveedores = terceros.filter((t) => t.tipo === "proveedor_producto");
   const conteoDespachos = new Map<string, number>();
@@ -105,6 +111,29 @@ export async function SeccionConvenios({ empresaId, usuarioId, puedeDecidir }: {
           </>
         )}
       </Tarjeta>
+
+      {pendientesMaestra.length > 0 && (
+        <>
+          <div style={{ height: 16 }} />
+          <Tarjeta>
+            <h3>SKU pendientes por organizar en tu maestra</h3>
+            <p className={styles.detalle}>
+              La dueña tiene estos SKU y tus pedidos se despachan igual, pero no están en tu tabla maestra: no los ves en el stock del convenio ni se publican. {ETIQUETA_SKU_SIN_MAESTRA}.
+            </p>
+            <Tabla encabezados={["SKU", "Producto", "Pedido donde apareció"]}>
+              {pendientesMaestra.map((p) => (
+                <FilaTabla key={p.sku}>
+                  <CeldaTabla>
+                    <SkuCopiable sku={p.sku} />
+                  </CeldaTabla>
+                  <CeldaTabla>{p.nombre ?? <span className={styles.detalle}>Sin nombre</span>}</CeldaTabla>
+                  <CeldaTabla>{p.numeroPedido}</CeldaTabla>
+                </FilaTabla>
+              ))}
+            </Tabla>
+          </Tarjeta>
+        </>
+      )}
 
       <div style={{ height: 16 }} />
       <Tarjeta>

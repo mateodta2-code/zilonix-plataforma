@@ -2151,6 +2151,47 @@ $fn$;
 REVOKE ALL ON FUNCTION stock_bodega_convenio() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION stock_bodega_convenio() TO app_user;
 
+-- Stock de los SKU de UN pedido en la bodega de UN convenio, visto por la
+-- VENDEDORA (4-dic, Refs #855). Orden 2000019998006962 de Mango, SKU
+-- FULFAR6020: la dueña lo tenía con 10 en su bodega, pero como Mango no lo
+-- tenía en su maestra, stock_bodega_convenio() no lo devolvía y la tarjeta
+-- dijo «el SKU no está en el convenio» (y luego «SKU no existe en la bodega»,
+-- que era falso). Esta función busca el SKU directo en los skus de la DUEÑA
+-- (upper(btrim(codigo)), sin kits ni archivados), sin pasar por la maestra.
+-- Acotada: solo un convenio ACTIVO en modo 'bodega' cuya vendedora es la
+-- empresa de la sesión, y solo los códigos pedidos (máx. 200). Devuelve
+-- bodega, SKU y disponible: nunca costos, reservado, en tránsito, kardex,
+-- otras bodegas ni otros vendedores. Un SKU que la dueña no tiene no sale;
+-- si lo tiene sin saldo en esa bodega, sale con 0. stock_bodega_convenio()
+-- no cambia (sigue alimentando la tabla y la publicación).
+CREATE OR REPLACE FUNCTION stock_convenio_para_lineas(p_convenio_id uuid, p_skus text[])
+RETURNS TABLE (bodega_id uuid, sku text, disponible integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  WITH conv AS (
+    SELECT c.bodega_id, c.empresa_duena_id
+    FROM convenios_bodega c
+    WHERE c.id = p_convenio_id
+      AND c.empresa_vendedora_id = NULLIF(current_setting('app.empresa_actual', true), '')::uuid
+      AND c.estado = 'activo'
+      AND c.modo = 'bodega'
+  ),
+  pedidos_sku AS (
+    SELECT DISTINCT upper(btrim(x)) AS codigo
+    FROM unnest(p_skus[1:200]) AS x
+    WHERE btrim(coalesce(x, '')) <> ''
+  )
+  SELECT DISTINCT ON (p.codigo) cv.bodega_id, p.codigo, COALESCE(s.disponible, 0)
+  FROM conv cv
+  JOIN bodegas b ON b.id = cv.bodega_id AND b.empresa_id = cv.empresa_duena_id
+  JOIN skus k ON k.empresa_id = cv.empresa_duena_id AND NOT k.es_kit AND k.archivado_en IS NULL
+  JOIN pedidos_sku p ON p.codigo = upper(btrim(k.codigo))
+  LEFT JOIN stock_bodega s ON s.empresa_id = cv.empresa_duena_id AND s.bodega_id = cv.bodega_id AND s.sku_id = k.id
+  ORDER BY p.codigo, k.id
+$fn$;
+REVOKE ALL ON FUNCTION stock_convenio_para_lineas(uuid, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION stock_convenio_para_lineas(uuid, text[]) TO app_user;
+
 -- Notificaciones de venta nueva (28-nov). El envío corre dentro de los
 -- procesos de ventas (avisos de ML, importación de Falabella), sin sesión
 -- de una persona: esta función devuelve las suscripciones de UNA empresa
