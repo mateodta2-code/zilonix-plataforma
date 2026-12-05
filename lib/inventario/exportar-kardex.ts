@@ -34,6 +34,8 @@ export function etiquetaOrigen(origen: string): string {
   return ETIQUETA_ORIGEN[origen] ?? origen;
 }
 
+// Pedido de Johnny (5-dic): «Pedido ML», «Guía ML» y «Despachado por»
+// van antes de Nota, así el responsable sigue al final.
 // Pedido de Franky: 13 columnas en español, el producto después del SKU
 // y el responsable al final. Sin delta_*, sin referencia (era un UUID
 // interno: Origen + Nota ya dicen de dónde viene) y sin correo.
@@ -53,13 +55,16 @@ export const ENCABEZADOS_KARDEX = [
   "Saldo después",
   "Disponible antes",
   "Disponible después",
+  "Pedido ML",
+  "Guía ML",
+  "Despachado por",
   "Nota",
   "Responsable",
 ] as const;
 
 export type FilaParaExportar = Pick<
   FilaTrazabilidad,
-  "ts" | "tipo" | "origen" | "skuCodigo" | "productoNombre" | "bodegaNombre" | "cantidad" | "saldoAntes" | "saldoDespues" | "saldoDisponible" | "deltaDisponible" | "nota" | "actorTipo" | "responsableNombre"
+  "ts" | "tipo" | "origen" | "skuCodigo" | "productoNombre" | "bodegaNombre" | "cantidad" | "saldoAntes" | "saldoDespues" | "saldoDisponible" | "deltaDisponible" | "nota" | "actorTipo" | "responsableNombre" | "pedidoNumero" | "guiaMl" | "despachadoPorNombre"
 >;
 
 // Mismo criterio que la pantalla: «Sistema», el nombre o «Persona»
@@ -89,6 +94,9 @@ export function filaKardexParaExportar(f: FilaParaExportar): ValorCsv[] {
     f.saldoDespues,
     f.saldoDisponible - f.deltaDisponible,
     f.saldoDisponible,
+    f.pedidoNumero ?? "",
+    f.guiaMl ?? "",
+    f.despachadoPorNombre?.trim() ?? "",
     f.nota ?? "",
     responsableParaExportar(f),
   ];
