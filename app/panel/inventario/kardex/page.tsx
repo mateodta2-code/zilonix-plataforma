@@ -71,7 +71,7 @@ export default async function KardexPage({ searchParams }: { searchParams: Recor
             name="q"
             defaultValue={filtro.busqueda ?? ""}
             maxLength={LARGO_MAXIMO_BUSQUEDA}
-            placeholder="Producto o SKU"
+            placeholder="Producto, SKU, guía o pedido ML"
             className="zx-control"
           />
         </Campo>
@@ -160,7 +160,7 @@ export default async function KardexPage({ searchParams }: { searchParams: Recor
         <EstadoVacio>Todavía no hay movimientos{conFiltros ? " con esos filtros" : ""}.</EstadoVacio>
       ) : (
         <>
-          <Tabla encabezados={["Fecha", "Tipo", "Producto", "SKU", "Bodega", "Cantidad", "Saldo antes", "Saldo después", "Responsable", "Nota"]}>
+          <Tabla encabezados={["Fecha", "Tipo", "Producto", "SKU", "Bodega", "Cantidad", "Saldo antes", "Saldo después", "Responsable", "Pedido y guía ML", "Nota"]}>
             {resultado.filas.map((f) => (
               <FilaTabla key={f.id}>
                 <CeldaTabla>{f.ts.toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" })}</CeldaTabla>
@@ -197,6 +197,24 @@ export default async function KardexPage({ searchParams }: { searchParams: Recor
                     </>
                   ) : (
                     "Persona"
+                  )}
+                </CeldaTabla>
+                <CeldaTabla>
+                  {/* Pedido de Johnny (5-dic): la guía sale del despacho del
+                      pedido (lib/inventario/trazabilidad.ts), nunca se digita. */}
+                  {f.pedidoNumero ? (
+                    <>
+                      Pedido {f.pedidoNumero}
+                      <div className={styles.detalle}>{f.guiaMl ? `Guía ${f.guiaMl}` : "Sin guía todavía"}</div>
+                      {f.despachadoTs && (
+                        <div className={styles.detalle}>
+                          Despachó {f.despachadoPorNombre?.trim() || "una persona"} ·{" "}
+                          {f.despachadoTs.toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" })}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    "—"
                   )}
                 </CeldaTabla>
                 <CeldaTabla>{f.nota ?? ""}</CeldaTabla>

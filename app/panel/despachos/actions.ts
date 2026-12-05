@@ -52,7 +52,7 @@ export async function deshacerDespachadoAction(despachoId: string): Promise<Resu
   if (!sesion) return { ok: false, error: "Sin sesión." };
   try {
     await requierePermiso(sesion.usuarioId, sesion.empresaId, "ventas", "modificar");
-    await deshacerDespachado(sesion.empresaId, despachoId);
+    await deshacerDespachado(sesion.empresaId, despachoId, sesion.usuarioId);
   } catch (error) {
     if (error instanceof VentanaDeshacerVencidaError) return { ok: false, error: error.message };
     if (error instanceof DespachoNoEncontradoError) return { ok: false, error: error.message };
