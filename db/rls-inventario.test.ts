@@ -176,12 +176,30 @@ describe("inventario (RLS, issue #280)", () => {
     ).rejects.toThrow(/no existe/);
   });
 
-  it("la base no deja un saldo negativo aunque alguien se salte el servicio", async () => {
-    await expect(
-      dbComoEmpresa(c.empresaAId, (tx) =>
-        tx.update(stockBodega).set({ disponible: sql`${stockBodega.disponible} - 1000` }).where(eq(stockBodega.empresaId, c.empresaAId))
-      )
-    ).rejects.toThrow();
+  it("la base no deja un reservado negativo aunque alguien se salte el servicio", async () => {
+    const error = await dbComoEmpresa(c.empresaAId, (tx) =>
+      tx.update(stockBodega).set({ reservado: sql`${stockBodega.reservado} - 1000` }).where(eq(stockBodega.empresaId, c.empresaAId))
+    ).then(
+      () => null,
+      (e: { message?: string; cause?: { message?: string; constraint_name?: string } }) => e
+    );
+    expect(error).not.toBeNull();
+    // El nombre del CHECK puede venir en el mensaje o en la causa (driver postgres).
+    expect(`${error?.message} ${error?.cause?.message} ${error?.cause?.constraint_name}`).toContain("stock_bodega_reservado_no_negativo");
+  });
+
+  it("la base SÍ acepta un disponible negativo (regla 4-dic, convenio sin stock)", async () => {
+    // Migración 0078: ya no existe stock_bodega_disponible_no_negativo. Las
+    // salidas normales bajo 0 se frenan en aplicarMovimientos (saldoValido).
+    const restados = await dbComoEmpresa(c.empresaAId, (tx) =>
+      tx.update(stockBodega).set({ disponible: sql`${stockBodega.disponible} - 1000` }).where(eq(stockBodega.empresaId, c.empresaAId)).returning({ disponible: stockBodega.disponible })
+    );
+    expect(restados.length).toBeGreaterThan(0);
+    expect(restados.every((f) => f.disponible < 0)).toBe(true);
+    // Se devuelve en la misma prueba: las siguientes esperan el saldo original.
+    await dbComoEmpresa(c.empresaAId, (tx) =>
+      tx.update(stockBodega).set({ disponible: sql`${stockBodega.disponible} + 1000` }).where(eq(stockBodega.empresaId, c.empresaAId))
+    );
   });
 
   it("alertas_ultima_unidad: B no ve ni resuelve las de A", async () => {

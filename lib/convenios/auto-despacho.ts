@@ -110,9 +110,9 @@ export async function despacharAutomaticoAConvenio(empresaId: string, pedidoId: 
   if (!evaluado || evaluado.conDespacho) return { creado: false, motivo: "ya_existia" };
   if (!evaluado.decision.despachar) return { creado: false, motivo: evaluado.decision.motivo };
   const r = await enviarPedidoAConvenio(empresaId, null, evaluado.numero, evaluado.decision.convenioId, { automatico: true });
-  // La reserva bloqueada decide: sin stock no se crea el despacho (la venta sí queda).
+  // Full no va al convenio (Refs #915). Sin stock el despacho se crea igual
+  // (regla de Sharel, 4-dic): la dueña lo ve «Sin stock, escalar a la tienda».
   if (r.sinStock === "full") return { creado: false, motivo: "full" };
-  if (r.sinStock) return { creado: false, motivo: "sin_stock" };
   return { creado: !r.yaExistia, motivo: r.yaExistia ? "ya_existia" : undefined };
 }
 

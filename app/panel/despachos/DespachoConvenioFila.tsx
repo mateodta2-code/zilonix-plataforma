@@ -27,6 +27,9 @@ export type DespachoConvenioVista = {
   chipPlazo: string | null;
   estadoPlazo: EstadoPlazo | null;
   guia: string | null;
+  // «Sin stock, escalar a la tienda» / «SKU no existe en la bodega»: se calcula
+  // al mostrar (lib/convenios/alertas-stock.ts); null si no aplica.
+  alertaStock?: string | null;
   lineas: (FilaItemDespachoProps & { clave: string })[];
 };
 
@@ -64,6 +67,11 @@ export function DespachoConvenioFila({ d, puedeModificar }: { d: DespachoConveni
       {d.esFlex && <div className={styles.fondoFlex} aria-hidden="true" />}
       <div className={styles.tarjetaAncha}>
         <div className={styles.columnaInfo}>
+          {d.alertaStock && (
+            <p className={styles.alertaStockConvenio} role="alert">
+              {d.alertaStock}
+            </p>
+          )}
           {d.esFlex && <p className={styles.etiquetaFlex}>⚡ FLEX — entregar a domiciliario</p>}
 
           <div className={styles.encabezadoTarjeta}>
