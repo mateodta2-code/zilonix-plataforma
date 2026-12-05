@@ -7,6 +7,7 @@ import { obtenerCredenciales } from "@/lib/falabella/cuentas";
 import { parsearFechaFalabella } from "@/lib/falabella/fechas";
 import { parsearMontoFalabella } from "@/lib/falabella/montos";
 import { conConcurrenciaLimitada } from "@/lib/concurrencia";
+import { procesarConvenioFalabella } from "@/lib/convenios/auto-despacho-falabella";
 
 // GetOrders v2.0 / GetOrderItems v1.0 — confirmado contra
 // developers.falabella.com/docs/orders/getordersv2 y
@@ -203,6 +204,8 @@ export async function importarPedidos(
 
   // Las órdenes que no existían (para la notificación de venta nueva).
   const nuevas: { orderId: string; numeroOrden: string | null; fecha: Date; total: string; moneda: string }[] = [];
+  // Refs #855: las órdenes guardadas (id interno, estado, fecha) para el convenio de bodega.
+  const guardadas: { id: string; estado: string; fecha: Date }[] = [];
   await dbComoEmpresa(empresaId, async (tx) => {
     // Revisión de Pablo (#805): el upsert reemplaza `items` completo; si
     // GetProducts falló o no trajo el SKU, la ImagenUrl ya guardada se
@@ -272,6 +275,7 @@ export async function importarPedidos(
           // xmax = 0 solo en la fila recién insertada.
           .returning({ nueva: sql<boolean>`(xmax = 0)`, id: pedidosFalabella.id });
         if (fila?.nueva === true) nuevas.push({ orderId, numeroOrden, fecha, total, moneda });
+        if (fila) guardadas.push({ id: fila.id, estado, fecha });
         const evento = eventoDeCambio(estadoPrevio.has(orderId) ? (estadoPrevio.get(orderId) ?? null) : undefined, estado);
         if (fila && evento) eventos.push({ empresaId, pedidoFalabellaId: fila.id, ...evento });
       } catch (error) {
@@ -282,6 +286,14 @@ export async function importarPedidos(
     }
     if (eventos.length > 0) await tx.insert(pedidosFalabellaEventos).values(eventos);
   });
+  // Refs #855 — convenio de bodega: la orden entra (y aparta stock en la dueña)
+  // o, si se canceló, libera lo apartado. Fuera de la transacción y sin llamar
+  // a Falabella (solo lee lo ya guardado); un fallo nunca tumba la importación.
+  try {
+    await procesarConvenioFalabella(empresaId, guardadas);
+  } catch (error) {
+    console.error("[convenios] no se pudo procesar el convenio de las órdenes de Falabella:", error instanceof Error ? error.message : "error desconocido");
+  }
   // Fuera de la transacción: notificar nunca puede tumbar la importación.
   // Import diferido: solo carga el módulo de push (y su conexión) si hay
   // una venta nueva que avisar.

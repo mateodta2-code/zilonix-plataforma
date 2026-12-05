@@ -5,9 +5,9 @@ import { Boton } from "@/components/marco/Boton";
 import { Campo } from "@/components/marco/Campo";
 import { Tarjeta } from "@/components/marco/Tarjeta";
 import { atributosFalabellaAction, categoriasFalabellaAction, recomendarCategoriaFalabellaAction } from "./falabella-actions";
-import type { AtributoCategoria } from "@/lib/falabella/catalogo";
+import { nivelProductoDe, type AtributoCategoria } from "@/lib/falabella/catalogo";
 import { preseleccionarCategorias } from "@/lib/falabella/categorias-sugeridas";
-import { construirEan } from "@/lib/falabella/publicar-reglas";
+import { ATRIBUTOS_OPCIONALES_RECHAZADOS, construirEan } from "@/lib/falabella/publicar-reglas";
 import type { EstadoInicialFormulario } from "./formulario-logica";
 import styles from "./publicar.module.css";
 
@@ -21,7 +21,22 @@ const YA_CUBIERTOS = new Set([
 // «Características de la categoría» de Falabella (el equivalente al bloque de
 // Mercado Libre). Título, descripción y portada van en «Título, descripción y
 // portada por cuenta»; precio, stock, SKU y fotos, en «Datos generales».
-export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId: string; sku: string; titulo: string; inicial?: EstadoInicialFormulario["falabella"] }) {
+export function SeccionFalabella({ cuentaId, sku, titulo, precioGeneral, inicial }: { cuentaId: string; sku: string; titulo: string; precioGeneral: string; inicial?: EstadoInicialFormulario["falabella"] }) {
+  const [precioNormal, setPrecioNormal] = useState(inicial?.precioNormal ? String(inicial.precioNormal) : "");
+  // La oferta se sugiere con el «Precio» general mientras la persona no la toque.
+  const [ofertaTexto, setOfertaTexto] = useState<string | null>(inicial ? (inicial.precioOferta ? String(inicial.precioOferta) : "") : null);
+  const [desde, setDesde] = useState(inicial?.ofertaDesde ?? "");
+  const [hasta, setHasta] = useState(inicial?.ofertaHasta ?? "");
+  const oferta = ofertaTexto ?? precioGeneral;
+  const nNormal = Number(precioNormal);
+  const nOferta = Number(oferta);
+  const hayOferta = oferta.trim() !== "" && nOferta > 0;
+  const avisoPromo =
+    hayOferta && nNormal > 0
+      ? nOferta >= nNormal
+        ? "La oferta debe ser menor que el precio normal."
+        : `Oferta ${Math.round((1 - nOferta / nNormal) * 1000) / 10}% / $${Math.round(nNormal - nOferta).toLocaleString("es-CO")} por debajo del precio normal`
+      : null;
   const [categoria, setCategoria] = useState<{ id: number; ruta: string } | null>(inicial?.categoriaId ? { id: inicial.categoriaId, ruta: "" } : null);
   const [lista, setLista] = useState<{ id: number; ruta: string }[] | null>(null);
   const [busqueda, setBusqueda] = useState("");
@@ -117,10 +132,11 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
 
   const modeloAtributo = atributos?.find((a) => a.nombre === "Modelo");
   // Obligatorios de ESTA categoría (los que Falabella pide y no cubrimos ya).
+  const rechazados = (a: { nombre: string; obligatorio: boolean }) => ATRIBUTOS_OPCIONALES_RECHAZADOS.includes(a.nombre) && !a.obligatorio;
   const obligatorios = (atributos ?? []).filter((a) => a.obligatorio && a.nombre !== "Modelo" && a.nombre !== "Variation" && !YA_CUBIERTOS.has(a.nombre));
   // Opcionales de la categoría: cada uno llenado suma puntos de calidad.
   // Con 71 o más Falabella aprueba sola; con menos, queda en revisión manual.
-  const opcionales = (atributos ?? []).filter((a) => !a.obligatorio && a.nombre !== "Modelo" && a.nombre !== "Variation" && !a.esVariacion && !YA_CUBIERTOS.has(a.nombre));
+  const opcionales = (atributos ?? []).filter((a) => !a.obligatorio && !rechazados(a) && a.nombre !== "Modelo" && a.nombre !== "Variation" && !a.esVariacion && !YA_CUBIERTOS.has(a.nombre));
   const ean = construirEan(sku);
 
   function campo(a: { nombre: string; etiqueta: string; opciones: string[]; obligatorio: boolean }) {
@@ -148,9 +164,32 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
     <Tarjeta className={styles.seccion}>
       <p className="zx-etiqueta">Características de la categoría — Falabella</p>
       <p style={{ fontSize: 13, color: "var(--texto-suave)", marginTop: 8 }}>
-        Marca GENERICO, IVA 19%, 1 kg y 25×15×25 cm por defecto. El precio de «Datos generales» es la oferta (30 días); el precio normal es ese +
-        $25.000. Se guarda un borrador que tú apruebas en el historial antes de crearlo.
+        Marca GENERICO, IVA 19%, 1 kg y 25×15×25 cm por defecto. El precio normal y la promo (precio de oferta y fechas) los escribes tú a mano; nada
+        se calcula solo. Se guarda un borrador que tú apruebas en el historial antes de crearlo.
       </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+        <div style={{ flex: "1 1 160px" }}>
+          <Campo etiqueta="Precio normal (Falabella) *">
+            <input name="falabella_precio_normal" type="number" min="1" step="1" required className="zx-control" value={precioNormal} onChange={(e) => setPrecioNormal(e.target.value)} />
+          </Campo>
+        </div>
+        <div style={{ flex: "1 1 160px" }}>
+          <Campo etiqueta="Precio de oferta (Falabella, opcional)">
+            <input name="falabella_precio_oferta" type="number" min="1" step="1" className="zx-control" value={oferta} onChange={(e) => setOfertaTexto(e.target.value)} />
+          </Campo>
+        </div>
+        <div style={{ flex: "1 1 140px" }}>
+          <Campo etiqueta={`Oferta desde${hayOferta ? " *" : ""}`}>
+            <input name="falabella_oferta_desde" type="date" required={hayOferta} className="zx-control" value={desde} onChange={(e) => setDesde(e.target.value)} />
+          </Campo>
+        </div>
+        <div style={{ flex: "1 1 140px" }}>
+          <Campo etiqueta={`Oferta hasta${hayOferta ? " *" : ""}`}>
+            <input name="falabella_oferta_hasta" type="date" required={hayOferta} min={desde || undefined} className="zx-control" value={hasta} onChange={(e) => setHasta(e.target.value)} />
+          </Campo>
+        </div>
+      </div>
+      {avisoPromo && <p style={{ fontSize: 13, marginTop: 8, color: nOferta >= nNormal ? "var(--kpi-peligro-texto)" : "var(--texto-suave)" }}>{avisoPromo}</p>}
       <p style={{ fontSize: 13, marginTop: 8 }}>
         Código de barras (EAN, interno de Falabella):{" "}
         {ean ? <strong>{ean}</strong> : <span style={{ color: "var(--kpi-peligro-texto)" }}>el SKU debe terminar en 4 dígitos para armarlo (NIT + últimos 4 del SKU).</span>}
@@ -158,7 +197,8 @@ export function SeccionFalabella({ cuentaId, sku, titulo, inicial }: { cuentaId:
 
       <input type="hidden" name="falabella_categoria" value={categoria?.id ?? ""} />
       <input type="hidden" name="falabella_atributos" value={JSON.stringify(valores)} />
-      <input type="hidden" name="falabella_sistema" value={JSON.stringify((atributos ?? []).filter((a) => a.esSistema).map((a) => a.nombre))} />
+      <input type="hidden" name="falabella_sistema" value={JSON.stringify(nivelProductoDe(atributos ?? []))} />
+      <input type="hidden" name="falabella_forzados" value={JSON.stringify((atributos ?? []).filter((a) => a.obligatorio && ATRIBUTOS_OPCIONALES_RECHAZADOS.includes(a.nombre)).map((a) => a.nombre))} />
 
       <p className="zx-etiqueta" style={{ marginTop: 16 }}>
         Categoría de Falabella

@@ -5,7 +5,7 @@ import { dbComoEmpresa } from "@/db/empresa-context";
 import { auditoria, cuentasMl, empresas, productosMl, publicaciones } from "@/db/schema";
 import { afirmarAislamiento, crearDosEmpresas } from "@/db/test-utils/aislamiento";
 import { cifrarToken } from "@/lib/cifrado";
-import { buscarCategoriasPorNombre, leerArbolCategorias, MENSAJE_PUBLICACION_COLGADA, marcarPublicacionesColgadas, publicarProductoEnCuentas } from "./publicar";
+import { buscarCategoriasPorNombre, calentarArbolCategorias, leerArbolCategorias, MENSAJE_PUBLICACION_COLGADA, marcarPublicacionesColgadas, publicarProductoEnCuentas } from "./publicar";
 
 // Tarea 2.11 ("Publicar producto y clip") — pruebas de integración
 // contra Postgres real (RLS incluido) con `fetch` mockeado, mismo
@@ -195,47 +195,29 @@ describe("buscarCategoriasPorNombre — fix Publicar/Buscar categoría a mano", 
   afterEach(() => vi.unstubAllGlobals());
 
   function mockArbolBelleza(siteId: string) {
+    const ruta = (...nodos: [string, string][]) => nodos.map(([id, name]) => ({ id: `${siteId}${id}`, name }));
     vi.stubGlobal(
       "fetch",
       enrutarFetch([
-        [new RegExp(`/sites/${siteId}/categories$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }, { id: `${siteId}2`, name: "Hogar" }])],
         [
-          new RegExp(`/categories/${siteId}1$`),
+          new RegExp(`/sites/${siteId}/categories/all$`),
           () =>
-            jsonRes(200, {
-              id: `${siteId}1`,
-              name: "Belleza y Cuidado Personal",
-              children_categories: [{ id: `${siteId}11`, name: "Manicure y Pedicure" }],
-              path_from_root: [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }],
-            }),
-        ],
-        [new RegExp(`/categories/${siteId}2$`), () => jsonRes(200, { id: `${siteId}2`, name: "Hogar", children_categories: [], path_from_root: [{ id: `${siteId}2`, name: "Hogar" }] })],
-        [
-          new RegExp(`/categories/${siteId}11$`),
-          () =>
-            jsonRes(200, {
-              id: `${siteId}11`,
-              name: "Manicure y Pedicure",
-              children_categories: [{ id: `${siteId}111`, name: "Nail Art" }],
-              path_from_root: [
-                { id: `${siteId}1`, name: "Belleza y Cuidado Personal" },
-                { id: `${siteId}11`, name: "Manicure y Pedicure" },
-              ],
-            }),
-        ],
-        [
-          new RegExp(`/categories/${siteId}111$`),
-          () =>
-            jsonRes(200, {
-              id: `${siteId}111`,
-              name: "Nail Art",
-              children_categories: [],
-              path_from_root: [
-                { id: `${siteId}1`, name: "Belleza y Cuidado Personal" },
-                { id: `${siteId}11`, name: "Manicure y Pedicure" },
-                { id: `${siteId}111`, name: "Nail Art" },
-              ],
-            }),
+            jsonRes(200, [
+              { id: `${siteId}1`, name: "Belleza y Cuidado Personal", path_from_root: ruta(["1", "Belleza y Cuidado Personal"]), children_categories: ruta(["11", "Manicure y Pedicure"]) },
+              { id: `${siteId}2`, name: "Hogar", path_from_root: ruta(["2", "Hogar"]), children_categories: [] },
+              {
+                id: `${siteId}11`,
+                name: "Manicure y Pedicure",
+                path_from_root: ruta(["1", "Belleza y Cuidado Personal"], ["11", "Manicure y Pedicure"]),
+                children_categories: ruta(["111", "Nail Art"]),
+              },
+              {
+                id: `${siteId}111`,
+                name: "Nail Art",
+                path_from_root: ruta(["1", "Belleza y Cuidado Personal"], ["11", "Manicure y Pedicure"], ["111", "Nail Art"]),
+                children_categories: [],
+              },
+            ]),
         ],
       ])
     );
@@ -257,33 +239,20 @@ describe("buscarCategoriasPorNombre — fix Publicar/Buscar categoría a mano", 
     const siteId = "MLB";
     vi.stubGlobal(
       "fetch",
-      enrutarFetch([
-        [new RegExp(`/sites/${siteId}/categories$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Decoración" }])],
-        [new RegExp(`/categories/${siteId}1$`), () => jsonRes(200, { id: `${siteId}1`, name: "Decoración", children_categories: [], path_from_root: [{ id: `${siteId}1`, name: "Decoración" }] })],
-      ])
+      enrutarFetch([[new RegExp(`/sites/${siteId}/categories/all$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Decoración", path_from_root: [{ id: `${siteId}1`, name: "Decoración" }], children_categories: [] }])]])
     );
     const resultados = await buscarCategoriasPorNombre(siteId, "DECORACION", "token-real");
     expect(resultados.map((r) => r.categoryName)).toContain("Decoración");
   });
 
-  it("usa el siteId recibido (el de la cuenta), no uno fijo", async () => {
+  it("usa el siteId recibido (el de la cuenta) y una sola llamada al árbol completo", async () => {
     const siteId = "MLA";
-    let urlLlamada = "";
-    vi.stubGlobal(
-      "fetch",
-      enrutarFetch([
-        [
-          new RegExp(`/sites/${siteId}/categories$`),
-          (u) => {
-            urlLlamada = u;
-            return jsonRes(200, [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }]);
-          },
-        ],
-        [new RegExp(`/categories/${siteId}1$`), () => jsonRes(200, { id: `${siteId}1`, name: "Belleza y Cuidado Personal", children_categories: [], path_from_root: [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }] })],
-      ])
-    );
+    const fetchMock = enrutarFetch([
+      [new RegExp(`/sites/${siteId}/categories/all$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal", path_from_root: [{ id: `${siteId}1`, name: "Belleza y Cuidado Personal" }], children_categories: [] }])],
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
     await buscarCategoriasPorNombre(siteId, "belleza", "token-real");
-    expect(urlLlamada).toContain(`/sites/${siteId}/categories`);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining(`/sites/${siteId}/categories/all`)]);
   });
 
   it("una categoría que no es hoja (children reales) viene marcada esHoja=false; la hoja real, esHoja=true", async () => {
@@ -567,6 +536,92 @@ describe("publicarProductoEnCuentas (tarea 2.11) — camino clásico", () => {
   });
 });
 
+describe("publicarProductoEnCuentas — categoría por cuenta (issue #913)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function dosCuentas() {
+    const { empresaId, cuentaId: cuentaA } = await crearEmpresaYCuenta(randomUUID().slice(0, 8));
+    const [cuentaB] = await dbComoEmpresa(empresaId, (tx) =>
+      tx
+        .insert(cuentasMl)
+        .values({
+          empresaId,
+          cuentaIdExterna: cuentaIdExternaDePrueba(),
+          nickname: "VENDEDOR_B",
+          accessTokenCifrado: cifrarToken("access"),
+          refreshTokenCifrado: cifrarToken("refresh"),
+          tokenExpiraTs: new Date(Date.now() + 3600_000),
+        })
+        .returning({ id: cuentasMl.id })
+    );
+    return { empresaId, cuentaA, cuentaB: cuentaB.id };
+  }
+
+  // Dos categorías manuales: MCO111 define COLOR, MCO222 no.
+  function reglasDosCategorias(cuerpos: Record<string, unknown>[]): [RegExp, Handler][] {
+    const base = reglasBase({
+      onCrearItem: (body) => {
+        cuerpos.push(body);
+        return null;
+      },
+    });
+    return [
+      [/\/categories\/MCO111\/attributes/, () => jsonRes(200, [...ATRIBUTOS_CATEGORIA_BASICA, { id: "COLOR", name: "Color", value_type: "string" }])],
+      [/\/categories\/MCO222\/attributes/, () => jsonRes(200, ATRIBUTOS_CATEGORIA_BASICA)],
+      [/\/categories\/MCO111$/, () => jsonRes(200, { id: "MCO111", name: "Cat 111", max_pictures_per_item: 10, children_categories: [], path_from_root: [] })],
+      [/\/categories\/MCO222$/, () => jsonRes(200, { id: "MCO222", name: "Cat 222", max_pictures_per_item: 10, children_categories: [], path_from_root: [] })],
+      ...base,
+    ];
+  }
+
+  it("dos cuentas, mismo título, categorías distintas ⇒ dos category_id distintos y COLOR solo donde la categoría lo define", async () => {
+    const { empresaId, cuentaA, cuentaB } = await dosCuentas();
+    const producto = await crearProducto(empresaId, cuentaA, {
+      cuentasSeleccionadas: [cuentaA, cuentaB],
+      porCuenta: { [cuentaA]: { titulo: "Mismo título" }, [cuentaB]: { titulo: "Mismo título" } },
+      atributosExtra: { COLOR: "Rojo" },
+      categoriasOverride: { [`cuenta::${cuentaA}`]: "MCO111", [`cuenta::${cuentaB}`]: "MCO222" },
+    });
+    const cuerpos: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", enrutarFetch(reglasDosCategorias(cuerpos)));
+    const resultados = await publicarProductoEnCuentas(empresaId, producto.id);
+    expect(resultados.filter((r) => r.ok)).toHaveLength(2);
+    expect(cuerpos.map((c) => c.category_id).sort()).toEqual(["MCO111", "MCO222"]);
+    const attrsDe = (cat: string) => (cuerpos.find((c) => c.category_id === cat)!.attributes as { id: string }[]).map((a) => a.id);
+    expect(attrsDe("MCO111")).toContain("COLOR");
+    expect(attrsDe("MCO222")).not.toContain("COLOR");
+  });
+
+  it("clave vieja 'siteId::título' se sigue respetando cuando no hay clave por cuenta", async () => {
+    const { empresaId, cuentaA } = await dosCuentas();
+    const producto = await crearProducto(empresaId, cuentaA, {
+      porCuenta: { [cuentaA]: { titulo: "Título viejo" } },
+      categoriasOverride: { "MCO::Título viejo": "MCO111" },
+    });
+    const cuerpos: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", enrutarFetch(reglasDosCategorias(cuerpos)));
+    const resultados = await publicarProductoEnCuentas(empresaId, producto.id);
+    expect(resultados[0].ok).toBe(true);
+    expect(cuerpos[0].category_id).toBe("MCO111");
+  });
+
+  it("con una sola categoría para todas no se descartan atributos (comportamiento de siempre)", async () => {
+    const { empresaId, cuentaA, cuentaB } = await dosCuentas();
+    const producto = await crearProducto(empresaId, cuentaA, {
+      cuentasSeleccionadas: [cuentaA, cuentaB],
+      porCuenta: { [cuentaA]: { titulo: "T" }, [cuentaB]: { titulo: "T" } },
+      atributosExtra: { COLOR: "Rojo" },
+      categoriasOverride: { [`cuenta::${cuentaA}`]: "MCO222", [`cuenta::${cuentaB}`]: "MCO222", "MCO::T": "MCO222" },
+    });
+    const cuerpos: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", enrutarFetch(reglasDosCategorias(cuerpos)));
+    await publicarProductoEnCuentas(empresaId, producto.id);
+    // COLOR no está en MCO222, pero con una sola categoría no se filtra: se manda tal cual, como siempre.
+    expect(cuerpos.every((c) => c.category_id === "MCO222")).toBe(true);
+    expect(cuerpos.every((c) => (c.attributes as { id: string }[]).some((a) => a.id === "COLOR"))).toBe(true);
+  });
+});
+
 describe("publicarProductoEnCuentas — camino 'User Products' (variantes que no admiten variations clásico)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -647,5 +702,32 @@ describe("marcarPublicacionesColgadas — filas «Publicando…» que nunca term
     expect(JSON.stringify(colgada.resultado)).toContain(MENSAJE_PUBLICACION_COLGADA);
     expect((await leer(a, nuevaA.id)).estado).toBe("publicando");
     expect((await leer(b, vB.id)).estado).toBe("publicando"); // otra empresa, intacta
+  });
+});
+
+describe("calentarArbolCategorias (#933)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("descarga el árbol una sola vez aunque se invoque dos veces y la búsqueda posterior no vuelve a descargar", async () => {
+    const siteId = "MCU";
+    const fetchMock = enrutarFetch([
+      [new RegExp(`/sites/${siteId}/categories/all$`), () => jsonRes(200, [{ id: `${siteId}1`, name: "Belleza", path_from_root: [{ id: `${siteId}1`, name: "Belleza" }], children_categories: [] }])],
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    calentarArbolCategorias(siteId, "token-real");
+    calentarArbolCategorias(siteId, "token-real");
+    const resultados = await buscarCategoriasPorNombre(siteId, "bell", "token-real");
+    await buscarCategoriasPorNombre(siteId, "belleza", "token-real");
+    expect(resultados.map((r) => r.categoryName)).toEqual(["Belleza"]);
+    expect(resultados[0]).not.toHaveProperty("nombreNormalizado");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("si la descarga falla, no lanza", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(500, {})));
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => calentarArbolCategorias("MPE", "token-real")).not.toThrow();
+    await new Promise((r) => setTimeout(r, 50));
+    aviso.mockRestore();
   });
 });

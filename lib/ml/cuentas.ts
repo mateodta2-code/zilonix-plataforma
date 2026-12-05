@@ -4,6 +4,7 @@ import { cuentasMl, empresas } from "@/db/schema";
 import { cifrarToken, descifrarToken } from "@/lib/cifrado";
 import { renovarToken, type TokensMl } from "@/lib/ml/oauth";
 import { datosSitioMl, type SitioMl } from "@/lib/ml/sitios";
+import { requiereReconexion } from "@/lib/ml/reconexion";
 
 const SEGUNDOS_DE_MARGEN = 120; // renovar un poco antes de que venza, no justo al filo
 const CANDADO_ABANDONADO_MS = 30_000; // tarea 2.3: un candado de más de 30s se considera caído, se puede retomar
@@ -363,4 +364,18 @@ export async function transferirCuentaMlAOtraEmpresa(
     if (!fila) throw new CuentaMlNoEncontradaError();
     return fila;
   });
+}
+
+// Aviso de reconexión (4-dic) — cuentas de la empresa que siguen
+// conectadas pero Mercado Libre ya no acepta (lib/ml/reconexion.ts).
+// Solo el apodo: es lo único que muestra la banda de arriba del panel.
+export async function listarCuentasMlPorReconectar(empresaId: string): Promise<{ id: string; nickname: string }[]> {
+  const cuentas = await dbComoEmpresa(empresaId, (tx) =>
+    tx
+      .select({ id: cuentasMl.id, nickname: cuentasMl.nickname, tokenExpiraTs: cuentasMl.tokenExpiraTs, desconectadaTs: cuentasMl.desconectadaTs })
+      .from(cuentasMl)
+      .where(and(eq(cuentasMl.empresaId, empresaId), isNull(cuentasMl.desconectadaTs)))
+      .orderBy(asc(cuentasMl.nickname))
+  );
+  return cuentas.filter((c) => requiereReconexion(c)).map(({ id, nickname }) => ({ id, nickname }));
 }

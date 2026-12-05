@@ -31,7 +31,7 @@ import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { cuentasMl, publicaciones, skus, syncStockMl } from "@/db/schema";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { cantidadAPublicar, motivoDeItem, type ItemMlStock, type ResultadoPublicacion } from "@/lib/inventario/calculos";
+import { cantidadAPublicar, motivoDeItem, sumarPublicable, type ItemMlStock, type ResultadoPublicacion } from "@/lib/inventario/calculos";
 import { leerConfiguracionInventario } from "@/lib/inventario/configuracion";
 import { disponiblePublicado } from "@/lib/inventario/stock";
 import { actualizarItemMl, LimiteMercadoLibreError, PATRON_ID_PRODUCTO_O_ITEM, pedirLecturaMl } from "@/lib/ml/cliente";
@@ -97,7 +97,9 @@ export async function sincronizarStockMlEmpresa(
   const convenio = new Map<string, number>();
   const codigos = new Map<string, string>();
   if (pendientes.length > 0) {
-    const filas = (await dbComoEmpresa(empresaId, (tx) => tx.execute(sql`select sku, sum(disponible)::int as total from stock_bodega_convenio() group by sku`))) as unknown as { sku: string; total: number }[];
+    // Piso en 0 por bodega (regla 4-dic): el saldo del convenio puede quedar en
+    // negativo y nunca resta de otra bodega ni llega negativo a ML.
+    const filas = (await dbComoEmpresa(empresaId, (tx) => tx.execute(sql`select sku, sum(greatest(disponible, 0))::int as total from stock_bodega_convenio() group by sku`))) as unknown as { sku: string; total: number }[];
     for (const f of filas) convenio.set(f.sku.trim().toUpperCase(), Number(f.total));
     const cods = await dbComoEmpresa(empresaId, (tx) =>
       tx.select({ id: skus.id, codigo: skus.codigo }).from(skus).where(and(eq(skus.empresaId, empresaId), inArray(skus.id, pendientes.map((p) => p.skuId))))
@@ -119,7 +121,7 @@ export async function sincronizarStockMlEmpresa(
       tx.update(syncStockMl).set({ pendienteDesdeTs: null }).where(and(eq(syncStockMl.empresaId, empresaId), eq(syncStockMl.skuId, skuId)))
     );
     const propio = (await disponiblePublicado(empresaId, [skuId])).get(skuId) ?? 0;
-    const cantidad = cantidadAPublicar(propio + (convenio.get(codigos.get(skuId) ?? "") ?? 0), config.bufferMl);
+    const cantidad = cantidadAPublicar(sumarPublicable([propio, convenio.get(codigos.get(skuId) ?? "") ?? 0]), config.bufferMl);
     const pubs = await dbComoEmpresa(empresaId, (tx) =>
       tx
         .select({ itemId: publicaciones.publicacionIdExterno, cuentaMlId: publicaciones.cuentaMlId })

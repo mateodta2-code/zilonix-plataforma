@@ -19,11 +19,13 @@ const TIPOS_IMAGEN_ACEPTADOS = "image/jpeg,image/png,image/webp";
 // referencia, no la portada real ya elegida para esta cuenta en
 // particular) y `onChange` nunca se dispara solo por mostrarla.
 export function PortadaCuenta({
+  nombre,
   portadaUrl,
   onChange,
   cloudinaryConfigurado,
   previaGaleria,
 }: {
+  nombre?: string;
   portadaUrl: string;
   onChange: (url: string) => void;
   cloudinaryConfigurado: boolean;
@@ -70,7 +72,12 @@ export function PortadaCuenta({
   const esSoloVistaPrevia = !portadaUrl && Boolean(previaGaleria);
 
   return (
-    <div style={{ width: 90, flexShrink: 0 }}>
+    <div style={{ width: 96, flexShrink: 0 }}>
+      {nombre && (
+        <p className={styles.nombrePortadaCuenta} title={nombre}>
+          {nombre}
+        </p>
+      )}
       {agregandoUrlManual ? (
         <div className={`${styles.recuadroMarca} ${styles.portadaChica}`} style={{ padding: 4, display: "flex", flexDirection: "column", gap: 4, cursor: "default" }}>
           <input
