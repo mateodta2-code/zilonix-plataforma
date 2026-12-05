@@ -109,3 +109,13 @@ describe("postJson: reintentos", () => {
     expect(f).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("Anthropic: el cuerpo de la petición", () => {
+  it("no manda `thinking` (los modelos nuevos lo rechazan con 400) y deja margen de tokens", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], usage: {} }), { status: 200 }));
+    await anthropic.chat({ apiKey: "k", modelo: "m", sistema: "s", mensajes: [{ rol: "user", contenido: "hi" }] });
+    const cuerpo = JSON.parse(String((f.mock.calls[0][1] as RequestInit).body));
+    expect(cuerpo).not.toHaveProperty("thinking");
+    expect(cuerpo.max_tokens).toBe(4096);
+  });
+});

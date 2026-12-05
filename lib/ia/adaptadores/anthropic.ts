@@ -40,10 +40,13 @@ export const anthropic: ProveedorIA = {
       { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       {
         model: modelo,
-        max_tokens: maxTokens ?? 2048,
-        // Mismo bug real de lib/anthropic.ts: sin esto el modelo puede gastar
-        // todo el presupuesto "pensando" y no dejar texto visible.
-        thinking: { type: "disabled" },
+        // Sin tope propio se deja margen: si el modelo piensa por dentro, ese
+        // razonamiento también gasta tokens y no debe dejar la respuesta vacía.
+        max_tokens: maxTokens ?? 4096,
+        // OJO: NO se manda `thinking`. lib/anthropic.ts manda
+        // `thinking: {type: "disabled"}`, pero los modelos nuevos (Opus 5.5)
+        // lo rechazan con 400 («thinking.type.disabled is not supported for this
+        // model»). Evidencia real: la prueba de la clave en /superadmin/agentes/claves.
         system: sistema,
         messages: aMensajesAnthropic(mensajes),
         ...(herramientas?.length
