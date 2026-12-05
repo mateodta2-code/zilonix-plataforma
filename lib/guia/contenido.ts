@@ -78,7 +78,10 @@ export const GUIA: GrupoGuia[] = [
           "Acepta los permisos: Mercado Libre te devuelve a Zilonix con la cuenta conectada.",
           "Repite por cada cuenta que manejes. Todas quedan en la misma empresa.",
         ],
-        consejos: ["Si una cuenta aparece con error, vuelve a conectarla: suele pasar cuando se cambia la clave en Mercado Libre."],
+        consejos: [
+          "Si una cuenta aparece con error, vuelve a conectarla: suele pasar cuando se cambia la clave en Mercado Libre.",
+          "Si una cuenta pierde la conexión, arriba de todas las pantallas sale un aviso rojo «Mercado Libre desconectado» con el nombre de la cuenta. Vuelve a conectarla aquí y el aviso desaparece solo; mientras siga caída no entran ventas ni avisos.",
+        ],
       },
       {
         id: "conectar-ia",
