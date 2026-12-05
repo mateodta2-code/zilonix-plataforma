@@ -20,7 +20,7 @@ export function EnviarAConvenio({
   puedeModificar: boolean;
   convenios: { id: string; etiqueta: string }[];
   // alertaStock: «Sin stock, escalar a la tienda» / «SKU no existe en la bodega» (se calcula al mostrar).
-  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean; alertaStock?: string | null } | null;
+  estado: { estado: "pendiente" | "despachado"; bodega: string; guia: string | null; automatico: boolean; alertaStock?: string | null; skusSinMaestra?: string[] } | null;
   // Por qué no se despachó solo (se calcula al mostrar); null si no aplica.
   motivoNoAutomatico?: string | null;
 }) {
@@ -47,6 +47,12 @@ export function EnviarAConvenio({
           {estado.alertaStock && (
             <p className={styles.alertaStockConvenio} role="alert">
               {estado.alertaStock}
+            </p>
+          )}
+          {/* La dueña tiene el SKU pero no está en la maestra de esta empresa (Refs #855). */}
+          {estado.skusSinMaestra && estado.skusSinMaestra.length > 0 && (
+            <p className={styles.alertaStockConvenio} role="status">
+              Agrega este SKU a tu tabla maestra: {estado.skusSinMaestra.join(", ")}
             </p>
           )}
           <p className={styles.notaDespachado}>
