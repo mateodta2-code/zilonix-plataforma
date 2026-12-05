@@ -29,7 +29,9 @@ export async function disponiblePublicadoTx(tx: Tx, empresaId: string, skuIds: s
   const simples = [...new Set([...info.filter((s) => !s.esKit).map((s) => s.id), ...componentes.map((c) => c.skuId)])];
   const sumas = simples.length
     ? await tx
-        .select({ skuId: stockBodega.skuId, total: sql<number>`coalesce(sum(${stockBodega.disponible}), 0)::int` })
+        // Cada bodega cuenta desde 0 (regla 4-dic): un disponible negativo
+        // (convenio sin stock) no resta lo que hay en otra bodega publicable.
+        .select({ skuId: stockBodega.skuId, total: sql<number>`coalesce(sum(greatest(${stockBodega.disponible}, 0)), 0)::int` })
         .from(stockBodega)
         .innerJoin(bodegas, and(eq(bodegas.empresaId, stockBodega.empresaId), eq(bodegas.id, stockBodega.bodegaId)))
         .where(and(eq(stockBodega.empresaId, empresaId), inArray(stockBodega.skuId, simples), eq(bodegas.activa, true), eq(bodegas.sumaAlPublicado, true)))

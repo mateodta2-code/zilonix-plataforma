@@ -78,7 +78,10 @@ export const GUIA: GrupoGuia[] = [
           "Acepta los permisos: Mercado Libre te devuelve a Zilonix con la cuenta conectada.",
           "Repite por cada cuenta que manejes. Todas quedan en la misma empresa.",
         ],
-        consejos: ["Si una cuenta aparece con error, vuelve a conectarla: suele pasar cuando se cambia la clave en Mercado Libre."],
+        consejos: [
+          "Si una cuenta aparece con error, vuelve a conectarla: suele pasar cuando se cambia la clave en Mercado Libre.",
+          "Si una cuenta pierde la conexión, arriba de todas las pantallas sale un aviso rojo «Mercado Libre desconectado» con el nombre de la cuenta. Vuelve a conectarla aquí y el aviso desaparece solo; mientras siga caída no entran ventas ni avisos.",
+        ],
       },
       {
         id: "conectar-ia",
@@ -292,6 +295,7 @@ export const GUIA: GrupoGuia[] = [
         consejos: [
           "Carga el costo de tus SKU en Finanzas: sin costo no hay precio mínimo que proteja tu margen.",
           "Promociones compartidas con Mercado Libre: si guardas una regla de tolerancia (por ejemplo, «hasta $5.000 por debajo del piso»), se entra en las compartidas cuando lo que recibes —el precio más lo que aporta Mercado Libre— queda dentro de esa tolerancia o por encima del piso. Las de tipo «Precio inteligente» solo se aceptan desde la Central de Promociones de Mercado Libre.",
+          "Si al dejar de participar ves «Mercado Libre volvió a inscribir el producto», tu cuenta tiene activada la participación automática en las campañas con aporte de Mercado Libre (como «Precio inteligente»): Mercado Libre acepta la salida pero mete el producto otra vez. Para que quede firme: en Mercado Libre abre Promociones, toca el engranaje ⚙️ (a la derecha de «Promociones según tu rentabilidad»), apaga la participación automática y vuelve a pulsar «Dejar de participar» en Zilonix.",
         ],
       },
       {

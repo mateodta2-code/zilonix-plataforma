@@ -17,6 +17,7 @@ import { TOPE_ITEMS_SELECCION, type ItemSeleccionado } from "@/lib/ml/promocione
 import { accionDePromocion, calcularDesdePorcentaje, calcularDesdePrecioFinal, claveMarcaPromocion, formatoEnteroInput, motivoNoMarcable, motivoSinPrecioParaParticipar, parsearNumeroLocal, planAplicarPromociones, quedaBajoPrecioMinimo, superaMaximoConfigurado } from "./calculosPublicaciones";
 import { BitacoraPromociones } from "./BitacoraPromociones";
 import styles from "./promocionesReal.module.css";
+import { AvisoReinscrita } from "./AvisoReinscrita";
 import { SkuCopiable } from "@/components/marco/SkuCopiable";
 
 type Cuenta = { id: string; nickname: string; siteId: string };
@@ -396,6 +397,7 @@ export function PaginaPromocionesReal({
   const [confirmandoSalir, setConfirmandoSalir] = useState<{ fila: PublicacionConEstado; promocion: PromocionParaUi } | null>(null);
   const [enviandoSalir, setEnviandoSalir] = useState(false);
   const [errorSalir, setErrorSalir] = useState<string | null>(null);
+  const [reinscritaSalir, setReinscritaSalir] = useState(false);
 
   function abrirConfirmarSalir(fila: PublicacionConEstado, promocion: PromocionParaUi) {
     setConfirmandoSalir({ fila, promocion });
@@ -405,6 +407,7 @@ export function PaginaPromocionesReal({
   }
 
   function cerrarConfirmarSalir() {
+    setReinscritaSalir(false);
     dialogSalirRef.current?.close();
     bloquearScroll(false);
     setConfirmandoSalir(null);
@@ -415,7 +418,7 @@ export function PaginaPromocionesReal({
     const { fila, promocion } = confirmandoSalir;
     setEnviandoSalir(true);
     setErrorSalir(null);
-    let body: { ok?: boolean; yaNoParticipaba?: boolean; error?: string } = {};
+    let body: { ok?: boolean; yaNoParticipaba?: boolean; reinscrita?: boolean; error?: string } = {};
     let res: Response;
     try {
       res = await fetch("/api/ml/promociones/participando/salir", {
@@ -430,6 +433,13 @@ export function PaginaPromocionesReal({
       return;
     }
     setEnviandoSalir(false);
+    if (res.ok && body.reinscrita) {
+      // ML aceptó la salida pero volvió a inscribir el producto solo: la
+      // promoción sigue, así que no se quita de la lista y se muestran
+      // los pasos dentro de la misma ventana.
+      setReinscritaSalir(true);
+      return;
+    }
     if (res.ok) {
       parcharPromo(fila.itemId, fila.cuentaMlId, promocion.tipoPromocion, promocion.promotionIdMl, () => null);
       mostrarToast(body.yaNoParticipaba ? "Ya no se participaba en esta promoción." : "Listo — se dejó de participar.", body.yaNoParticipaba ? "neutro" : "exito");
@@ -481,9 +491,14 @@ export function PaginaPromocionesReal({
             ...(esSalir ? {} : { precioElegido: promocion.precioSugerido, ...reglaParaServidor() }),
           }),
         });
-        const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string | null };
-        const exito = esSalir ? res.ok : body.ok === true;
-        resultado = exito ? { ok: true, texto: esSalir ? "Listo — se dejó de participar." : "Listo — se participa." } : { ok: false, texto: body.error ?? "No se pudo aplicar." };
+        const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string | null; reinscrita?: boolean; aviso?: string };
+        const reinscrita = esSalir && res.ok && body.reinscrita === true;
+        const exito = (esSalir ? res.ok : body.ok === true) && !reinscrita;
+        resultado = reinscrita
+          ? { ok: false, texto: body.aviso ?? "Mercado Libre volvió a inscribir el producto." }
+          : exito
+            ? { ok: true, texto: esSalir ? "Listo — se dejó de participar." : "Listo — se participa." }
+            : { ok: false, texto: body.error ?? "No se pudo aplicar." };
         if (exito) {
           parcharPromo(
             fila.itemId,
@@ -1247,6 +1262,7 @@ export function PaginaPromocionesReal({
               &quot;. Esto se manda de una vez a Mercado Libre y no se puede deshacer desde esta pantalla. ¿Confirmas?
             </p>
             {errorSalir && <p className={styles.errorModal}>{errorSalir}</p>}
+            {reinscritaSalir && <AvisoReinscrita />}
             <div className={styles.accionesModal}>
               <Boton type="button" variante="primario" disabled={enviandoSalir} onClick={confirmarSalir}>
                 {enviandoSalir ? "Enviando…" : "Confirmar"}
@@ -1341,13 +1357,15 @@ export function PaginaPromocionesReal({
                 <p>
                   {formatearNumero(resultadoSalirTodas.salieron, "es")} salieron · {formatearNumero(resultadoSalirTodas.errores, "es")} con error · {formatearNumero(resultadoSalirTodas.noPermitidas, "es")} no se pueden
                   por API
+                  {resultadoSalirTodas.reinscritas > 0 && ` · ${formatearNumero(resultadoSalirTodas.reinscritas, "es")} volvieron a entrar solas`}
                 </p>
+                {resultadoSalirTodas.reinscritas > 0 && <AvisoReinscrita cantidad={resultadoSalirTodas.reinscritas} />}
                 {resultadoSalirTodas.filas.length > 0 && (
                   <div className={styles.tablaResumen}>
                     {resultadoSalirTodas.filas.map((f, i) => (
-                      <p key={`${f.itemId}-${f.tipoPromocion}-${i}`} style={{ fontSize: 12.5, color: f.estado === "salio" ? "var(--kpi-exito-texto)" : f.estado === "error" ? "var(--kpi-peligro-texto)" : "var(--texto-suave)" }}>
+                      <p key={`${f.itemId}-${f.tipoPromocion}-${i}`} style={{ fontSize: 12.5, color: f.estado === "salio" ? "var(--kpi-exito-texto)" : f.estado === "error" ? "var(--kpi-peligro-texto)" : f.estado === "reinscrita" ? "var(--kpi-advertencia-texto)" : "var(--texto-suave)" }}>
                         {f.itemId} · {f.tituloProducto ?? "—"} · {nombrePromocion(f.tipoPromocion)} —{" "}
-                        {f.estado === "salio" ? "Salió" : f.estado === "error" ? `Error: ${f.error ?? "sin detalle"}` : "No se puede por API, hay que hacerlo en la Central de Promociones de Mercado Libre"}
+                        {f.estado === "salio" ? "Salió" : f.estado === "reinscrita" ? "Mercado Libre lo volvió a inscribir solo (ver pasos arriba)" : f.estado === "error" ? `Error: ${f.error ?? "sin detalle"}` : "No se puede por API, hay que hacerlo en la Central de Promociones de Mercado Libre"}
                       </p>
                     ))}
                   </div>

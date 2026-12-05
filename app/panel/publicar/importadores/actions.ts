@@ -5,7 +5,8 @@ import { cookies } from "next/headers";
 import { listarEmpresasDeUsuario } from "@/lib/empresas";
 import { obtenerOCrearUsuarioActual } from "@/lib/usuarios";
 import { requierePermiso } from "@/lib/permisos";
-import { listarCuentasConectadas } from "@/lib/ml/cuentas";
+import { listarCuentasConectadas, CandadoDeRenovacionError, CuentaDesconectadaError, RenovacionTokenFallidaError } from "@/lib/ml/cuentas";
+import { LimiteMercadoLibreError, MlNoAutorizadoError, MlSinPermisoAppError } from "@/lib/ml/cliente";
 import { buscarItemPorSku } from "@/lib/ml/buscar-item-por-sku";
 import { idItemDesdeLinkMl } from "../formulario-logica";
 
@@ -17,16 +18,30 @@ async function empresaActivaDe(usuarioId: string) {
   return empresa;
 }
 
-// Parte 3, punto A.1 — "Importar por SKU propio": mismo patrón que
-// buscarItemAction (clip/actions.ts) — varias cuentas elegidas con
-// checkbox, se prueba cada una en orden hasta encontrar la primera con
-// ese SKU, nunca sigue buscando después de la primera que encuentra
-// algo. A diferencia de Clip, el resultado NO se usa para un sub-flujo
-// aparte: vuelve a /panel/publicar con ?importarItemId/importarCuentaId,
-// que page.tsx resuelve con importarItemCompleto (mismo contrato que
-// usa también el importador por link, más abajo — una sola forma de
-// hidratar el formulario sin importar de cuál de los dos vino).
-export async function buscarImportacionPorSkuAction(formData: FormData): Promise<void> {
+export type EstadoImportarSku =
+  | { tipo: "inicial" }
+  | { tipo: "no_encontrado"; sku: string }
+  | { tipo: "error"; mensaje: string; sku: string };
+
+// Nunca error.message crudo hacia la UI (mismo criterio que
+// app/api/ml/publicar/_ayudantes.ts): se mapea por instanceof a un texto fijo.
+function mensajeDeErrorPorCuenta(error: unknown, nickname: string): string {
+  if (error instanceof CuentaDesconectadaError) return `La cuenta ${nickname} está desconectada, hay que reconectarla.`;
+  if (error instanceof MlNoAutorizadoError || error instanceof RenovacionTokenFallidaError) return `La conexión con ${nickname} ya no es válida, hay que reconectarla.`;
+  if (error instanceof MlSinPermisoAppError) return `Mercado Libre no deja a la aplicación buscar por SKU en ${nickname}.`;
+  if (error instanceof LimiteMercadoLibreError) return "Mercado Libre está limitando las consultas, intenta en un minuto.";
+  if (error instanceof CandadoDeRenovacionError) return `La cuenta ${nickname} se está renovando, intenta de nuevo en unos segundos.`;
+  return "Mercado Libre no respondió, intenta de nuevo en un momento.";
+}
+
+// Parte 3, punto A.1 — "Importar por SKU propio": varias cuentas elegidas,
+// se prueba cada una en orden (cada una en su propio try/catch: una que
+// falla no impide probar las demás) hasta la primera que tenga el SKU.
+// Solo el ÉXITO navega (redirect → ?importarItemId/importarCuentaId, que
+// page.tsx resuelve con importarItemCompleto). "No encontrado", validación
+// y errores DEVUELVEN estado: no navegan, así el formulario de abajo no se
+// reinicia ni pierde lo que la persona ya escribió.
+export async function buscarImportacionPorSkuAction(_estadoPrevio: EstadoImportarSku, formData: FormData): Promise<EstadoImportarSku> {
   const usuario = await obtenerOCrearUsuarioActual();
   if (!usuario) redirect("/sign-in");
   const empresa = await empresaActivaDe(usuario.id);
@@ -34,24 +49,44 @@ export async function buscarImportacionPorSkuAction(formData: FormData): Promise
 
   const cuentaIds = formData.getAll("cuentaId").map(String).filter(Boolean);
   const sku = String(formData.get("sku") ?? "").trim();
-  if (cuentaIds.length === 0 || !sku) throw new Error("Elegí al menos una cuenta y escribí el SKU.");
+  if (cuentaIds.length === 0 || !sku) {
+    return { tipo: "error", mensaje: "Elige al menos una cuenta y escribe el SKU.", sku };
+  }
 
-  const cuentas = await listarCuentasConectadas(empresa.id);
+  let cuentas: Awaited<ReturnType<typeof listarCuentasConectadas>>;
+  try {
+    cuentas = await listarCuentasConectadas(empresa.id);
+  } catch (error) {
+    console.error("[importar-sku] no se pudieron listar las cuentas:", error instanceof Error ? error.message.slice(0, 300) : "error desconocido");
+    return { tipo: "error", mensaje: "No se pudieron leer las cuentas conectadas, intenta de nuevo.", sku };
+  }
+
+  const fallos: string[] = [];
+  let encontrado: { itemId: string; cuentaId: string } | null = null;
   for (const cuentaId of cuentaIds) {
     const cuenta = cuentas.find((c) => c.id === cuentaId && !c.desconectadaTs);
     if (!cuenta) continue;
-    const item = await buscarItemPorSku(empresa.id, { id: cuenta.id, cuentaIdExterna: cuenta.cuentaIdExterna }, sku);
-    if (item) {
-      const params = new URLSearchParams({ importarItemId: item.itemId, importarCuentaId: cuenta.id, importarOrigen: "sku" });
-      redirect(`/panel/publicar?${params.toString()}#importar`);
+    try {
+      const item = await buscarItemPorSku(empresa.id, { id: cuenta.id, cuentaIdExterna: cuenta.cuentaIdExterna }, sku);
+      if (item) {
+        encontrado = { itemId: item.itemId, cuentaId: cuenta.id };
+        break;
+      }
+    } catch (error) {
+      console.error("[importar-sku] falló la búsqueda en una cuenta:", error instanceof Error ? error.message.slice(0, 300) : "error desconocido");
+      fallos.push(mensajeDeErrorPorCuenta(error, cuenta.nickname));
     }
   }
 
-  // Ninguna de las cuentas elegidas tenía ese SKU — mismo criterio que
-  // Clip: nunca se adivina, la UI muestra "no se encontró" con el SKU
-  // tal cual se buscó.
-  const params = new URLSearchParams({ importarSkuNoEncontrado: sku });
-  redirect(`/panel/publicar?${params.toString()}#importar`);
+  // redirect() lanza internamente: va FUERA de todo try/catch.
+  if (encontrado) {
+    const params = new URLSearchParams({ importarItemId: encontrado.itemId, importarCuentaId: encontrado.cuentaId, importarOrigen: "sku" });
+    redirect(`/panel/publicar?${params.toString()}#importar`);
+  }
+
+  // Si alguna cuenta falló no se puede afirmar "no existe": se avisa el error.
+  if (fallos.length > 0) return { tipo: "error", mensaje: Array.from(new Set(fallos)).join(" "), sku };
+  return { tipo: "no_encontrado", sku };
 }
 
 // Parte 3, punto A.2 — "Importar desde un link": el texto pegado se

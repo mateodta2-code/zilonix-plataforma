@@ -7,3 +7,4 @@
 .anuncio[data-tipo="peligro"] { border-color: var(--peligro-texto); color: var(--peligro-texto); }
 .texto { flex: 1; margin: 0; overflow-wrap: anywhere; }
 .cerrar { background: none; border: 0; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; min-width: 32px; min-height: 32px; }
+.enlace { color: inherit; font-weight: 600; text-decoration: underline; }

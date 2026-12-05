@@ -44,10 +44,15 @@ import { EnviarAConvenio } from "./EnviarAConvenio";
 import { DespachoConvenioFila } from "./DespachoConvenioFila";
 import { listarConvenios } from "@/lib/convenios/bodegas";
 import { motivosSinDespachoAutomatico } from "@/lib/convenios/auto-despacho";
-import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos } from "@/lib/convenios/despachos";
+import { listarOrdenesFalabellaParaConvenio } from "@/lib/convenios/auto-despacho-falabella";
+import { ConvenioFalabellaVendedora, type OrdenFalabellaConvenioVista } from "./ConvenioFalabellaVendedora";
+import { listarDespachosConvenioComoDuenaConContexto, listarDespachosConvenioDePedidos, listarDevueltosComoVendedora } from "@/lib/convenios/despachos";
+import { ETIQUETA_MOTIVO_DEVOLUCION, type MotivoDevolucionConvenio } from "@/lib/convenios/reglas";
+import { DevueltosConvenio } from "./DevueltosConvenio";
+import { alertasStockConvenioComoDuena, alertasStockConvenioComoVendedora, ETIQUETA_ALERTA_STOCK_CONVENIO, skusSinMaestraPorDespacho } from "@/lib/convenios/alertas-stock";
 import { AutoRefrescoDespachos } from "./AutoRefrescoDespachos";
 import { FiltrosVentasOtrosVendedores } from "./FiltrosVentasOtrosVendedores";
-import { ImpresionMasivaForm } from "./ImpresionMasivaForm";
+import { ImpresionMasivaForm, type FilaImpresionMasiva } from "./ImpresionMasivaForm";
 import { SincronizarAhoraCliente } from "./SincronizarAhoraCliente";
 import { TarjetaDespachoCliente } from "./TarjetaDespachoCliente";
 import styles from "./page.module.css";
@@ -172,17 +177,62 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
   // mandar un pedido; como dueña, las ventas de otros que salen de sus bodegas.
   const convenios = await listarConvenios(empresa.id);
   const conveniosActivos = convenios.comoVendedora.filter((c) => c.estado === "activo");
-  const esDuenaDeConvenios = convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
-  const despachosConvenioDuena = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
+  // Tiendas con convenio vigente (una por vendedora) para los chips, aunque tengan 0 ventas.
+  const tiendasConvenio = [
+    ...new Map(
+      convenios.comoDuena
+        .filter((c) => c.estado === "activo" || c.estado === "pausado")
+        .map((c) => [c.empresaVendedoraId, { id: c.empresaVendedoraId, nombre: c.vendedoraNombre }] as const),
+    ).values(),
+  ];
+  const esDuenaDeConvenios =convenios.comoDuena.some((c) => c.estado !== "pendiente" && c.estado !== "rechazado");
+  const despachosConvenioDuenaSinOrden = pestañaFiltro === "convenios" ? await listarDespachosConvenioComoDuenaConContexto(usuario.id, empresa.id) : [];
+  // Regla 4-dic: los pedidos sin stock o con SKU inexistente van arriba y
+  // destacados (el aviso se calcula al mostrar, con el saldo de hoy).
+  const alertasStockDuena = await alertasStockConvenioComoDuena(empresa.id, despachosConvenioDuenaSinOrden.map((x) => x.despacho));
+  const despachosConvenioDuena = [...despachosConvenioDuenaSinOrden].sort((a, b) => Number(alertasStockDuena.has(b.despacho.id)) - Number(alertasStockDuena.has(a.despacho.id)));
   const convenioPorPedido =
     conveniosActivos.length > 0 || convenios.comoVendedora.length > 0
       ? await listarDespachosConvenioDePedidos(empresa.id, tarjetas.map((t) => t.pedidoIdExterno))
       : new Map();
+  const alertasStockVendedora = await alertasStockConvenioComoVendedora(empresa.id, [...convenioPorPedido.values()]);
+  // SKU que la dueña tiene pero que faltan en la maestra de esta empresa (Refs #855).
+  const skusSinMaestraVendedora = await skusSinMaestraPorDespacho(empresa.id, [...convenioPorPedido.values()]);
   const motivoNoAutomatico =
     pestañaFiltro === "pendientes" && conveniosActivos.length > 0
       ? await motivosSinDespachoAutomatico(empresa.id, tarjetas.map((t) => t.pedidoIdExterno).filter((n) => !convenioPorPedido.has(n)))
       : new Map<string, string>();
   const convenioNombrePorId = new Map(convenios.comoVendedora.map((c) => [c.id, c.bodegaNombre]));
+  const duenaPorConvenio = new Map(convenios.comoVendedora.map((c) => [c.id, c.duenaNombre]));
+  // «<Dueña> no pudo despachar» (Refs #855): como vendedora, los despachos que
+  // la bodega devolvió; van arriba de todo en todas las pestañas propias.
+  const devueltos = convenios.comoVendedora.length > 0 && pestañaFiltro !== "convenios" ? await listarDevueltosComoVendedora(empresa.id) : [];
+  // Refs #855: las órdenes de Falabella de esta vendedora en el convenio de bodega.
+  const ordenesFalabella: OrdenFalabellaConvenioVista[] = [];
+  if (pestañaFiltro === "pendientes" && convenios.comoVendedora.length > 0) {
+    const ordenes = await listarOrdenesFalabellaParaConvenio(empresa.id, ahora);
+    const despachosFalabella = await listarDespachosConvenioDePedidos(empresa.id, ordenes.map((o) => o.numero), "falabella");
+    const [alertas, sinMaestra] = await Promise.all([
+      alertasStockConvenioComoVendedora(empresa.id, [...despachosFalabella.values()]),
+      skusSinMaestraPorDespacho(empresa.id, [...despachosFalabella.values()]),
+    ]);
+    for (const o of ordenes) {
+      const d = despachosFalabella.get(o.numero);
+      ordenesFalabella.push({
+        ...o,
+        convenio: d
+          ? {
+              estado: d.estado,
+              bodega: convenioNombrePorId.get(d.convenioId) ?? "convenio",
+              guia: d.guia,
+              alertaStock: alertas.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertas.get(d.id)!] : null,
+              skusSinMaestra: sinMaestra.get(d.id) ?? [],
+            }
+          : null,
+        motivoSinDespacho: d ? null : o.motivoSinDespacho,
+      });
+    }
+  }
   const grupos = agruparDespachosPorDia(tarjetas, ahora, pestañaFiltro === "despachados" ? fechaDespachoDe : undefined);
 
   const filtrosBase = { cuenta: cuentaFiltro, tipo: tipoFiltro };
@@ -221,11 +271,29 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
         ]}
       />
 
+      <DevueltosConvenio
+        puedeModificar={puedeModificar}
+        devueltos={devueltos.map(({ despacho: d, slaExpectedDate }) => ({
+          id: d.id,
+          duena: duenaPorConvenio.get(d.convenioId) ?? "La bodega",
+          numeroPedido: d.numeroPedido,
+          motivo: d.motivoDevolucion,
+          nota: d.notaDevolucion,
+          chipPlazo: formatoPlazoChip(slaExpectedDate) ?? (d.marketplace === "falabella" ? "Sin plazo" : null),
+          estadoPlazo: estadoPlazo(slaExpectedDate, ahora),
+          lineas: d.lineas.map((l) => ({ sku: l.sku, cantidad: l.cantidad, titulo: l.titulo })),
+        }))}
+      />
+
       {pestañaFiltro === "convenios" ? (
-        despachosConvenioDuena.length === 0 ? (
+        despachosConvenioDuena.length === 0 && tiendasConvenio.length === 0 ? (
           <EstadoVacio>Ningún vendedor con convenio ha enviado pedidos a tus bodegas todavía.</EstadoVacio>
         ) : (
           <FiltrosVentasOtrosVendedores
+            tiendas={tiendasConvenio}
+            // Rango de fechas en la URL para que sobreviva a una recarga (el cliente lo valida).
+            desdeInicial={normalizarParametro(searchParams.desde)}
+            hastaInicial={normalizarParametro(searchParams.hasta)}
             items={despachosConvenioDuena.map(({ despacho: d, contexto: c }) => {
               // Logística: la del envío vivo de la vendedora; si no hay, la
               // que se copió al enviar el pedido (despachos_convenio.tipo_envio).
@@ -233,20 +301,28 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               const nodo = (
                 <DespachoConvenioFila
                   puedeModificar={puedeModificar}
+                  // La guía NO depende del stock ni del SKU (la alerta se conserva en la
+                  // tarjeta, #928/#943) y Flex (self_service) tampoco se excluye: igual
+                  // que en Pendientes; si ML rechaza una guía, el error sale en la tarjeta.
+                  puedeImprimirGuia={d.marketplace === "ml" && c?.status === "ready_to_ship" && logistica !== "fulfillment"}
                   d={{
                     id: d.id,
                     vendedora: d.vendedoraNombre,
                     automatico: d.automatico,
+                    marketplace: d.marketplace,
                     cuentaNickname: c?.cuentaNickname ?? null,
                     numeroPedido: d.numeroPedido,
                     comprador: null,
                     fecha: c?.fechaPedido ?? d.creadoTs,
-                    estado: d.estado === "despachado" ? "despachado" : c?.status === "ready_to_ship" ? "listo" : "pendiente",
+                    estado: d.estado === "pendiente" ? (c?.status === "ready_to_ship" ? "listo" : "pendiente") : d.estado,
+                    motivoDevolucion: d.motivoDevolucion,
+                    notaDevolucion: d.notaDevolucion,
                     etiquetaTipo: logistica ? (ETIQUETA_TIPO_TARJETA[logistica] ?? ETIQUETA_TIPO_TARJETA.otro) : null,
                     esFlex: esFlex(logistica),
                     chipPlazo: formatoPlazoChip(c?.slaExpectedDate ?? null),
                     estadoPlazo: estadoPlazo(c?.slaExpectedDate ?? null, ahora),
                     guia: d.guia,
+                    alertaStock: alertasStockDuena.has(d.id) ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockDuena.get(d.id)!] : null,
                     lineas: d.lineas.map((l) => ({
                       clave: l.sku,
                       itemIdExterno: c?.items.get(l.sku)?.itemIdExterno ?? null,
@@ -260,18 +336,20 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                 />
               );
               // Texto de búsqueda sin datos del comprador (la dueña nunca los ve).
-              const textoBusqueda = [d.numeroPedido, d.guia, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
+              const textoBusqueda = [d.numeroPedido, d.guia, d.marketplace === "falabella" ? "falabella" : null, d.vendedoraNombre, c?.cuentaNickname, ...d.lineas.flatMap((l) => [l.titulo, l.sku])]
                 .filter(Boolean)
                 .join(" ")
                 .normalize("NFD")
                 .replace(/[\u0300-\u036f]/g, "")
                 .toLowerCase();
-              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, textoBusqueda, nodo };
+              // Misma fecha que muestra la fila (pedido, o creación del despacho).
+              const fecha = new Date(c?.fechaPedido ?? d.creadoTs).toISOString();
+              return { id: d.id, tiendaId: d.empresaVendedoraId, tienda: d.vendedoraNombre, estado: d.estado, fecha, textoBusqueda, nodo };
             })}
           />
         )
       ) : pestañaFiltro === "impresion" ? (
-        <ImpresionMasiva empresaId={empresa.id} />
+        <ImpresionMasiva empresaId={empresa.id} usuarioId={usuario.id} />
       ) : (
         <>
           <AutoRefrescoDespachos />
@@ -385,6 +463,14 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                                 bodega: convenioNombrePorId.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId) ?? "convenio",
                                 guia: convenioPorPedido.get(d.pedidoIdExterno)!.guia,
                                 automatico: convenioPorPedido.get(d.pedidoIdExterno)!.automatico,
+                                alertaStock: alertasStockVendedora.has(convenioPorPedido.get(d.pedidoIdExterno)!.id)
+                                  ? ETIQUETA_ALERTA_STOCK_CONVENIO[alertasStockVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id)!]
+                                  : null,
+                                skusSinMaestra: skusSinMaestraVendedora.get(convenioPorPedido.get(d.pedidoIdExterno)!.id) ?? [],
+                                motivoDevolucion: convenioPorPedido.get(d.pedidoIdExterno)!.motivoDevolucion
+                                  ? ETIQUETA_MOTIVO_DEVOLUCION[convenioPorPedido.get(d.pedidoIdExterno)!.motivoDevolucion as MotivoDevolucionConvenio]
+                                  : null,
+                                duena: duenaPorConvenio.get(convenioPorPedido.get(d.pedidoIdExterno)!.convenioId),
                               }
                             : null
                         }
@@ -405,6 +491,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
               </section>
             ))
           )}
+          <ConvenioFalabellaVendedora ordenes={ordenesFalabella} />
         </>
       )}
 
@@ -426,7 +513,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
 // recogida en el lote) abría una pestaña con el JSON crudo del error;
 // ahora pide con fetch y solo abre una pestaña (con un blob: URL
 // propio) si de verdad llegó un PDF.
-async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
+async function ImpresionMasiva({ empresaId, usuarioId }: { empresaId: string; usuarioId: string }) {
   const [resultado, saltadas, yaImpresas, cuentas] = await Promise.all([
     listarDespachosFiltrados(empresaId, {}),
     contarDespachosYaRecogidosSinImprimir(empresaId),
@@ -441,6 +528,26 @@ async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
     producto: itemsPorEnvio.get(d.shipmentIdExterno)?.map((i) => `${i.cantidad} x ${i.titulo}`).join(" · ") || null,
     estado: etiquetaEstadoEnvio(d.status, null),
   });
+  // #879: ventas de otros vendedores que salen de las bodegas de esta empresa
+  // (dueña). Solo pendientes, ready_to_ship y no Full; el POST lo revalida.
+  // Un bloque por vendedora + cuenta ML (el POST no mezcla).
+  const gruposConvenio = new Map<string, { titulo: string; filas: FilaImpresionMasiva[] }>();
+  for (const { despacho, contexto } of await listarDespachosConvenioComoDuenaConContexto(usuarioId, empresaId, { estado: "pendiente" })) {
+    if (!contexto || contexto.status !== "ready_to_ship" || contexto.logisticType === "fulfillment") continue;
+    const clave = `${despacho.empresaVendedoraId}:${contexto.cuentaNickname ?? ""}`;
+    const grupo = gruposConvenio.get(clave) ?? { titulo: `${despacho.vendedoraNombre} · cuenta ${contexto.cuentaNickname ?? "—"}`, filas: [] };
+    grupo.filas.push({
+      id: despacho.id,
+      shipmentIdExterno: "",
+      referencia: despacho.numeroPedido,
+      logisticType: contexto.logisticType,
+      status: contexto.status,
+      actualizadoTs: despacho.creadoTs,
+      producto: despacho.lineas.map((l) => `${l.cantidad} x ${l.titulo ?? l.sku}`).join(" · ") || null,
+      estado: etiquetaEstadoEnvio(contexto.status, null),
+    });
+    gruposConvenio.set(clave, grupo);
+  }
   const pendientesPorCuenta = agruparPorCuenta(resultado.despachos.map(aFila));
   const impresasPorCuenta = agruparPorCuenta(yaImpresas.map(aFila));
 
@@ -469,6 +576,19 @@ async function ImpresionMasiva({ empresaId }: { empresaId: string }) {
             <ImpresionMasivaForm filas={filas} etiquetaTipo={ETIQUETA_TIPO_DESPACHO} />
           </section>
         ))
+      )}
+      {gruposConvenio.size > 0 && (
+        <>
+          <h2 className={styles.tituloGrupo}>Ventas de otros vendedores</h2>
+          {[...gruposConvenio.entries()].map(([clave, g]) => (
+            <section key={clave}>
+              <h3 className={styles.tituloCuenta}>
+                {g.titulo} ({g.filas.length})
+              </h3>
+              <ImpresionMasivaForm convenio filas={g.filas} etiquetaTipo={ETIQUETA_TIPO_DESPACHO} />
+            </section>
+          ))}
+        </>
       )}
       {impresasPorCuenta.length > 0 && (
         <>

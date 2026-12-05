@@ -1968,10 +1968,10 @@ export const stockBodega = pgTable(
       foreignColumns: [skus.empresaId, skus.id],
     }).onDelete("restrict"),
     porSku: index("stock_bodega_empresa_sku_idx").on(t.empresaId, t.skuId),
-    // La última defensa contra vender lo que no hay: aunque un bug se
-    // saltara la validación de aplicarMovimientos, la base no deja un
-    // saldo negativo.
-    disponibleNoNegativo: check("stock_bodega_disponible_no_negativo", sql`${t.disponible} >= 0`),
+    // Reservado y en tránsito nunca negativos. El disponible SÍ puede quedar
+    // en negativo (regla de Sharel, 4-dic): el convenio de bodega aparta
+    // aunque no haya stock. Las salidas normales se siguen frenando en
+    // aplicarMovimientos (saldoValido).
     reservadoNoNegativo: check("stock_bodega_reservado_no_negativo", sql`${t.reservado} >= 0`),
     enTransitoNoNegativo: check("stock_bodega_en_transito_no_negativo", sql`${t.enTransito} >= 0`),
   })
@@ -2057,7 +2057,8 @@ export const kardexMovimientos = pgTable(
     ),
     saldosNoNegativos: check(
       "kardex_movimientos_saldos_no_negativos",
-      sql`${t.saldoDisponible} >= 0 AND ${t.saldoReservado} >= 0 AND ${t.saldoEnTransito} >= 0`
+      // Sin saldo_disponible (regla 4-dic): el convenio lo deja en negativo.
+      sql`${t.saldoReservado} >= 0 AND ${t.saldoEnTransito} >= 0`
     ),
   })
 );
@@ -3561,7 +3562,11 @@ export const despachosConvenio = pgTable(
     bodegaId: uuid("bodega_id").notNull().references(() => bodegas.id, { onDelete: "restrict" }),
     empresaDuenaId: uuid("empresa_duena_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
     empresaVendedoraId: uuid("empresa_vendedora_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+    // Refs #855: de qué marketplace es la venta. pedido_id no es FK, así que
+    // con 'falabella' guarda el id de pedidos_falabella (no de pedidos).
+    marketplace: text("marketplace").notNull().default("ml"),
     pedidoId: uuid("pedido_id").notNull(),
+    // Con Falabella, el OrderNumber que ve el cliente (no el OrderId interno).
     numeroPedido: text("numero_pedido").notNull(),
     tipoEnvio: text("tipo_envio"),
     vendedoraNombre: text("vendedora_nombre").notNull(),
@@ -3575,12 +3580,26 @@ export const despachosConvenio = pgTable(
     despachadoPor: uuid("despachado_por").references(() => usuarios.id, { onDelete: "set null" }),
     creadoTs: timestamp("creado_ts", { withTimezone: true }).notNull().defaultNow(),
     despachadoTs: timestamp("despachado_ts", { withTimezone: true }),
+    // «No puedo despachar» (Refs #855): la dueña devuelve el pedido a la
+    // tienda. Solo los escribe devolver_despacho_convenio (rls-setup.sql).
+    // Se conservan si la tienda luego elige «Lo despacho yo» (estado
+    // 'cancelado' + motivo no nulo = cancelado por la tienda, no por ML).
+    motivoDevolucion: text("motivo_devolucion"),
+    notaDevolucion: text("nota_devolucion"),
+    devueltoPor: uuid("devuelto_por").references(() => usuarios.id, { onDelete: "set null" }),
+    devueltoTs: timestamp("devuelto_ts", { withTimezone: true }),
   },
   (t) => ({
-    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.pedidoId),
+    pedidoUnico: unique("despachos_convenio_pedido_unico").on(t.empresaVendedoraId, t.marketplace, t.pedidoId),
+    marketplaceValido: check("despachos_convenio_marketplace_valido", sql`${t.marketplace} in ('ml', 'falabella')`),
     porDuena: index("despachos_convenio_duena_idx").on(t.empresaDuenaId, t.estado, t.creadoTs),
     porVendedora: index("despachos_convenio_vendedora_idx").on(t.empresaVendedoraId, t.creadoTs),
-    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado')`),
+    estadoValido: check("despachos_convenio_estado_valido", sql`${t.estado} in ('pendiente', 'despachado', 'cancelado', 'devuelto')`),
+    motivoDevolucionValido: check(
+      "despachos_convenio_motivo_devolucion_valido",
+      sql`${t.motivoDevolucion} is null or ${t.motivoDevolucion} in ('sin_stock', 'producto_danado', 'otro')`
+    ),
+    notaDevolucionLargo: check("despachos_convenio_nota_devolucion_largo", sql`${t.notaDevolucion} is null or char_length(${t.notaDevolucion}) <= 300`),
     reservaValida: check("despachos_convenio_stock_reserva_valida", sql`${t.stockReserva} in ('sin_reserva', 'reservado', 'confirmado', 'liberado')`),
   })
 );

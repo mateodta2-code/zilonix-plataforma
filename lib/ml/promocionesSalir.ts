@@ -1,4 +1,4 @@
-import { idOfertaPromocionMl, LimiteMercadoLibreError, salirDePromocionMl, TIPOS_SALIR_CON_OFERTA, type PromocionCrudaMl, type RespuestaPromocionMl } from "@/lib/ml/cliente";
+import { idOfertaPromocionMl, leerPromocionesItemMl, LimiteMercadoLibreError, salirDePromocionMl, TIPOS_SALIR_CON_OFERTA, type PromocionCrudaMl, type RespuestaPromocionMl } from "@/lib/ml/cliente";
 import { msDeReintento429 } from "@/lib/ml/reintento-429";
 
 // Extraído de app/api/ml/promociones/participando/salir/route.ts para
@@ -63,5 +63,32 @@ export async function salirDePromocionConReintento(
       }
       throw error;
     }
+  }
+}
+
+// Caso real (4-dic, Frank ML BGT): en «Precio inteligente» ML acepta el
+// DELETE (200) pero, si la cuenta tiene la participación automática
+// prendida, vuelve a inscribir el producto solo (de ACTIVA pasa a
+// PROGRAMADA). Tras una salida exitosa se espera un momento y se vuelve a
+// leer: devuelve los tipos (de los pedidos) que SIGUEN started/pending.
+// null = no se pudo releer (entonces no se afirma nada y queda «Salió»).
+let esperaAntesDeReleerMs = 2000;
+// Solo para pruebas: sin la espera real de 2 s.
+export function fijarEsperaReleerParaPruebas(ms: number): void {
+  esperaAntesDeReleerMs = ms;
+}
+export async function tiposQueSiguenActivos(itemId: string, token: string, tipos: string[]): Promise<Set<string> | null> {
+  if (tipos.length === 0) return new Set();
+  await esperar(esperaAntesDeReleerMs);
+  try {
+    const lectura = await leerPromocionesItemMl(itemId, token);
+    if (lectura.estado !== "ok") return null;
+    const siguen = new Set<string>();
+    for (const p of lectura.promociones) {
+      if (typeof p.type === "string" && tipos.includes(p.type) && (p.status === "started" || p.status === "pending")) siguen.add(p.type);
+    }
+    return siguen;
+  } catch {
+    return null; // releer es solo para avisar; nunca convierte un éxito en error
   }
 }

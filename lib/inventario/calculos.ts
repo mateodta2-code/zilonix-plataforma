@@ -84,8 +84,17 @@ export function aplicarDelta(saldo: Saldo, delta: Delta): Saldo {
   };
 }
 
-export function saldoValido(saldo: Saldo): boolean {
-  return saldo.disponible >= 0 && saldo.reservado >= 0 && saldo.enTransito >= 0;
+// Reservado y en tránsito nunca bajan de 0. El disponible SÍ puede estar en
+// negativo (regla de Sharel, 4-dic: el convenio de bodega aparta aunque no
+// haya stock y el saldo de la dueña queda debiendo). Un negativo que ya
+// existe no bloquea lo que lo sube o no lo toca (entrada, ajuste que suma,
+// traslado que llega, liberar o confirmar): una entrada de +2 sobre −3 deja
+// −1 y es válida. Lo que lo baja (salida, ajuste que resta, reserva, traslado
+// que sale) solo pasa si el disponible queda en 0 o más. Sin `delta` se exige
+// la regla estricta de siempre.
+export function saldoValido(saldo: Saldo, delta?: Delta): boolean {
+  if (saldo.reservado < 0 || saldo.enTransito < 0) return false;
+  return saldo.disponible >= 0 || (delta !== undefined && delta.disponible >= 0);
 }
 
 // Cuántos kits completos se pueden armar con lo que hay. Un kit sin
@@ -101,8 +110,18 @@ export function stockDerivadoKit(componentes: { skuId: string; cantidad: number 
   return minimo;
 }
 
+// Suma de lo publicable entre varias bodegas (o SKU): cada saldo cuenta desde
+// 0. Un negativo (convenio sin stock, regla 4-dic) nunca resta lo que hay en
+// otra bodega ni llega negativo a ML o Falabella.
+export function sumarPublicable(saldos: Iterable<number>): number {
+  let total = 0;
+  for (const s of saldos) total += Math.max(0, s);
+  return total;
+}
+
 // Lo que se manda a ML: el disponible sumado de las bodegas que cuentan
-// para lo publicado, menos el colchón. Nunca negativo.
+// para lo publicado (cada una ya llevada a 0 con sumarPublicable), menos el
+// colchón. Nunca negativo.
 export function cantidadAPublicar(disponibleAgregado: number, bufferMl: number): number {
   return Math.max(0, disponibleAgregado - Math.max(0, bufferMl));
 }
