@@ -1,10 +1,10 @@
 import { randomUUID } from "crypto";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbComoEmpresa } from "@/db/empresa-context";
 import { db } from "@/db";
 import { crearCuentaMlDePrueba, crearPedidoDePrueba, crearVentaDePrueba, lineaDePrueba } from "@/db/test-utils/venta";
-import { bodegas, cuentasMl, despachosMl, empresas, pedidoItems, pedidos, pedidosFinanzas, skus, stockBodega, usuarios } from "@/db/schema";
+import { auditoria, bodegas, cuentasMl, despachosMl, empresas, pedidoItems, pedidos, pedidosFinanzas, skus, stockBodega, usuarios } from "@/db/schema";
 import { crearBodega } from "@/lib/inventario/bodegas";
 import { cifrarToken } from "@/lib/cifrado";
 import { LARGO_MAXIMO_BUSQUEDA, normalizarParametro, PAGINA_MAXIMA } from "@/lib/filtros-listado";
@@ -769,7 +769,7 @@ describe("tarjetas de Despachos — Fase 1 (gate, marcar/deshacer, listarTarjeta
   });
 
   it("deshacerDespachado: dentro de la ventana de 10 minutos, vuelve a 'pendientes'", async () => {
-    await deshacerDespachado(empresaId, despachoFlexId);
+    await deshacerDespachado(empresaId, despachoFlexId, usuarioId);
     const [fila] = await dbComoEmpresa(empresaId, (tx) => tx.select().from(despachosMl).where(eq(despachosMl.id, despachoFlexId)));
     expect(fila.despachadoTs).toBeNull();
     expect(fila.despachadoPor).toBeNull();
@@ -778,8 +778,23 @@ describe("tarjetas de Despachos — Fase 1 (gate, marcar/deshacer, listarTarjeta
     expect(pendientes.map((d) => d.id)).toContain(despachoFlexId);
   });
 
+  it("marcar y deshacer despachado quedan en auditoría con la guía y el número de pedido (pedido de Johnny)", async () => {
+    const registros = await dbComoEmpresa(empresaId, (tx) =>
+      tx
+        .select({ accion: auditoria.accion, usuarioId: auditoria.usuarioId, valorNuevo: auditoria.valorNuevo, valorAnterior: auditoria.valorAnterior, detalle: auditoria.detalle })
+        .from(auditoria)
+        .where(and(eq(auditoria.empresaId, empresaId), eq(auditoria.entidadId, despachoFlexId)))
+        .orderBy(asc(auditoria.ts))
+    );
+    expect(registros.map((r) => r.accion)).toEqual(["despacho_ml.despachar", "despacho_ml.deshacer"]);
+    expect(registros.every((r) => r.usuarioId === usuarioId)).toBe(true);
+    expect(registros[0].valorNuevo).toBe("FLEX-1");
+    expect(registros[0].detalle).toContain("guía FLEX-1");
+    expect(registros[1].valorAnterior).toBe("FLEX-1");
+  });
+
   it("deshacerDespachado: sobre algo que ya no estaba marcado es un no-op, nunca un error", async () => {
-    await expect(deshacerDespachado(empresaId, despachoFlexId)).resolves.toBeUndefined();
+    await expect(deshacerDespachado(empresaId, despachoFlexId, usuarioId)).resolves.toBeUndefined();
   });
 
   it("deshacerDespachado: pasada la ventana de 10 minutos, tira VentanaDeshacerVencidaError y NO deshace", async () => {
@@ -789,7 +804,7 @@ describe("tarjetas de Despachos — Fase 1 (gate, marcar/deshacer, listarTarjeta
     await dbComoEmpresa(empresaId, (tx) =>
       tx.update(despachosMl).set({ despachadoTs: new Date(Date.now() - VENTANA_DESHACER_MS - 1_000) }).where(eq(despachosMl.id, despachoFlexId))
     );
-    await expect(deshacerDespachado(empresaId, despachoFlexId)).rejects.toThrow(VentanaDeshacerVencidaError);
+    await expect(deshacerDespachado(empresaId, despachoFlexId, usuarioId)).rejects.toThrow(VentanaDeshacerVencidaError);
     const [fila] = await dbComoEmpresa(empresaId, (tx) => tx.select().from(despachosMl).where(eq(despachosMl.id, despachoFlexId)));
     expect(fila.despachadoTs).not.toBeNull(); // sigue marcado, no se deshizo
   });
@@ -797,7 +812,7 @@ describe("tarjetas de Despachos — Fase 1 (gate, marcar/deshacer, listarTarjeta
   it("marcarDespachado y deshacerDespachado sobre un id que no existe: DespachoNoEncontradoError", async () => {
     const idInexistente = randomUUID();
     await expect(marcarDespachado(empresaId, idInexistente, usuarioId)).rejects.toThrow(DespachoNoEncontradoError);
-    await expect(deshacerDespachado(empresaId, idInexistente)).rejects.toThrow(DespachoNoEncontradoError);
+    await expect(deshacerDespachado(empresaId, idInexistente, usuarioId)).rejects.toThrow(DespachoNoEncontradoError);
   });
 
   it("aislamiento A/B: empresa B nunca ve, marca ni deshace una tarjeta de la empresa A", async () => {

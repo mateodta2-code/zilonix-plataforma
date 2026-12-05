@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, gte, ilike, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { db } from "@/db";
 import { dbComoEmpresa } from "@/db/empresa-context";
-import { bodegas, kardexMovimientos, skus, usuarios } from "@/db/schema";
+import { bodegas, despachosMl, kardexMovimientos, pedidos, skus, usuarios } from "@/db/schema";
 import { esUuid, TIPOS_MOVIMIENTO, type TipoMovimiento } from "@/lib/inventario/calculos";
 import { limitesDiaBogota, normalizarParametro, normalizarTextoBusqueda, parsearPagina, patronBusquedaLike } from "@/lib/filtros-listado";
 import { fechaArchivoBogota } from "@/lib/csv-exportar";
@@ -138,6 +138,16 @@ export type FilaTrazabilidad = {
   responsableEmail: string | null;
   referenciaId: string | null;
   nota: string | null;
+  // Pedido de Johnny (5-dic): la trazabilidad dice a qué guía de Mercado
+  // Libre pertenece cada movimiento de un pedido, sin digitarla a mano
+  // como en el sistema anterior. NO se guarda en el kardex (es
+  // append-only y la guía puede llegar después que la reserva): se lee
+  // del despacho del mismo pedido (despachos_ml) al consultar. Solo
+  // origen pedido_ml; en el resto quedan en null.
+  pedidoNumero: string | null;
+  guiaMl: string | null;
+  despachadoTs: Date | null;
+  despachadoPorNombre: string | null;
 };
 
 // Unidades FÍSICAS en la bodega = disponible + reservado: una unidad
@@ -161,7 +171,7 @@ export const TOPE_EXPORTAR_TRAZABILIDAD = 50_000;
 // Misma consulta para la pantalla y el CSV. Todo valor llega validado
 // por parsearFiltroTrazabilidad y entra como parámetro, nunca como SQL:
 // los fragmentos sql`` de movimiento son FIJOS, elegidos por el valor.
-function consultaTrazabilidadTx(tx: Tx, empresaId: string, filtro: FiltroTrazabilidad) {
+function consultaTrazabilidadTx(tx: Tx, empresaId: string, filtro: FiltroTrazabilidad, pedidosDeLaBusqueda: string[] = []) {
   const condiciones: SQL[] = [eq(kardexMovimientos.empresaId, empresaId)];
   if (filtro.skuId) condiciones.push(eq(kardexMovimientos.skuId, filtro.skuId));
   if (filtro.bodegaId) condiciones.push(eq(kardexMovimientos.bodegaId, filtro.bodegaId));
@@ -174,7 +184,15 @@ function consultaTrazabilidadTx(tx: Tx, empresaId: string, filtro: FiltroTrazabi
   if (filtro.responsable === "sistema") condiciones.push(eq(kardexMovimientos.actorTipo, "sistema"));
   else if (filtro.responsable) condiciones.push(eq(kardexMovimientos.usuarioId, filtro.responsable));
   const patron = patronBusquedaLike(filtro.busqueda);
-  if (patron) condiciones.push(or(ilike(skus.nombre, patron), ilike(skus.codigo, patron))!);
+  if (patron) {
+    // Una búsqueda que es un número de guía o de pedido de ML también
+    // trae los movimientos de ese pedido (los ids ya vienen resueltos
+    // por pedidosDeBusquedaTx, siempre como valores).
+    const porPedido = pedidosDeLaBusqueda.length
+      ? and(eq(kardexMovimientos.origen, "pedido_ml"), inArray(kardexMovimientos.referenciaId, pedidosDeLaBusqueda))
+      : undefined;
+    condiciones.push(or(ilike(skus.nombre, patron), ilike(skus.codigo, patron), porPedido)!);
+  }
 
   return tx
     .select({
@@ -206,8 +224,105 @@ function consultaTrazabilidadTx(tx: Tx, empresaId: string, filtro: FiltroTrazabi
 
 type FilaCruda = Awaited<ReturnType<typeof consultaTrazabilidadTx>>[number];
 
-function aFila(f: FilaCruda): FilaTrazabilidad {
-  return { ...f, ...calcularSaldos(f) };
+// Un número de guía (shipment) o de pedido de ML: solo dígitos. Un
+// texto con letras se busca solo como producto o SKU.
+const NUMERO_ML_RE = /^\d{6,20}$/;
+export function esNumeroMl(texto: string | undefined): texto is string {
+  return typeof texto === "string" && NUMERO_ML_RE.test(texto);
+}
+
+// Ids (texto) de los pedidos de ESTA empresa cuya guía o número de
+// pedido es exactamente lo buscado. Igualdad exacta, nunca LIKE: un
+// número parcial traería pedidos ajenos a lo que se busca.
+async function pedidosDeBusquedaTx(tx: Tx, empresaId: string, busqueda: string | undefined): Promise<string[]> {
+  if (!esNumeroMl(busqueda)) return [];
+  // En serie, no Promise.all: comparten la misma transacción.
+  const porGuia = await tx
+    .select({ pedidoId: despachosMl.pedidoId })
+    .from(despachosMl)
+    .where(and(eq(despachosMl.empresaId, empresaId), eq(despachosMl.shipmentIdExterno, busqueda)));
+  const porNumero = await tx
+    .select({ pedidoId: pedidos.id })
+    .from(pedidos)
+    .where(and(eq(pedidos.empresaId, empresaId), eq(pedidos.pedidoIdExterno, busqueda)));
+  return [...new Set([...porGuia, ...porNumero].map((f) => f.pedidoId))];
+}
+
+export type DespachoDePedido = {
+  pedidoId: string;
+  pedidoNumero: string;
+  guiaMl: string | null;
+  despachadoTs: Date | null;
+  despachadoPorNombre: string | null;
+};
+
+export type ResumenDespacho = Pick<FilaTrazabilidad, "pedidoNumero" | "guiaMl" | "despachadoTs" | "despachadoPorNombre">;
+
+const SIN_DESPACHO: ResumenDespacho = { pedidoNumero: null, guiaMl: null, despachadoTs: null, despachadoPorNombre: null };
+
+// PURA. Un pedido de ML puede tener más de un envío (paquete partido):
+// las guías van todas, sin repetir y en orden; el despacho que cuenta es
+// el más reciente que alguien marcó.
+export function resumirDespachos(registros: DespachoDePedido[]): Map<string, ResumenDespacho> {
+  const porPedido = new Map<string, ResumenDespacho & { guias: Set<string> }>();
+  for (const r of registros) {
+    const actual = porPedido.get(r.pedidoId) ?? { ...SIN_DESPACHO, pedidoNumero: r.pedidoNumero, guias: new Set<string>() };
+    if (r.guiaMl) actual.guias.add(r.guiaMl);
+    if (r.despachadoTs && (!actual.despachadoTs || r.despachadoTs > actual.despachadoTs)) {
+      actual.despachadoTs = r.despachadoTs;
+      actual.despachadoPorNombre = r.despachadoPorNombre;
+    }
+    porPedido.set(r.pedidoId, actual);
+  }
+  const resultado = new Map<string, ResumenDespacho>();
+  for (const [pedidoId, { guias, ...resto }] of porPedido) {
+    resultado.set(pedidoId, { ...resto, guiaMl: guias.size ? [...guias].sort().join(", ") : null });
+  }
+  return resultado;
+}
+
+// Ids de pedido (los de origen pedido_ml) de unas filas del kardex.
+export function pedidosDeFilas(filas: Pick<FilaCruda, "origen" | "referenciaId">[]): string[] {
+  const ids = new Set<string>();
+  for (const f of filas) if (f.origen === "pedido_ml" && esUuid(f.referenciaId)) ids.add(f.referenciaId);
+  return [...ids];
+}
+
+// De a lotes para no mandar un IN gigante en la descarga de 50.000 filas.
+const LOTE_PEDIDOS = 1000;
+
+// Una consulta por lote (no una subconsulta por fila): la descarga puede
+// traer decenas de miles de movimientos. Lee con la misma transacción de
+// la empresa, así RLS acota pedidos y despachos a ella.
+async function despachosDePedidosTx(tx: Tx, empresaId: string, pedidoIds: string[]): Promise<Map<string, ResumenDespacho>> {
+  const registros: DespachoDePedido[] = [];
+  for (let i = 0; i < pedidoIds.length; i += LOTE_PEDIDOS) {
+    const lote = pedidoIds.slice(i, i + LOTE_PEDIDOS);
+    registros.push(
+      ...(await tx
+        .select({
+          pedidoId: pedidos.id,
+          pedidoNumero: pedidos.pedidoIdExterno,
+          guiaMl: despachosMl.shipmentIdExterno,
+          despachadoTs: despachosMl.despachadoTs,
+          despachadoPorNombre: usuarios.nombre,
+        })
+        .from(pedidos)
+        .leftJoin(despachosMl, and(eq(despachosMl.empresaId, pedidos.empresaId), eq(despachosMl.pedidoId, pedidos.id)))
+        .leftJoin(usuarios, eq(usuarios.id, despachosMl.despachadoPor))
+        .where(and(eq(pedidos.empresaId, empresaId), inArray(pedidos.id, lote))))
+    );
+  }
+  return resumirDespachos(registros);
+}
+
+async function aFilasTx(tx: Tx, empresaId: string, crudas: FilaCruda[]): Promise<FilaTrazabilidad[]> {
+  const despachos = await despachosDePedidosTx(tx, empresaId, pedidosDeFilas(crudas));
+  return crudas.map((f) => ({
+    ...f,
+    ...calcularSaldos(f),
+    ...((f.origen === "pedido_ml" && f.referenciaId && despachos.get(f.referenciaId)) || SIN_DESPACHO),
+  }));
 }
 
 export async function listarTrazabilidad(
@@ -219,10 +334,11 @@ export async function listarTrazabilidad(
   return dbComoEmpresa(empresaId, async (tx) => {
     // Una fila de más para saber si hay página siguiente sin contar toda
     // la tabla (el kardex solo crece).
-    const filas = await consultaTrazabilidadTx(tx, empresaId, filtro)
+    const pedidosBuscados = await pedidosDeBusquedaTx(tx, empresaId, filtro.busqueda);
+    const filas = await consultaTrazabilidadTx(tx, empresaId, filtro, pedidosBuscados)
       .limit(TAMANO_PAGINA_TRAZABILIDAD + 1)
       .offset((p - 1) * TAMANO_PAGINA_TRAZABILIDAD);
-    return { filas: filas.slice(0, TAMANO_PAGINA_TRAZABILIDAD).map(aFila), pagina: p, hayMas: filas.length > TAMANO_PAGINA_TRAZABILIDAD };
+    return { filas: await aFilasTx(tx, empresaId, filas.slice(0, TAMANO_PAGINA_TRAZABILIDAD)), pagina: p, hayMas: filas.length > TAMANO_PAGINA_TRAZABILIDAD };
   });
 }
 
@@ -232,8 +348,9 @@ export async function listarTrazabilidadParaExportar(
   tope: number = TOPE_EXPORTAR_TRAZABILIDAD
 ): Promise<{ filas: FilaTrazabilidad[]; recortado: boolean }> {
   return dbComoEmpresa(empresaId, async (tx) => {
-    const filas = await consultaTrazabilidadTx(tx, empresaId, filtro).limit(tope + 1);
-    return { filas: filas.slice(0, tope).map(aFila), recortado: filas.length > tope };
+    const pedidosBuscados = await pedidosDeBusquedaTx(tx, empresaId, filtro.busqueda);
+    const filas = await consultaTrazabilidadTx(tx, empresaId, filtro, pedidosBuscados).limit(tope + 1);
+    return { filas: await aFilasTx(tx, empresaId, filas.slice(0, tope)), recortado: filas.length > tope };
   });
 }
 
