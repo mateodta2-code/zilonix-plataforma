@@ -568,6 +568,13 @@
       "when": 1796482442153,
       "tag": "0080_rainy_risque",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796495863308,
+      "tag": "0081_woozy_loa",
+      "breakpoints": true
     }
   ]
 }
