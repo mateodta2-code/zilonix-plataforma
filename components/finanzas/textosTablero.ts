@@ -60,7 +60,8 @@ export function detalleUtilidadMes(tablero: TableroMes, utilidad: UtilidadMes): 
 }
 
 // Issue #809 — notas de Falabella en la utilidad de Inicio. Solo salen las
-// que aplican (con 0 no hay ruido); las estimadas nunca suman. `fmt`
+// que aplican (con 0 no hay ruido). Las estimadas SÍ suman (4-dic) y la
+// nota dice cuánto de la cifra es estimado. `fmt`
 // formatea un monto con la moneda de los datos.
 export function notasUtilidadFalabella(utilidad: UtilidadMes, fmt: (monto: string) => string): string[] {
   const f = utilidad.falabella;
@@ -71,7 +72,8 @@ export function notasUtilidadFalabella(utilidad: UtilidadMes, fmt: (monto: strin
     return notas;
   }
   if (f.incluida && utilidad.utilidadMl !== undefined && f.utilidad !== null) {
-    notas.push(`Mercado Libre ${utilidad.utilidadMl === null ? "—" : fmt(utilidad.utilidadMl)} · Falabella ${fmt(f.utilidad)}`);
+    const desglose = f.utilidadConfirmada !== null && f.ordenesEstimadas > 0 ? ` (confirmado ${fmt(f.utilidadConfirmada)} + estimado ${fmt(f.utilidadEstimadas)})` : "";
+    notas.push(`Mercado Libre ${utilidad.utilidadMl === null ? "—" : fmt(utilidad.utilidadMl)} · Falabella ${fmt(f.utilidad)}${desglose}`);
   } else if (!f.incluida) {
     notas.push("Falabella aún no tiene reporte de transacciones en este período: su utilidad no está incluida");
   }
@@ -82,8 +84,8 @@ export function notasUtilidadFalabella(utilidad: UtilidadMes, fmt: (monto: strin
     f.ordenesConflicto > 0 ? `${plural(f.ordenesConflicto, "en conflicto", "en conflicto")}` : null,
   ].filter((x): x is string => x !== null);
   if (noEntran.length > 0 && f.incluida) notas.push(`Falabella: ${noEntran.join(" y ")} no entran`);
-  if (f.ordenesEstimadas > 0) {
-    notas.push(`Falabella: ${plural(f.ordenesEstimadas, "orden estimada", "órdenes estimadas")}, ≈ ${fmt(f.utilidadEstimadas)}, no incluidas`);
+  if (f.incluida && f.ordenesEstimadas > 0) {
+    notas.push(`Falabella incluye ${plural(f.ordenesEstimadas, "orden estimada", "órdenes estimadas")} (≈ ${fmt(f.utilidadEstimadas)}), sin reporte de transacciones todavía`);
   }
   return notas;
 }
