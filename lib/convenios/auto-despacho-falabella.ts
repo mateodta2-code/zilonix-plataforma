@@ -4,7 +4,7 @@ import { conveniosBodega, costosSku, cuentasFalabella, despachosConvenio, pedido
 import { conveniosParaDecision, terceroPorSkuParaDecision, type Tx } from "./auto-despacho";
 import { enviarPedidoFalabellaAConvenio } from "./despachos";
 import { clasificarEstadoFalabella, lineasFalabellaConvenio, pedidoFalabellaParaRegla, skusFalabellaDeItems } from "./falabella-reglas";
-import { decidirDespachoAutomatico, HORAS_VENTA_RECIENTE_AUTOMATICO, MENSAJE_SIN_DESPACHO_AUTOMATICO, type DecisionAutomatica } from "./reglas";
+import { decidirDespachoAutomatico, HORAS_VENTA_RECIENTE_AUTOMATICO, mensajeSinDespachoAutomatico, type DecisionAutomatica } from "./reglas";
 
 // Convenio de bodega con órdenes de Falabella (Refs #855). Mismas reglas que
 // ML (decidirDespachoAutomatico) y misma creación (crearDespachoConvenioTx vía
@@ -195,7 +195,7 @@ export async function listarOrdenesFalabellaParaConvenio(empresaId: string, ahor
         cuenta: f.cuenta,
         fecha: f.fecha,
         lineas,
-        motivoSinDespacho: e && !e.conDespacho && !e.decision.despachar ? MENSAJE_SIN_DESPACHO_AUTOMATICO[e.decision.motivo] : null,
+        motivoSinDespacho: e && !e.conDespacho && !e.decision.despachar ? mensajeSinDespachoAutomatico(e.decision) : null,
       };
     });
   });

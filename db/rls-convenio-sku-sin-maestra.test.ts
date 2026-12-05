@@ -8,7 +8,7 @@ import { crearBodega } from "../lib/inventario/bodegas";
 import { aplicarMovimientos } from "../lib/inventario/movimientos";
 import { cambiarVisibilidadBodega, decidirConvenio, listarConvenios, solicitarConvenio } from "../lib/convenios/bodegas";
 import { despacharAutomaticoAConvenio } from "../lib/convenios/auto-despacho";
-import { listarDespachosConvenioComoVendedora } from "../lib/convenios/despachos";
+import { enviarPedidoAConvenio, listarDespachosConvenioComoVendedora } from "../lib/convenios/despachos";
 import { alertasStockConvenioComoVendedora, skusPendientesDeMaestra, skusSinMaestraPorDespacho } from "../lib/convenios/alertas-stock";
 
 // Refs #855 — orden 2000019998006962 de Mango, SKU FULFAR6020: la dueña
@@ -121,9 +121,12 @@ describe("convenio: SKU de la dueña que no está en la maestra de la vendedora"
     expect(await skusPendientesDeMaestra(B, despachos)).toEqual([]);
   });
 
-  it("«SKU no existe en la bodega» solo si la dueña no tiene el código", async () => {
+  // Desde el 5-dic (Refs #855) solo el envío MANUAL lleva a la dueña un SKU que no tiene.
+  it("«SKU no existe en la bodega» solo si la dueña no tiene el código (envío manual)", async () => {
     const pedidoId = await ventaDeB("NO-ESTA");
-    expect((await despacharAutomaticoAConvenio(B, pedidoId)).creado).toBe(true);
+    expect(await despacharAutomaticoAConvenio(B, pedidoId)).toMatchObject({ creado: false, motivo: "sku_otro_proveedor" });
+    const [{ numero }] = await dbComoEmpresa(B, (tx) => tx.select({ numero: pedidos.pedidoIdExterno }).from(pedidos).where(eq(pedidos.id, pedidoId)));
+    expect((await enviarPedidoAConvenio(B, usuarioB, numero, convenioA)).despachoId).toBeTruthy();
     const despachos = await listarDespachosConvenioComoVendedora(B);
     const d = despachos.find((x) => x.pedidoId === pedidoId)!;
     expect((await alertasStockConvenioComoVendedora(B, despachos)).get(d.id)).toBe("sku_no_existe");

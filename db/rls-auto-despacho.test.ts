@@ -81,24 +81,24 @@ describe("despacho automático al convenio", () => {
     expect(stock.r).toBeGreaterThan(0);
   });
 
-  it("sin stock suficiente o SKU que no existe en la dueña → se despacha igual (regla 4-dic)", async () => {
+  // Regla de Sharel (5-dic, Refs #855): sin stock entra igual; un SKU que no
+  // existe en la dueña (otro proveedor) ya no entra solo y queda explicado.
+  it("sin stock suficiente → se despacha igual; SKU que no existe en la dueña → no", async () => {
     const sinStock = await ventaDeB({ cantidad: 99 });
     const otroSku = await ventaDeB({ sku: "NO-ESTA" });
     expect((await despacharAutomaticoAConvenio(B, sinStock)).creado).toBe(true);
-    expect((await despacharAutomaticoAConvenio(B, otroSku)).creado).toBe(true);
-    expect(await despachosDeB()).toHaveLength(3);
-    // El SKU que no existe en la dueña va sin reserva.
-    const [sinSku] = (await despachosDeB()).filter((d) => d.pedidoId === otroSku);
-    expect(sinSku.stockReserva).toBe("sin_reserva");
+    expect(await despacharAutomaticoAConvenio(B, otroSku)).toEqual({ creado: false, motivo: "sku_otro_proveedor" });
+    expect(await despachosDeB()).toHaveLength(2);
     const nums = await dbComoEmpresa(B, (tx) => tx.select({ n: pedidos.pedidoIdExterno, id: pedidos.id }).from(pedidos));
     const motivos = await motivosSinDespachoAutomatico(B, nums.map((n) => n.n));
     expect(motivos.get(nums.find((n) => n.id === sinStock)!.n)).toBeUndefined();
+    expect(motivos.get(nums.find((n) => n.id === otroSku)!.n)).toMatch(/producto de otro proveedor/);
   });
 
   it("venta vieja → ninguno", async () => {
     const vieja = await ventaDeB({ fecha: new Date(Date.now() - 100 * 3600_000) });
     expect((await despacharAutomaticoAConvenio(B, vieja)).creado).toBe(false);
-    expect(await despachosDeB()).toHaveLength(3);
+    expect(await despachosDeB()).toHaveLength(2);
   });
 
   it("la vendedora C no ve ni dispara despachos de B", async () => {

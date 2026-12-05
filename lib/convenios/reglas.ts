@@ -66,6 +66,7 @@ export type MotivoSinDespachoAutomatico =
   | "venta_vieja"
   | "convenio_inactivo"
   | "sku_no_coincide"
+  | "sku_otro_proveedor"
   | "proveedor_no_coincide";
 
 export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico, string> = {
@@ -75,6 +76,7 @@ export const MENSAJE_SIN_DESPACHO_AUTOMATICO: Record<MotivoSinDespachoAutomatico
   venta_vieja: "No se despachó solo: la venta no es reciente",
   convenio_inactivo: "No se despachó solo: el convenio no está activo",
   sku_no_coincide: "No se despachó solo: el SKU no está en el convenio",
+  sku_otro_proveedor: "No se despachó solo: producto de otro proveedor, no va a la bodega del convenio",
   proveedor_no_coincide: "No se despachó solo: algún producto no es de este proveedor",
 };
 
@@ -85,6 +87,9 @@ export type ConvenioParaDecision = {
   creadoTs: Date;
   decididoTs: Date | null;
   terceroId: string | null;
+  // Nombre de la empresa dueña (snapshot del convenio), solo para el aviso
+  // «Producto de otro proveedor, no va a <dueña>».
+  duenaNombre?: string;
   // Modo bodega: disponible por SKU (en mayúscula) de SU bodega. Modo proveedor: se ignora.
   // Ya no decide si se despacha (regla de Sharel, 4-dic): solo elige el
   // convenio donde existen todos los SKU cuando hay más de uno.
@@ -100,7 +105,16 @@ export type EntradaDecisionAutomatica = {
   ahora: Date;
 };
 
-export type DecisionAutomatica = { despachar: true; convenioId: string } | { despachar: false; motivo: MotivoSinDespachoAutomatico };
+export type DecisionAutomatica =
+  | { despachar: true; convenioId: string }
+  | { despachar: false; motivo: MotivoSinDespachoAutomatico; duenaNombre?: string };
+
+// Texto del aviso en Pendientes. Con «sku_otro_proveedor» nombra a la dueña
+// cuando se sabe (todas las bodegas recientes son de la misma empresa).
+export function mensajeSinDespachoAutomatico(d: { motivo: MotivoSinDespachoAutomatico; duenaNombre?: string }): string {
+  if (d.motivo === "sku_otro_proveedor" && d.duenaNombre) return `No se despachó solo: producto de otro proveedor, no va a ${d.duenaNombre}`;
+  return MENSAJE_SIN_DESPACHO_AUTOMATICO[d.motivo];
+}
 
 export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): DecisionAutomatica {
   const no = (motivo: MotivoSinDespachoAutomatico): DecisionAutomatica => ({ despachar: false, motivo });
@@ -117,16 +131,18 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
     return no("sku_no_coincide");
   }
   const limite = e.ahora.getTime() - HORAS_VENTA_RECIENTE_AUTOMATICO * 3600_000;
-  // Regla de Sharel (4-dic, orden 2000019990142964): con un convenio de
-  // BODEGA activo el pedido llega SIEMPRE a la dueña, haya o no stock. La
-  // falta de stock ya no es motivo (la reserva deja el saldo en negativo y la
-  // tarjeta dice «Sin stock, escalar a la tienda»), y un SKU que no existe en
-  // la dueña tampoco: va sin reserva y la tarjeta dice «SKU no existe en la
-  // bodega». Se prefiere el primer convenio donde existen todos los SKU; si
-  // ninguno los tiene, el primer convenio de bodega reciente.
+  // Regla de Sharel (5-dic, Refs #855; reemplaza la del 4-dic): un pedido va
+  // al convenio de BODEGA solo si TODOS sus SKU existen en la dueña
+  // (c.stock.has), haya o no stock — sin stock la reserva deja el saldo en
+  // negativo y la tarjeta dice «Sin stock, escalar a la tienda». Si algún SKU
+  // no existe en ninguna bodega reciente (producto de otro proveedor, o un
+  // pedido mezclado, que no se parte), NO va: se queda en Pendientes de la
+  // tienda con «sku_otro_proveedor». Antes iba igual a la primera bodega y la
+  // dueña recibía tarjetas «SKU no existe en la bodega» que no eran suyas.
   let peor: MotivoSinDespachoAutomatico = "venta_vieja";
   let hayReciente = false;
-  let bodegaDeRespaldo: string | null = null;
+  const duenasSinSku = new Set<string>();
+  let hayBodegaSinSku = false;
   for (const c of activos) {
     if (e.pedido.fecha.getTime() < limite || (c.decididoTs && e.pedido.fecha.getTime() <= c.decididoTs.getTime())) continue;
     hayReciente = true;
@@ -136,8 +152,12 @@ export function decidirDespachoAutomatico(e: EntradaDecisionAutomatica): Decisio
       continue;
     }
     if (lineas.every((l) => c.stock.has(l.sku))) return { despachar: true, convenioId: c.id };
-    bodegaDeRespaldo ??= c.id;
+    hayBodegaSinSku = true;
+    duenasSinSku.add(c.duenaNombre ?? "");
   }
-  if (bodegaDeRespaldo) return { despachar: true, convenioId: bodegaDeRespaldo };
+  if (hayBodegaSinSku) {
+    const [unica] = duenasSinSku;
+    return duenasSinSku.size === 1 && unica ? { despachar: false, motivo: "sku_otro_proveedor", duenaNombre: unica } : no("sku_otro_proveedor");
+  }
   return no(hayReciente ? peor : "venta_vieja");
 }

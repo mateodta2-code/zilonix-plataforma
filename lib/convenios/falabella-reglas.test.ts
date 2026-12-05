@@ -49,11 +49,11 @@ describe("plazoFalabella", () => {
 
 describe("decisión con una orden de Falabella", () => {
   const ahora = new Date("2026-12-05T15:00:00Z");
-  const convenio: ConvenioParaDecision = { id: "c1", estado: "activo", modo: "bodega", creadoTs: new Date("2026-11-01"), decididoTs: new Date("2026-11-02"), terceroId: null, stock: new Map() };
-  const decidir = (estado: string, horas = 1, items: unknown = [{ Sku: "REF-1", ShippingType: "Dropshipping" }]) =>
+  const convenio: ConvenioParaDecision = { id: "c1", estado: "activo", modo: "bodega", creadoTs: new Date("2026-11-01"), decididoTs: new Date("2026-11-02"), terceroId: null, stock: new Map([["REF-1", 0]]) };
+  const decidir = (estado: string, horas = 1, items: unknown = [{ Sku: "REF-1", ShippingType: "Dropshipping" }], lineas = [{ sku: "REF-1", cantidad: 1 }]) =>
     decidirDespachoAutomatico({
       pedido: pedidoFalabellaParaRegla(estado, new Date(ahora.getTime() - horas * 3600_000), items),
-      lineas: [{ sku: "REF-1", cantidad: 1 }],
+      lineas,
       convenios: [convenio],
       terceroPorSku: new Map(),
       ahora,
@@ -73,5 +73,11 @@ describe("decisión con una orden de Falabella", () => {
     expect(decidir("pending", 1, [{ ShippingType: "Dropshipping" }])).toEqual({ despachar: true, convenioId: "c1" });
     expect(decidir("pending", 1, [{ ShippingType: "Cross docking" }])).toEqual({ despachar: true, convenioId: "c1" });
     expect(decidir("pending", 1, [{}])).toEqual({ despachar: true, convenioId: "c1" });
+  });
+  // Regla de Sharel (5-dic, Refs #855): igual que en ML.
+  it("SKU de otro proveedor o pedido mezclado no entra: sku_otro_proveedor", () => {
+    const items = [{ Sku: "OTRO", ShippingType: "Dropshipping" }];
+    expect(decidir("pending", 1, items, [{ sku: "OTRO", cantidad: 1 }])).toEqual({ despachar: false, motivo: "sku_otro_proveedor" });
+    expect(decidir("pending", 1, items, [{ sku: "REF-1", cantidad: 1 }, { sku: "OTRO", cantidad: 1 }])).toEqual({ despachar: false, motivo: "sku_otro_proveedor" });
   });
 });
