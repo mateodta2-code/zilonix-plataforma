@@ -52,6 +52,9 @@ const RUTAS_PROTEGIDAS = new Set([
   "app/panel/finanzas/gastos/actions.ts",
   "app/panel/finanzas/gastos/[id]/page.tsx",
   "app/panel/finanzas/gastos/categorias/page.tsx",
+  // Cargos de Mercado Libre (vista previa, solo lectura): finanzas.consultar
+  // acá y otra vez en lib/finanzas/cargos-ml-consulta.ts.
+  "app/panel/finanzas/gastos/cargos-ml/page.tsx",
   "app/panel/finanzas/inventario/page.tsx",
   "app/panel/finanzas/maestra-sku/actions.ts",
   "app/panel/finanzas/maestra-sku/editar/page.tsx",
