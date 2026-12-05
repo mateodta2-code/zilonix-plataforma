@@ -1,0 +1,3 @@
+- Publicar en Falabella: el precio normal y la promo (precio de oferta, desde y hasta) ahora se escriben a mano en la tarjeta de Falabella; ya no se suma +$25.000 ni se fija una oferta de 30 días. Sin oferta no se envía SpecialPrice ni fechas, y el borrador avisa si falta el precio normal, la oferta es mayor o igual, faltan fechas o están invertidas. «Reintentar» precarga esos valores.
+- Publicar en Falabella: los atributos de variación (p. ej. ColorBasicoVariant, ColorVariant) y los «system» se envían a nivel producto, y la casilla de corrección de un rechazo por color ahora sí lo arregla.
+- Publicar en Falabella: TaxClass y ShipmentType ya no se muestran ni se envían (Falabella los rechaza en Mascotas), salvo que la categoría los marque obligatorios.

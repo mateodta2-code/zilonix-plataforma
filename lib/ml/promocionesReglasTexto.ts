@@ -205,19 +205,30 @@ export function tieneReglasAplicables(reglas: ReglasAdicionales): boolean {
 // motor (calcularCandidatosItem), el aplicador y validarCalculado, para que
 // nunca se desincronicen. Solo es verdadero si TODO se cumple: la promoción
 // es compartida (meli_percentage > 0), hay tolerancia guardada, el máximo
-// de la promoción existe y queda POR DEBAJO del piso, y la diferencia
-// piso - máximo es <= monto. Cualquier otro caso: el piso sigue mandando.
-// (Quien lo usa debe además exigir participarCompartidas y que el precio
-// sea exactamente max_discounted_price.)
+// de la promoción existe y queda POR DEBAJO del piso, y lo que recibe el
+// vendedor a ese precio (máximo + aporte de Mercado Libre) queda a lo sumo
+// `monto` por debajo del piso (o ya lo cubre). Cualquier otro caso: el piso
+// sigue mandando. (Quien lo usa debe además exigir que el precio sea
+// exactamente max_discounted_price.)
+//
+// Caso real (4-dic-2026, SOZSTORE, FULMar5893): piso 89.900, propuesta
+// compartida a 87.203 con ML aportando 2.616 → el vendedor recibe 89.819,
+// 81 pesos bajo el piso. Antes se comparaba piso contra 87.203 (2.697).
+// Sin aporte conocido (aporteMeli null) se cuenta 0: nunca se supone que ML
+// pone algo que no se pudo leer.
+export function netoVendedorCompartida(precio: number, aporteMeli: number | null | undefined): number {
+  return precio + (aporteMeli != null && Number.isFinite(aporteMeli) && aporteMeli > 0 ? aporteMeli : 0);
+}
+
 export function aplicaToleranciaCompartida(
-  datos: { esCompartida: boolean; precioMinimo: number | null; maxDiscountedPrice: number | null },
+  datos: { esCompartida: boolean; precioMinimo: number | null; maxDiscountedPrice: number | null; aporteMeli?: number | null },
   monto: number | null | undefined
 ): boolean {
   if (!datos.esCompartida || monto == null || !Number.isFinite(monto) || monto <= 0) return false;
   const { precioMinimo, maxDiscountedPrice } = datos;
   if (precioMinimo == null || maxDiscountedPrice == null || maxDiscountedPrice <= 0) return false;
-  const diferencia = precioMinimo - maxDiscountedPrice;
-  return diferencia > 0 && diferencia <= monto;
+  if (maxDiscountedPrice >= precioMinimo) return false;
+  return precioMinimo - netoVendedorCompartida(maxDiscountedPrice, datos.aporteMeli) <= monto;
 }
 
 export function describirToleranciaCompartida(monto: number, siteId?: unknown): string {

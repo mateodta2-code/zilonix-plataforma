@@ -331,6 +331,7 @@ export default async function DespachosPage({ searchParams }: { searchParams: Re
                       skuCodigo: l.sku,
                       imagenUrl: c?.items.get(l.sku)?.imagenUrl ?? null,
                       precioUnitario: l.precioUnitario,
+                      piezas: l.piezas,
                     })),
                   }}
                 />

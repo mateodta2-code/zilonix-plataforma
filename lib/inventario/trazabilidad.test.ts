@@ -5,7 +5,7 @@ vi.mock("@/db", () => ({ db: {} }));
 vi.mock("@/db/empresa-context", () => ({ dbComoEmpresa: vi.fn() }));
 
 import { deltaDeMovimiento } from "./calculos";
-import { calcularSaldos, hrefTrazabilidad, parsearFiltroTrazabilidad } from "./trazabilidad";
+import { calcularSaldos, esNumeroMl, hrefTrazabilidad, parsearFiltroTrazabilidad, pedidosDeFilas, resumirDespachos } from "./trazabilidad";
 
 const UUID = "0b9f6a3e-2c1d-4e5f-8a7b-9c0d1e2f3a4b";
 
@@ -108,5 +108,50 @@ describe("hrefTrazabilidad", () => {
 
   it("base del CSV", () => {
     expect(hrefTrazabilidad({ bodegaId: UUID }, undefined, "/api/inventario/kardex/exportar")).toBe(`/api/inventario/kardex/exportar?bodega=${UUID}`);
+  });
+});
+
+// Pedido de Johnny (5-dic): la guía de ML sale del despacho del pedido.
+describe("guía de Mercado Libre en la trazabilidad", () => {
+  const PEDIDO_B = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+
+  it("esNumeroMl: solo dígitos, 6 a 20; nada con letras ni vacío", () => {
+    expect(esNumeroMl("45120001234")).toBe(true);
+    expect(esNumeroMl("2000009876543210")).toBe(true);
+    expect(esNumeroMl("12345")).toBe(false);
+    expect(esNumeroMl("TAZA-01")).toBe(false);
+    expect(esNumeroMl("4512 0001")).toBe(false);
+    expect(esNumeroMl(undefined)).toBe(false);
+  });
+
+  it("pedidosDeFilas: solo origen pedido_ml con UUID, sin repetir", () => {
+    expect(
+      pedidosDeFilas([
+        { origen: "pedido_ml", referenciaId: UUID },
+        { origen: "pedido_ml", referenciaId: UUID },
+        { origen: "recepcion", referenciaId: PEDIDO_B },
+        { origen: "pedido_ml", referenciaId: null },
+        { origen: "pedido_ml", referenciaId: "no-es-uuid" },
+      ])
+    ).toEqual([UUID]);
+  });
+
+  it("resumirDespachos: un pedido sin envío todavía queda con número y sin guía", () => {
+    const r = resumirDespachos([{ pedidoId: UUID, pedidoNumero: "2000001", guiaMl: null, despachadoTs: null, despachadoPorNombre: null }]);
+    expect(r.get(UUID)).toEqual({ pedidoNumero: "2000001", guiaMl: null, despachadoTs: null, despachadoPorNombre: null });
+  });
+
+  it("resumirDespachos: paquete partido junta las guías en orden y toma el despacho más reciente", () => {
+    const antes = new Date("2026-12-05T13:00:00Z");
+    const despues = new Date("2026-12-05T15:00:00Z");
+    const r = resumirDespachos([
+      { pedidoId: UUID, pedidoNumero: "2000001", guiaMl: "45120009", despachadoTs: despues, despachadoPorNombre: "Johnny" },
+      { pedidoId: UUID, pedidoNumero: "2000001", guiaMl: "45120001", despachadoTs: antes, despachadoPorNombre: "Mateo" },
+      { pedidoId: UUID, pedidoNumero: "2000001", guiaMl: "45120001", despachadoTs: null, despachadoPorNombre: null },
+      { pedidoId: PEDIDO_B, pedidoNumero: "2000002", guiaMl: "45120005", despachadoTs: null, despachadoPorNombre: null },
+    ]);
+    expect(r.get(UUID)).toEqual({ pedidoNumero: "2000001", guiaMl: "45120001, 45120009", despachadoTs: despues, despachadoPorNombre: "Johnny" });
+    expect(r.get(PEDIDO_B)?.guiaMl).toBe("45120005");
+    expect(r.get(PEDIDO_B)?.despachadoTs).toBeNull();
   });
 });

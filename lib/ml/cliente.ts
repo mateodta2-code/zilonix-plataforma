@@ -235,7 +235,11 @@ async function cuerpoErrorCorto(res: Response): Promise<CuerpoErrorMl> {
   }
 }
 
-export type RespuestaLecturaMl<T> = { ok: true; data: T } | { ok: false; status: number; error: CuerpoErrorMl };
+// `status` en la rama ok: la API de Reportes de Facturación responde 206
+// cuando el detalle llega incompleto (lib/ml/facturacion.ts lo avisa en
+// vez de mostrarlo como si fuera completo). Opcional para no romper a
+// nadie que arme esta respuesta a mano.
+export type RespuestaLecturaMl<T> = { ok: true; data: T; status?: number } | { ok: false; status: number; error: CuerpoErrorMl };
 
 // Issue #254 — lectura autenticada con cabeceras extra (Api-Version).
 // Toda llamada de Product Ads y de costos por ítem pasa por acá: nadie
@@ -288,7 +292,7 @@ export async function pedirLecturaMl<T>(
     const error = await cuerpoErrorCorto(res);
     return { ok: false, status: res.status, error };
   }
-  return { ok: true, data: (await res.json()) as T };
+  return { ok: true, data: (await res.json()) as T, status: res.status };
 }
 
 // Issue #828 — Mercado Libre deprecó el multiget GET /items?ids= (migrar
@@ -1561,6 +1565,10 @@ export type PromocionCrudaMl = {
   original_price?: unknown;
   suggested_discounted_price?: unknown;
   meli_percentage?: unknown;
+  // % del precio original que pone el vendedor (doc oficial «smart-campaigns»:
+  // viene junto a meli_percentage). Solo se lee para calcular lo que recibe
+  // el vendedor en una compartida (lib/ml/promociones.ts, aporteMeliDePromocion).
+  seller_percentage?: unknown;
   max_discounted_price?: unknown;
   start_date?: unknown;
   finish_date?: unknown;
@@ -1734,6 +1742,27 @@ export async function participarPromocionMl(
   body: { promotion_id: string; promotion_type: string; deal_price: number; start_date: string; finish_date: string }
 ): Promise<RespuestaPromocionMl> {
   exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  const url = `${BASE_URL}/seller-promotions/items/${encodeURIComponent(itemId)}?app_version=v2`;
+  const { ok, status, textoCrudo } = await escribir<unknown>(url, token, "POST", body);
+  return { ok, status, textoCrudo };
+}
+
+// «Aceptar» una propuesta de Mercado Libre con precio fijo (SMART,
+// «Precio inteligente»): POST al mismo endpoint, pero SIN precio ni fechas
+// — solo promotion_id, promotion_type y el offer_id de la candidata. Así lo
+// muestra la doc oficial («smart-campaigns», ejemplo «Automated co-funded»:
+// body {promotion_id:"P-MLB1812010", promotion_type:"SMART",
+// offer_id:"CANDIDATE-MLB…"}; respuesta {offer_id:"OFFER-…", price,
+// original_price}). Mandarlo con deal_price daba 400 «Offer id is
+// required» (48 intentos reales). Pedido por Mateo (5-dic-2026). PRIMERA
+// VEZ en vivo: confirmar en staging con una cuenta de prueba.
+export async function aceptarOfertaPromocionMl(
+  itemId: string,
+  token: string,
+  body: { promotion_id: string; promotion_type: string; offer_id: string }
+): Promise<RespuestaPromocionMl> {
+  exigirId(itemId, PATRON_ID_PRODUCTO_O_ITEM, "itemId");
+  exigirId(body.offer_id, PATRON_ID_OFERTA, "offer_id");
   const url = `${BASE_URL}/seller-promotions/items/${encodeURIComponent(itemId)}?app_version=v2`;
   const { ok, status, textoCrudo } = await escribir<unknown>(url, token, "POST", body);
   return { ok, status, textoCrudo };

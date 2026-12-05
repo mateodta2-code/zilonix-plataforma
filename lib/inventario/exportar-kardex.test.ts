@@ -30,6 +30,9 @@ function fila(cambios: Partial<FilaParaExportar> = {}): FilaParaExportar {
     nota: null,
     actorTipo: "sistema",
     responsableNombre: null,
+    pedidoNumero: null,
+    guiaMl: null,
+    despachadoPorNombre: null,
     ...cambios,
   };
 }
@@ -49,7 +52,7 @@ function hojaDeXlsx(libro: Buffer): string {
 }
 
 describe("descarga del kardex", () => {
-  it("13 encabezados en este orden exacto, en español", () => {
+  it("16 encabezados en este orden exacto, en español", () => {
     expect([...ENCABEZADOS_KARDEX]).toEqual([
       "Fecha",
       "Tipo",
@@ -62,6 +65,9 @@ describe("descarga del kardex", () => {
       "Saldo después",
       "Disponible antes",
       "Disponible después",
+      "Pedido ML",
+      "Guía ML",
+      "Despachado por",
       "Nota",
       "Responsable",
     ]);
@@ -98,7 +104,12 @@ describe("descarga del kardex", () => {
   });
 
   it("fila: fecha solo AAAA-MM-DD en Bogotá, etiquetas en español y números como number", () => {
-    expect(filaKardexParaExportar(fila())).toEqual(["2026-11-27", "Confirmación", "Pedido ML", "TAZA-01", "Taza blanca", "Principal", -5, 12345, 12340, 7, 7, "", "Sistema"]);
+    expect(filaKardexParaExportar(fila())).toEqual(["2026-11-27", "Confirmación", "Pedido ML", "TAZA-01", "Taza blanca", "Principal", -5, 12345, 12340, 7, 7, "", "", "", "", "Sistema"]);
+  });
+
+  it("pedido, guía y quién despachó van antes de Nota; varias guías tal cual vienen", () => {
+    const f = filaKardexParaExportar(fila({ pedidoNumero: "2000009876543210", guiaMl: "45120001, 45120002", despachadoPorNombre: " Johnny " }));
+    expect(f.slice(11, 14)).toEqual(["2000009876543210", "45120001, 45120002", "Johnny"]);
   });
 
   it("un tipo u origen raro cae al crudo", () => {
@@ -125,12 +136,12 @@ describe("descarga del kardex", () => {
   it("CSV: coma, sin punto de miles, el negativo sigue siendo número", () => {
     const { encabezados, cuerpo } = armarDescargaKardex([fila()], { recortado: false, tope: 1 });
     const lineas = armarCsv(encabezados, cuerpo).split("\r\n");
-    expect(lineas[1]).toBe("2026-11-27,Confirmación,Pedido ML,TAZA-01,Taza blanca,Principal,-5,12345,12340,7,7,,Sistema");
+    expect(lineas[1]).toBe("2026-11-27,Confirmación,Pedido ML,TAZA-01,Taza blanca,Principal,-5,12345,12340,7,7,,,,,Sistema");
   });
 
   it("CSV: un disponible negativo sigue siendo número", () => {
     const { encabezados, cuerpo } = armarDescargaKardex([fila({ saldoDisponible: -1, deltaDisponible: -6 })], { recortado: false, tope: 1 });
-    expect(armarCsv(encabezados, cuerpo).split("\r\n")[1]).toBe("2026-11-27,Confirmación,Pedido ML,TAZA-01,Taza blanca,Principal,-5,12345,12340,5,-1,,Sistema");
+    expect(armarCsv(encabezados, cuerpo).split("\r\n")[1]).toBe("2026-11-27,Confirmación,Pedido ML,TAZA-01,Taza blanca,Principal,-5,12345,12340,5,-1,,,,,Sistema");
   });
 
   it("Excel: cantidad, saldos y disponibles son celdas numéricas (tipo n), sin «12.345» como texto", () => {

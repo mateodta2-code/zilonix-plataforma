@@ -87,9 +87,14 @@ export default async function GastosPage({ searchParams }: { searchParams: Recor
         titulo="Gastos externos"
         descripcion="Lo que pagas por fuera de las plataformas: arriendo, nómina, empaques, contador, transportadoras…"
         accion={
-          <BotonLink href={`${RUTA}/categorias`} variante="fantasma">
-            Categorías
-          </BotonLink>
+          <>
+            <BotonLink href={`${RUTA}/cargos-ml`} variante="fantasma">
+              Cargos de Mercado Libre
+            </BotonLink>
+            <BotonLink href={`${RUTA}/categorias`} variante="fantasma">
+              Categorías
+            </BotonLink>
+          </>
         }
       />
 
